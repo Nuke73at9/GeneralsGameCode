@@ -458,6 +458,14 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_upgradeFlashStart = 0;
 	m_upgradeFlashFrames = 0;
 	m_radarFalseReturns = 0;		// Tiberium Project
+	for (Int i = 0; i < WEAPONSLOT_COUNT; ++i)	// Tiberium Project: the ammunition bar's
+	{
+		m_ammoBarMemory[i].m_seen = 1.0f;
+		m_ammoBarMemory[i].m_atReload = 0.0f;
+		m_ammoBarMemory[i].m_reloadStart = 0;
+		m_ammoBarReloading[i] = FALSE;
+		m_ammoBarFlashUntil[i] = 0;
+	}
 	m_radarFalseReturnsRadius = 0.0f;
 	m_radarFalseReturnsUntil = 0;
 	m_hiddenByStealth = false;
@@ -3019,7 +3027,7 @@ void Drawable::drawIconUI()
 			return;
 		drawHealing( healthBarRegion );//call so dead things can kill their healing icons
 		drawBombed( healthBarRegion );
-		drawStoredResource( healthBarRegion );	// Tiberium Project
+		drawStoredResource( healthBarRegion, drawAmmoBars( healthBarRegion ) );	// Tiberium Project
 
 
 		//Disabled for multiplay!
@@ -4165,7 +4173,7 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 // Tiberium Project @feature what the object has stored (StoredResourceUpdate ShowInUI: C&C4's superweapons'
 // charge), as a bar under its health bar, a mark at each level of the store; shown with the health bar
 //-------------------------------------------------------------------------------------------------
-void Drawable::drawStoredResource( const IRegion2D* healthBarRegion )
+void Drawable::drawStoredResource( const IRegion2D* healthBarRegion, Int barsAbove )
 {
 	if( healthBarRegion == nullptr || !TheGlobalData->m_showObjectHealth )
 		return;
@@ -4178,7 +4186,7 @@ void Drawable::drawStoredResource( const IRegion2D* healthBarRegion )
 	const Real width = healthBarRegion->hi.x - healthBarRegion->lo.x;
 	const Real height = max( 3, healthBarRegion->hi.y - healthBarRegion->lo.y );
 	const Real x = healthBarRegion->lo.x;
-	const Real y = healthBarRegion->lo.y + height + 1.0f;
+	const Real y = healthBarRegion->lo.y + ( height + 1.0f ) * ( 1 + barsAbove );	// (under the ammunition bars)
 	const Real ratio = store->getFillRatio();
 	// (amber while it fills, brighter once full)
 	const Color fill = ratio >= 1.0f ? GameMakeColor( 255, 232, 120, 255 ) : GameMakeColor( 232, 168, 40, 255 );
@@ -4193,6 +4201,160 @@ void Drawable::drawStoredResource( const IRegion2D* healthBarRegion )
 			continue;
 		TheDisplay->drawFillRect( x + 1 + ( width - 2 ) * amount / (Real)capacity, y + 1, 1, height - 2, outline );
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature C&C4's ammunition bar (its weapons' DRAW_AMMO_BAR; the look measured from C&C4's footage)
+// - Under the health bar, as long and as high, a pixel apart; the share of the clip left fills it from the left,
+//   white down to two thirds and orange below, the rest dark.
+// - Reloading, it blinks once a second: light red its whole length for 0.45 s, then deep red for what the clip held
+//   when the reload began, shrinking as the reload runs (nothing for a clip its last shot emptied).
+// - As the reload ends it flashes white for 0.2 s.
+// Weapons with AmmoBar Yes or Total share the first bar (twin guns add up); each with Separate has one of its own
+// under it. Shown with the health bar, on the player's own. Returns how many bars were drawn.
+//-------------------------------------------------------------------------------------------------
+Int Drawable::drawAmmoBars( const IRegion2D* healthBarRegion )
+{
+	const Object *obj = getObject();
+	if( obj == nullptr )
+		return 0;
+	const UnsignedInt now = TheGameLogic->getFrame();
+
+	// each bar's clips (0 the shared one, then each one of its own): their size, what shows of them, and their reload
+	struct Bar
+	{
+		Real size;
+		Real shown;
+		Bool reloading;
+		UnsignedInt reloadStart;
+	};
+	Bar bars[ WEAPONSLOT_COUNT + 1 ];
+	for( Int k = 0; k <= WEAPONSLOT_COUNT; ++k )
+	{
+		bars[ k ].size = 0.0f;
+		bars[ k ].shown = 0.0f;
+		bars[ k ].reloading = FALSE;
+		bars[ k ].reloadStart = 0;
+	}
+	Int separate = 0;
+	for( Int i = 0; i < WEAPONSLOT_COUNT; ++i )
+	{
+		AmmoBarMemory &memory = m_ammoBarMemory[ i ];
+		const Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)i );
+		const WeaponAmmoBar kind = weapon != nullptr ? weapon->getTemplate()->getAmmoBar() : WEAPON_AMMO_BAR_NONE;
+		if( kind == WEAPON_AMMO_BAR_NONE || weapon->getClipSize() <= 0 )
+		{
+			memory.m_seen = 1.0f;
+			memory.m_reloadStart = 0;
+			continue;
+		}
+		const Real clip = (Real)weapon->getClipSize();
+		const Bool reloading = weapon->getStatus() == RELOADING_CLIP;
+		Real shown;
+		if( !reloading )
+		{
+			memory.m_seen = min( 1.0f, (Real)weapon->getRemainingAmmo() / clip );
+			memory.m_reloadStart = 0;
+			shown = memory.m_seen;
+		}
+		else
+		{
+			const UnsignedInt start = weapon->getLastReloadStartedFrame();
+			if( memory.m_reloadStart != start )
+			{
+				// (a clip its last shot emptied held nothing; one reloaded while idle, what it was last seen with)
+				memory.m_reloadStart = start;
+				memory.m_atReload = weapon->getLastShotFrame() >= start ? 0.0f : memory.m_seen;
+			}
+			const UnsignedInt end = weapon->getPossibleNextShotFrame();
+			Real left = end > start && end > now ? (Real)( end - now ) / (Real)( end - start ) : 0.0f;
+			if( left > 1.0f )
+				left = 1.0f;
+			shown = memory.m_atReload * left;
+		}
+		Bar &bar = bars[ kind == WEAPON_AMMO_BAR_SEPARATE ? ++separate : 0 ];
+		bar.size += clip;
+		bar.shown += shown * clip;
+		if( reloading && ( !bar.reloading || memory.m_reloadStart < bar.reloadStart ) )
+			bar.reloadStart = memory.m_reloadStart;
+		bar.reloading = bar.reloading || reloading;
+	}
+
+	// a reload's end: the bar's flash
+	for( Int k = 0; k <= separate && k < WEAPONSLOT_COUNT; ++k )
+	{
+		if( m_ammoBarReloading[ k ] && !bars[ k ].reloading && bars[ k ].size > 0.0f )
+			m_ammoBarFlashUntil[ k ] = now + LOGICFRAMES_PER_SECOND / 5;
+		m_ammoBarReloading[ k ] = bars[ k ].reloading;
+	}
+
+	// shown with the health bar, on the player's own
+	if( healthBarRegion == nullptr || !TheGlobalData->m_showObjectHealth || obj->isKindOf( KINDOF_FORCEATTACKABLE ) )
+		return 0;
+	if( !isSelected() && !( TheInGameUI && TheInGameUI->getMousedOverDrawableID() == getID() ) )
+		return 0;
+	if( obj->getControllingPlayer() != rts::getObservedOrLocalPlayer() )
+		return 0;
+
+	// its colours, top, middle and bottom row (C&C4's, from its footage)
+	static const UnsignedByte s_white[3][3] = { { 247, 246, 237 }, { 238, 233, 232 }, { 204, 199, 198 } };
+	static const UnsignedByte s_orange[3][3] = { { 250, 248, 230 }, { 240, 184, 57 }, { 165, 107, 0 } };
+	static const UnsignedByte s_lightRed[3][3] = { { 216, 83, 85 }, { 217, 65, 74 }, { 174, 94, 96 } };
+	static const UnsignedByte s_deepRed[3][3] = { { 255, 192, 170 }, { 206, 104, 82 }, { 127, 30, 26 } };
+	static const UnsignedByte s_flash[3][3] = { { 255, 255, 255 }, { 255, 255, 255 }, { 255, 255, 255 } };
+	// a length of the bar's fill in its colours, row by row, top to middle to bottom
+	auto fill = []( Real x, Real y, Real width, Int rows, const UnsignedByte colors[3][3] )
+	{
+		if( width <= 0.0f )
+			return;
+		for( Int r = 0; r < rows; ++r )
+		{
+			const Real t = rows > 1 ? (Real)r / (Real)( rows - 1 ) : 0.5f;
+			const UnsignedByte *from = t < 0.5f ? colors[ 0 ] : colors[ 1 ];
+			const UnsignedByte *to = t < 0.5f ? colors[ 1 ] : colors[ 2 ];
+			const Real f = t < 0.5f ? t * 2.0f : ( t - 0.5f ) * 2.0f;
+			const Color color = GameMakeColor( REAL_TO_INT( from[ 0 ] + ( to[ 0 ] - from[ 0 ] ) * f ),
+				REAL_TO_INT( from[ 1 ] + ( to[ 1 ] - from[ 1 ] ) * f ), REAL_TO_INT( from[ 2 ] + ( to[ 2 ] - from[ 2 ] ) * f ), 255 );
+			TheDisplay->drawFillRect( x, y + r, width, 1, color );
+		}
+	};
+
+	const Real width = healthBarRegion->hi.x - healthBarRegion->lo.x;
+	const Real height = max( 3, healthBarRegion->hi.y - healthBarRegion->lo.y );
+	const Int rows = REAL_TO_INT( height ) - 2;
+	const Real x = healthBarRegion->lo.x;
+	const Color outline = GameMakeColor( 16, 16, 16, 255 );
+	const Color empty = GameMakeColor( 0, 0, 0, 140 );
+	const UnsignedInt blinkLit = REAL_TO_UNSIGNEDINT( (Real)LOGICFRAMES_PER_SECOND * 0.45f );
+	Int drawn = 0;
+	for( Int k = 0; k <= separate && k < WEAPONSLOT_COUNT; ++k )
+	{
+		const Bar &bar = bars[ k ];
+		if( bar.size <= 0.0f )
+			continue;
+		const Real y = healthBarRegion->lo.y + ( height + 1.0f ) * ( 1 + drawn );
+		++drawn;
+		Real share = bar.shown / bar.size;
+		if( share > 1.0f )
+			share = 1.0f;
+		const UnsignedByte (*colors)[3] = share >= 2.0f / 3.0f ? s_white : s_orange;
+		if( bar.reloading )
+		{
+			const Bool lit = ( now - bar.reloadStart ) % LOGICFRAMES_PER_SECOND < blinkLit;
+			colors = lit ? s_lightRed : s_deepRed;
+			if( lit )
+				share = 1.0f;
+		}
+		else if( now < m_ammoBarFlashUntil[ k ] )
+		{
+			colors = s_flash;
+			share = 1.0f;
+		}
+		TheDisplay->drawFillRect( x + 1, y + 1, width - 2, height - 2, empty );
+		fill( x + 1, y + 1, ( width - 2 ) * share, rows, colors );
+		TheDisplay->drawOpenRect( x, y, width, height, 1.0f, outline );
+	}
+	return drawn;
 }
 
 //-------------------------------------------------------------------------------------------------

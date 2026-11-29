@@ -2480,6 +2480,52 @@ void TiberiumTest::update()
 				}
 			log( "frame %d: ui: killcrawler: %d killed", (int)s_frame, (int)killed );
 		}
+		else if ( step.action == "ammo" && TheGameLogic != nullptr && TheGameClient != nullptr )
+		{
+			// Tiberium Project @feature (the test) "ammo=Template": the first of that kind, anyone's: each weapon's status, rounds
+			// left of its clip, its last shot and reload start, the firing and reloading looks on its drawable, and how many
+			// tracers are in the air
+			Object *obj = nullptr;
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && obj == nullptr; o = o->getNextObject() )
+				if ( !o->isEffectivelyDead() && o->getTemplate()->getName().compareNoCase( step.arg.c_str() ) == 0 )
+					obj = o;
+			Int tracers = 0;
+			for ( Drawable *d = TheGameClient->firstDrawable(); d != nullptr; d = d->getNextDrawable() )
+				for ( DrawModule **dm = d->getDrawModules(); dm != nullptr && *dm != nullptr; ++dm )
+					if ( ( *dm )->getTracerDrawInterface() != nullptr )
+					{
+						++tracers;
+						break;
+					}
+			std::string all;
+			if ( obj != nullptr )
+			{
+				for ( Int s = 0; s < WEAPONSLOT_COUNT; ++s )
+				{
+					const Weapon *w = obj->getWeaponInWeaponSlot( (WeaponSlotType)s );
+					if ( w == nullptr )
+						continue;
+					char one[160];
+					snprintf( one, sizeof( one ), " %c: status %d, %d/%d left, shot %d, reload from %d to %d;", 'A' + s, (int)w->getStatus(),
+						(int)w->getRemainingAmmo(), (int)w->getClipSize(), (int)w->getLastShotFrame(), (int)w->getLastReloadStartedFrame(),
+						(int)w->getPossibleNextShotFrame() );
+					all += one;
+				}
+				const Drawable *d = obj->getDrawable();
+				if ( d != nullptr )
+				{
+					const ModelConditionFlags flags = d->getModelConditionFlags();
+					all += " looks";
+					for ( Int bit = 0; bit < flags.size(); ++bit )
+					{
+						const char *name = flags.getBitNameIfSet( bit );
+						if ( name != nullptr && ( strstr( name, "FIRING" ) || strstr( name, "RELOADING" ) || strstr( name, "BETWEEN" ) || strstr( name, "PREATTACK" ) ) )
+							all += std::string( " " ) + name;
+					}
+				}
+			}
+			log( "frame %d: ui: ammo %s:%s; %d tracers in the air", (int)s_frame, step.arg.c_str(), obj != nullptr ? all.c_str() : " none", (int)tracers );
+		}
 		else if ( step.action == "bases" && TheGameLogic != nullptr && ThePlayerList != nullptr )
 		{
 			// Tiberium Project @feature (the test) each match player's base: its first structure or Crawler, where, and

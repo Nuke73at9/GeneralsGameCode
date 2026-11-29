@@ -126,6 +126,8 @@ public:
 	TextureClass *		Peek_Texture2() const								{ return Texture2; }
 	void					Set_Texture2_Mapping(float u_scale, float v_start, float v_end)	{ Texture2UScale = u_scale; Texture2VStart = v_start; Texture2VEnd = v_end; }
 	void					Set_UV2_Offset_Rate(const Vector2 &rate)			{ UV2OffsetDeltaPerMS = rate * 0.001f; }
+	// Tiberium Project @feature the first texture's U along the line and V across it (a tracer's texture, drawn lengthwise)
+	void					Set_Swap_UV(bool onoff)									{ SwapUV = onoff; }
 
 
 	void					Render(	RenderInfoClass & rinfo,
@@ -183,6 +185,7 @@ private:
 	float								Texture2VEnd;
 	Vector2							CurrentUV2Offset;
 	Vector2							UV2OffsetDeltaPerMS;
+	bool								SwapUV;
 
 	// Various flags
 	enum BitShiftOffsets {

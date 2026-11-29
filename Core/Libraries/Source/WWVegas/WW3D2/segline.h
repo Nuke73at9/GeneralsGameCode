@@ -119,6 +119,10 @@ class SegmentedLineClass : public RenderObjClass
 		void					Set_Texture2(TextureClass *texture)					{ LineRenderer.Set_Texture2(texture); }
 		void					Set_Texture2_Mapping(float u_scale, float v_start, float v_end)	{ LineRenderer.Set_Texture2_Mapping(u_scale, v_start, v_end); }
 		void					Set_UV2_Offset_Rate(const Vector2 &rate)			{ LineRenderer.Set_UV2_Offset_Rate(rate); }
+		// Tiberium Project @feature the texture's U along the line; each point's own colour and opacity (in place of the
+		// line's, when there is one for each point)
+		void					Set_Swap_UV(bool onoff)									{ LineRenderer.Set_Swap_UV(onoff); }
+		void					Set_Point_Colors(unsigned int num_points, const Vector4 *rgbas);
 
 		/////////////////////////////////////////////////////////////////////////////
 		// Render Object Interface - Cloning and Identification
@@ -175,6 +179,9 @@ class SegmentedLineClass : public RenderObjClass
 
 		// Per-point location array
 		SimpleDynVecClass<Vector3>	PointLocations;
+
+		// Tiberium Project: each point's colour and opacity, used when there is one for each point
+		SimpleDynVecClass<Vector4>	PointColors;
 
 		// LineRenderer, contains most of the line settings.
 		SegLineRendererClass		LineRenderer;

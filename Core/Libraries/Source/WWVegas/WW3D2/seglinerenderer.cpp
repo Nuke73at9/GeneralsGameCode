@@ -91,6 +91,7 @@ SegLineRendererClass::SegLineRendererClass() :
 		Texture2VEnd(1.0f),
 		CurrentUV2Offset(0.0f, 0.0f),
 		UV2OffsetDeltaPerMS(0.0f, 0.0f),
+		SwapUV(false),
 		Bits(DEFAULT_BITS),
 		m_vertexBufferSize(0),
 		m_vertexBuffer(nullptr)
@@ -121,6 +122,7 @@ SegLineRendererClass::SegLineRendererClass(const SegLineRendererClass & that) :
 		Texture2VEnd(1.0f),
 		CurrentUV2Offset(0.0f, 0.0f),
 		UV2OffsetDeltaPerMS(0.0f, 0.0f),
+		SwapUV(false),
 		Bits(DEFAULT_BITS),
 		m_vertexBufferSize(0),
 		m_vertexBuffer(nullptr)
@@ -154,6 +156,7 @@ SegLineRendererClass & SegLineRendererClass::operator = (const SegLineRendererCl
 		Texture2VEnd = that.Texture2VEnd;
 		CurrentUV2Offset = that.CurrentUV2Offset;
 		UV2OffsetDeltaPerMS = that.UV2OffsetDeltaPerMS;
+		SwapUV = that.SwapUV;
 		Bits = that.Bits;
 		// Don't modify m_vertexBufferSize and m_vertexBuffer
 	}
@@ -1011,6 +1014,11 @@ void SegLineRendererClass::Render
 		auto set_uv = [&](VertexFormatXYZDUV2 &vertex, int edge, float tex_v) {
 			vertex.u1 = u_values[edge] + uv_offset.X;
 			vertex.v1 = tex_v * v1_scale + v1_base + uv_offset.Y;
+			if (SwapUV) {	// Tiberium Project @feature the first texture's U along the line (a tracer's)
+				const float along = vertex.v1;
+				vertex.v1 = vertex.u1;
+				vertex.u1 = along;
+			}
 			vertex.u2 = u2_values[edge] + uv2_offset.X;
 			vertex.v2 = tex_v * v2_scale + v2_base + uv2_offset.Y;
 		};

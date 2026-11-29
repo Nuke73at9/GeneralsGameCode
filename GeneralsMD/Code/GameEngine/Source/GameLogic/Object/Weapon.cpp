@@ -183,6 +183,17 @@ static const char *const TheWeaponMissTypeNames[] =
 	nullptr
 };
 
+// Tiberium Project @feature (C&C4's DRAW_AMMO_BAR, ADD_TOTAL_AMMO_BAR, SEPERATE_AMMO_BAR)
+static const char *const TheWeaponAmmoBarNames[] =
+{
+	"No",
+	"Yes",
+	"Total",
+	"Separate",
+	nullptr
+};
+static_assert(ARRAY_SIZE(TheWeaponAmmoBarNames) == WEAPON_AMMO_BAR_COUNT + 1, "Incorrect array size");
+
 const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 {
 
@@ -322,6 +333,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "ScatterTargetAligned",				INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_scatterTargetsAligned) },	// Tiberium Project
 	{ "CapableOfFollowingWaypoints", INI::parseBool,											nullptr,							offsetof(WeaponTemplate, m_capableOfFollowingWaypoint) },
 	{ "ShowsAmmoPips",						INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_isShowsAmmoPips) },
+	{ "AmmoBar",									INI::parseIndexList,										TheWeaponAmmoBarNames,	offsetof(WeaponTemplate, m_ammoBar) },	// Tiberium Project
 	{ "AllowAttackGarrisonedBldgs", INI::parseBool,												nullptr,							offsetof(WeaponTemplate, m_allowAttackGarrisonedBldgs) },
 	{ "PlayFXWhenStealthed",			INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_playFXWhenStealthed) },
 	{ "PreAttackDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof( WeaponTemplate, m_preAttackDelay ) },
@@ -453,6 +465,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_leechRangeWeapon							= FALSE;
 	m_capableOfFollowingWaypoint		= FALSE;
 	m_isShowsAmmoPips								= FALSE;
+	m_ammoBar												= WEAPON_AMMO_BAR_NONE;	// Tiberium Project
 	m_allowAttackGarrisonedBldgs		= FALSE;
 	m_playFXWhenStealthed						= FALSE;
 	m_preAttackDelay								= 0;

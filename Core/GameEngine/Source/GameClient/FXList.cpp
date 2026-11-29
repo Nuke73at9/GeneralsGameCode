@@ -171,6 +171,14 @@ public:
 		m_lifeFrames = 0;
 		m_hitFX = nullptr;
 		m_hitFXLookedUp = FALSE;
+		// Tiberium Project @feature a textured tracer, its length and speed between two values
+		m_texture.clear();
+		m_tailColor.red = m_tailColor.green = m_tailColor.blue = -1.0f;	// (none: the head's)
+		m_headOpacity = 1.0f;
+		m_tailOpacity = 1.0f;
+		m_fade = TRUE;
+		m_maxLength = 0.0f;
+		m_maxSpeed = 0.0f;
 	}
 
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* primaryMtx, const Real primarySpeed, const Coord3D *secondary, const Real /*overrideRadius*/ ) const override
@@ -230,18 +238,30 @@ public:
 			{
 				speed = primarySpeed;
 			}
+			// Tiberium Project @feature each tracer's speed and length anywhere between Speed and MaxSpeed, Length and MaxLength
+			else if (m_maxSpeed > speed)
+			{
+				speed = GameClientRandomValueReal(speed, m_maxSpeed);
+			}
+			const Real length = m_maxLength > m_length ? GameClientRandomValueReal(m_length, m_maxLength) : m_length;
 
 			TracerDrawInterface* tdi = nullptr;
 			for (DrawModule** d = tracer->getDrawModules(); *d; ++d)
 			{
 				if ((tdi = (*d)->getTracerDrawInterface()) != nullptr)
 				{
-					tdi->setTracerParms(speed, m_length, m_width, m_color, 1.0f);
+					tdi->setTracerParms(speed, length, m_width, m_color, 1.0f);
+					// Tiberium Project @feature a textured tracer: its texture, the tail's colour, its opacity at each end
+					if (m_texture.isNotEmpty() || !m_fade)
+					{
+						const RGBColor &tail = m_tailColor.red < 0.0f ? m_color : m_tailColor;
+						tdi->setTracerLook(m_texture, m_color, m_headOpacity, tail, m_tailOpacity, m_fade);
+					}
 				}
 			}
 
 			// estimate how long it will take us to get to the destination
-			Real dist = calcDist(*primary, *secondary) - m_length;
+			Real dist = calcDist(*primary, *secondary) - length;
 			Real frames = (dist >= 0.0f && speed >= 0.0f) ? (dist / speed) : 1;
 			Int framesAdjusted = REAL_TO_INT_CEIL(frames * m_decayAt);
 			// Tiberium Project @feature a tracer lives no longer than LifeFrames, and plays HitFX where it lands
@@ -290,6 +310,13 @@ public:
 			{ "SpreadAngle",		INI::parseAngleReal,				nullptr, offsetof( TracerFXNugget, m_spreadAngle ) },
 			{ "LifeFrames",			INI::parseUnsignedInt,			nullptr, offsetof( TracerFXNugget, m_lifeFrames ) },
 			{ "HitFX",					INI::parseAsciiString,			nullptr, offsetof( TracerFXNugget, m_hitFXName ) },
+			{ "Texture",				INI::parseAsciiString,			nullptr, offsetof( TracerFXNugget, m_texture ) },
+			{ "TailColor",			INI::parseRGBColor,					nullptr, offsetof( TracerFXNugget, m_tailColor ) },
+			{ "HeadOpacity",		INI::parseReal,							nullptr, offsetof( TracerFXNugget, m_headOpacity ) },
+			{ "TailOpacity",		INI::parseReal,							nullptr, offsetof( TracerFXNugget, m_tailOpacity ) },
+			{ "Fade",						INI::parseBool,							nullptr, offsetof( TracerFXNugget, m_fade ) },
+			{ "MaxLength",			INI::parseReal,							nullptr, offsetof( TracerFXNugget, m_maxLength ) },
+			{ "MaxSpeed",				INI::parseVelocityReal,			nullptr, offsetof( TracerFXNugget, m_maxSpeed ) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 
@@ -314,6 +341,14 @@ private:
 	AsciiString			m_hitFXName;		///< HitFX: played where a tracer lands
 	mutable const FXList *m_hitFX;
 	mutable Bool		m_hitFXLookedUp;
+	// Tiberium Project @feature a textured tracer (C&C4's TracerModelDraw)
+	AsciiString			m_texture;			///< Texture: drawn lengthwise, the head at its right, added to what is behind
+	RGBColor				m_tailColor;		///< TailColor: the tail's colour (none: Color's, the head's)
+	Real						m_headOpacity;	///< HeadOpacity, TailOpacity: the opacity at each end
+	Real						m_tailOpacity;
+	Bool						m_fade;					///< Fade: it fades out over its flight, as Zero Hour's do
+	Real						m_maxLength;		///< MaxLength: each tracer's length between Length and this
+	Real						m_maxSpeed;			///< MaxSpeed: each tracer's speed between Speed and this
 };
 EMPTY_DTOR(TracerFXNugget)
 

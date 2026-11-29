@@ -758,6 +758,16 @@ private:
 
 	Real m_secondMaterialPassOpacity;			///< drawable gets rendered again in hardware with an extra material layer
 	Int m_radarFalseReturns;					///< Tiberium Project: its false returns on the radar (setRadarFalseReturns)
+	// Tiberium Project @feature C&C4's ammunition bar: each weapon slot's clip as last seen (drawn only, not saved)
+	struct AmmoBarMemory
+	{
+		Real m_seen;									///< the share of its clip it held, last seen not reloading
+		Real m_atReload;							///< the share it held when its reload began
+		UnsignedInt m_reloadStart;		///< the frame its reload began (0: not reloading)
+	};
+	AmmoBarMemory m_ammoBarMemory[WEAPONSLOT_COUNT];
+	Bool m_ammoBarReloading[WEAPONSLOT_COUNT];					///< each bar reloading, last seen
+	UnsignedInt m_ammoBarFlashUntil[WEAPONSLOT_COUNT];	///< each bar's white flash as its reload ends
 	Real m_radarFalseReturnsRadius;
 	UnsignedInt m_radarFalseReturnsUntil;
 	// --------- BYTE-SIZED THINGS GO HERE
@@ -802,7 +812,8 @@ private:
 
 	void drawEmoticon( const IRegion2D* healthBarRegion );
 	void drawHealthBar( const IRegion2D* healthBarRegion );					///< draw heath bar
-	void drawStoredResource( const IRegion2D* healthBarRegion );		///< Tiberium Project: draw a charge bar under it
+	void drawStoredResource( const IRegion2D* healthBarRegion, Int barsAbove );	///< Tiberium Project: draw a charge bar under it (and under barsAbove more)
+	Int drawAmmoBars( const IRegion2D* healthBarRegion );				///< Tiberium Project: C&C4's ammunition bars under it; how many were drawn
 	void drawHealing( const IRegion2D* healthBarRegion );						///< draw icons
 	void drawEnthusiastic( const IRegion2D* healthBarRegin );				///< draw icons
 #ifdef ALLOW_DEMORALIZE

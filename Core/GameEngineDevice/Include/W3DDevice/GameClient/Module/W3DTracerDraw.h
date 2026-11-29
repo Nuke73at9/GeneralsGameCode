@@ -33,6 +33,10 @@
 #include "Common/DrawModule.h"
 #include "WW3D2/line3d.h"
 
+class SegmentedLineClass;
+class TextureClass;
+class RenderObjClass;
+
 //-------------------------------------------------------------------------------------------------
 /** W3D tracer draw */
 //-------------------------------------------------------------------------------------------------
@@ -57,6 +61,8 @@ public:
 
 	virtual void setTracerParms(Real speed, Real length, Real width, const RGBColor& color, Real initialOpacity) override;
 	virtual void setTracerHit(const FXList* hitFX, Real distance) override;	///< Tiberium Project
+	virtual void setTracerLook(const AsciiString& texture, const RGBColor& headColor, Real headOpacity,
+		const RGBColor& tailColor, Real tailOpacity, Bool fade) override;	///< Tiberium Project
 
 	virtual TracerDrawInterface* getTracerDrawInterface() override { return this; }
 	virtual const TracerDrawInterface* getTracerDrawInterface() const override { return this; }
@@ -73,5 +79,15 @@ protected:
 	const FXList *m_hitFX;				///< played once its head has flown m_hitDistance
 	Real m_hitDistance;
 	Real m_flown;									///< how far it has flown
+	// Tiberium Project @feature a textured tracer (C&C4's), drawn in place of the line
+	SegmentedLineClass *m_texturedTracer;	///< its render object in the W3D scene
+	TextureClass *m_texture;			///< its texture, the head at the right
+	RGBColor m_tailColor;					///< the tail's colour (the head's is m_color)
+	Real m_headOpacity;						///< the head's and the tail's opacity
+	Real m_tailOpacity;
+	Bool m_fade;									///< it fades out over its flight
+
+	RenderObjClass *getTracerObject() const;	///< the render object drawn: the textured one, else the line
+	void setTexturedColors();			///< the textured tracer's colours, head and tail, at its opacity now
 
 };

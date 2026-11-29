@@ -412,6 +412,17 @@ enum WeaponMissType CPP_11(: Int)
 	WEAPON_MISS_COUNT
 };
 
+// Tiberium Project @feature C&C4's ammunition bar under the health bar (its weapons' DRAW_AMMO_BAR, ADD_TOTAL_AMMO_BAR
+// and SEPERATE_AMMO_BAR)
+enum WeaponAmmoBar CPP_11(: Int)
+{
+	WEAPON_AMMO_BAR_NONE = 0,	///< none
+	WEAPON_AMMO_BAR_YES,			///< the clip shows in the object's ammunition bar
+	WEAPON_AMMO_BAR_TOTAL,		///< the clip adds to the object's ammunition bar, with its other weapons' (twin guns)
+	WEAPON_AMMO_BAR_SEPARATE,	///< the clip has a bar of its own, under the others
+	WEAPON_AMMO_BAR_COUNT
+};
+
 class WeaponTemplate : public MemoryPoolObject
 {
 	friend class WeaponStore;
@@ -559,6 +570,7 @@ public:
 	Bool isLeechRangeWeapon() const { return m_leechRangeWeapon; }
 	Bool isCapableOfFollowingWaypoint() const { return m_capableOfFollowingWaypoint; }
 	Bool isShowsAmmoPips() const { return m_isShowsAmmoPips; }
+	WeaponAmmoBar getAmmoBar() const { return (WeaponAmmoBar)m_ammoBar; }	///< Tiberium Project
 	Bool isPlayFXWhenStealthed() const { return m_playFXWhenStealthed; }
 	Bool getDieOnDetonate() const { return m_dieOnDetonate; }
 
@@ -734,6 +746,7 @@ private:
 	Bool m_leechRangeWeapon;								///< once the weapon has fired once at the proper range, the weapon gains unlimited range for the remainder of the attack cycle
 	Bool m_capableOfFollowingWaypoint;			///< determines if the weapon is capable of following a waypoint path.
 	Bool m_isShowsAmmoPips;									///< shows ammo pips
+	Int m_ammoBar;													///< Tiberium Project: WeaponAmmoBar, C&C4's ammunition bar
 	Bool m_allowAttackGarrisonedBldgs;			///< allow attacks on garrisoned bldgs, even if estimated damage would be zero
 	Bool m_playFXWhenStealthed;					///< Ignores rule about not playing FX when stealthed
 	Int m_preAttackDelay;										///< doesn't attack until preAttack delay is finish (triggering detonation, aiming a snipe shot, etc.)

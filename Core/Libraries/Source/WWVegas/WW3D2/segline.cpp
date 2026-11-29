@@ -67,6 +67,10 @@ SegmentedLineClass::SegmentedLineClass(const SegmentedLineClass & src) :
 		PointLocations(src.PointLocations),
 		LineRenderer(src.LineRenderer)
 {
+	// Tiberium Project: the points' colours, each copied (the vector itself holds its array)
+	for (int i=0; i<src.PointColors.Count(); i++) {
+		PointColors.Add(src.PointColors[i],src.PointColors.Count());
+	}
 }
 
 SegmentedLineClass & SegmentedLineClass::operator = (const SegmentedLineClass &that)
@@ -78,6 +82,11 @@ SegmentedLineClass & SegmentedLineClass::operator = (const SegmentedLineClass &t
 		MaxSubdivisionLevels = that.MaxSubdivisionLevels;
 		NormalizedScreenArea = that.NormalizedScreenArea;
 		PointLocations = that.PointLocations;
+		// Tiberium Project: the points' colours, each copied
+		PointColors.Delete_All();
+		for (int i=0; i<that.PointColors.Count(); i++) {
+			PointColors.Add(that.PointColors[i],that.PointColors.Count());
+		}
 		LineRenderer = that.LineRenderer;
 	}
 
@@ -86,6 +95,15 @@ SegmentedLineClass & SegmentedLineClass::operator = (const SegmentedLineClass &t
 
 SegmentedLineClass::~SegmentedLineClass()
 {
+}
+
+// Tiberium Project @feature each point's own colour and opacity, in place of the line's (none clears them)
+void SegmentedLineClass::Set_Point_Colors(unsigned int num_points, const Vector4 *rgbas)
+{
+	PointColors.Delete_All();
+	for (unsigned int i=0; rgbas != nullptr && i<num_points; i++) {
+		PointColors.Add(rgbas[i],num_points);
+	}
 }
 
 void SegmentedLineClass::Reset_Line()
@@ -527,12 +545,16 @@ void SegmentedLineClass::Render_Seg_Line(RenderInfoClass & rinfo)
 	SphereClass bounding_sphere;
 	Get_Obj_Space_Bounding_Sphere(bounding_sphere);
 
+	// Tiberium Project: each point's colour, when there is one for each
+	Vector4 *rgbas = PointColors.Count() == PointLocations.Count() ? &(PointColors[0]) : nullptr;
+
 	LineRenderer.Render(
 		rinfo,
 		Transform,
 		PointLocations.Count(),
 		&(PointLocations[0]),
-		bounding_sphere
+		bounding_sphere,
+		rgbas
 		);
 }
 

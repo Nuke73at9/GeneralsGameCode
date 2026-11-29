@@ -133,6 +133,11 @@ public:
 	virtual void setTracerParms(Real speed, Real length, Real width, const RGBColor& color, Real initialOpacity) = 0;
 	/// Tiberium Project @feature a tracer that plays an effect where it lands, once its head has flown 'distance'
 	virtual void setTracerHit(const FXList* /*hitFX*/, Real /*distance*/) { }
+	/// Tiberium Project @feature a textured tracer (C&C4's TracerModelDraw): its texture drawn lengthwise, the head at the
+	/// texture's right, added to what is behind it, its colour and opacity going from the head's to the tail's; 'fade':
+	/// it fades out over its flight as Zero Hour's do
+	virtual void setTracerLook(const AsciiString& /*texture*/, const RGBColor& /*headColor*/, Real /*headOpacity*/,
+		const RGBColor& /*tailColor*/, Real /*tailOpacity*/, Bool /*fade*/) { }
 };
 
 //-------------------------------------------------------------------------------------------------
