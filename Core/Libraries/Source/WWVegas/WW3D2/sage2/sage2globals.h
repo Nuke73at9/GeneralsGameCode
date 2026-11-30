@@ -97,6 +97,8 @@ enum Sage2Binding
 	SAGE2_BIND_TEXTURE_ENV_NOD,			// Nod faction reflection cube
 	SAGE2_BIND_TEXTURE_SCROLL_GDI,		// GDI's house colour scroll (C&C4's GDI_Scroll; white while there is none)
 	SAGE2_BIND_TEXTURE_SCROLL_NOD,		// Nod's house colour scroll (C&C4's Nod_Scroll; white while there is none)
+	SAGE2_BIND_TEXTURE_BUFF_HEXGRID,	// Tiberium Project: C&C4's Buff_HexGrid (black while there is none)
+	SAGE2_BIND_TEXTURE_BUFF_SHIELDRAMP,	// Tiberium Project: C&C4's Buff_ShieldRamp, scrolled by the stealth and shield looks (black while none)
 	SAGE2_BIND_TEXTURE_CLOUD,			// cloud shadow layer
 	SAGE2_BIND_TEXTURE_MACRO,			// the terrain's macro texture (large-scale variation; white for none)
 	SAGE2_BIND_TEXTURE_SHADOW_MAP,		// the sun's shadow map (white while there is none)

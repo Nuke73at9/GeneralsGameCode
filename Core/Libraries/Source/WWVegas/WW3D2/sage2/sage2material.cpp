@@ -125,6 +125,7 @@ namespace
 		int shadowTechnique;	// _CreateShadowMap (the mesh as a shadow caster), or -1
 		bool treadScroll;		// a tread effect: the vertex colour's alpha scrolls the texture's U
 		bool showsDamage;		// Tiberium Project: a procedural-damage effect (it has a DamagedTexture)
+		std::string effectName;	// Tiberium Project: its effect's file name (lower case)
 		std::vector<MaterialTexture> textures;
 		std::vector<MaterialValue> values;
 		std::vector<MaterialStandIn> standIns;
@@ -132,6 +133,8 @@ namespace
 	};
 	// mesh model (held) -> its material; a model without one is entered with effect == nullptr
 	std::map<MeshModelClass*, MeshMaterial> s_materials;
+	// Tiberium Project @feature mesh model (held by s_materials) -> its material drawn by C&C4's stealth effect
+	std::map<MeshModelClass*, MeshMaterial> s_stealthMaterials;
 
 	void Trim(std::string& s)
 	{
@@ -164,6 +167,8 @@ namespace
 		return !out.empty();
 	}
 
+	void Build_Material(MeshModelClass* model, MeshMaterial& mat, const char* overrideEffect);
+
 	const MeshMaterial& Find_Material(MeshModelClass* model)
 	{
 		std::map<MeshModelClass*, MeshMaterial>::iterator it = s_materials.find(model);
@@ -171,10 +176,33 @@ namespace
 			return it->second;
 		model->Add_Ref();
 		MeshMaterial& mat = s_materials[model];
+		Build_Material(model, mat, nullptr);
+		return mat;
+	}
 
+	// Tiberium Project @feature C&C4's ShaderOverride_Stealth: its procedural-damage object effects drawn by
+	// CNC4_Stealth_ProceduralDamage, every other by CNC4_Stealth (the first rule that matches); the effect's
+	// textures and values as the mesh's own. nullptr when the stealth effect is missing (the mesh is then drawn as
+	// ever)
+	const MeshMaterial* Find_Stealth_Material(MeshModelClass* model, const MeshMaterial& own)
+	{
+		std::map<MeshModelClass*, MeshMaterial>::iterator it = s_stealthMaterials.find(model);
+		if (it == s_stealthMaterials.end())
+		{
+			MeshMaterial& mat = s_stealthMaterials[model];
+			const bool damage = own.effectName == "cnc4_object_proceduraldamage" || own.effectName == "cnc4_object_gdi_proceduraldamage"
+				|| own.effectName == "cnc4_object_nod_proceduraldamage";
+			Build_Material(model, mat, damage ? "cnc4_stealth_proceduraldamage" : "cnc4_stealth");
+			it = s_stealthMaterials.find(model);
+		}
+		return it->second.effect != nullptr ? &it->second : nullptr;
+	}
+
+	void Build_Material(MeshModelClass* model, MeshMaterial& mat, const char* overrideEffect)
+	{
 		const char* text = model->Get_User_Text();
 		if (text == nullptr || strstr(text, "Sage2Effect") == nullptr)
-			return mat;
+			return;
 
 		// first pass: the effect
 		std::string effectName, techniqueName = "Default";
@@ -199,10 +227,16 @@ namespace
 				lines.push_back(std::make_pair(key, value));
 		}
 		if (effectName.empty())
-			return mat;
+			return;
+		// Tiberium Project @feature another effect in its place (C&C4's shader overrides), with its Default technique
+		if (overrideEffect != nullptr)
+		{
+			effectName = overrideEffect;
+			techniqueName = "Default";
+		}
 		Sage2EffectClass* effect = Load_Effect(effectName);
 		if (effect == nullptr)
-			return mat;
+			return;
 		int technique = effect->Find_Technique(techniqueName.c_str());
 		if (technique < 0)
 			technique = effect->Find_Technique("Default");
@@ -245,6 +279,7 @@ namespace
 		}
 		mat.effect = effect;
 		mat.technique = technique;
+		mat.effectName = effectName;
 		mat.treadScroll = effectName.find("tread") != std::string::npos;	// CNC4_Object_Tread*: SUPPORT_TREAD_SCROLLING
 		// Tiberium Project @bugfix only C&C4's procedural-damage effects (SUPPORT_DAMAGETEXTURE) read the
 		// bone's opacity as how intact the mesh is; the others take it as the mesh's opacity, so a damaged
@@ -261,7 +296,6 @@ namespace
 		Sage2_Log("mesh %s: %s, technique %s (forward %s, pre-pass %d), %u textures, %u values", model->Get_Name(), effectName.c_str(),
 			effect->Get_Technique_Name(technique), effect->Get_Technique_Name(mat.forwardTechnique), mat.prepassTechnique,
 			(unsigned)mat.textures.size(), (unsigned)mat.values.size());
-		return mat;
 	}
 
 	//-------------------------------------------------------------------- Zero Hour's own meshes
@@ -775,6 +809,24 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 			return false;
 		found = plain;
 	}
+	// Tiberium Project @feature one's own stealthed object: drawn by C&C4's stealth effect (not as a shadow caster:
+	// its shadow is drawn as ever)
+	bool stealthDraw = false;
+	if (found != &s_legacy && found->effect != nullptr && !Sage2ShadowClass::Is_Rendering())
+	{
+		const RenderObjClass* top = mesh;
+		while (top->Get_Container() != nullptr)
+			top = top->Get_Container();
+		if (top->Get_Stealth_Look())
+		{
+			const MeshMaterial* stealth = Find_Stealth_Material(model, *found);
+			if (stealth != nullptr)
+			{
+				found = stealth;
+				stealthDraw = true;
+			}
+		}
+	}
 	const MeshMaterial& mat = *found;
 	const bool legacy = found == &s_legacy;
 	s_builtin = false;
@@ -837,6 +889,11 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 		draw.buffB[k] = buff[4 + k];
 	}
 	draw.flashPct = top->Get_Flash_Pct();
+	// Tiberium Project @feature the stealth effect blends itself in its High technique; its forward-lit one blends
+	// only below full opacity (the object is drawn opaque, not with the translucent objects): Zero Hour's own
+	// see-through opacity for one's own stealthed units
+	if (stealthDraw && draw.opacity > 0.5f)
+		draw.opacity = 0.5f;
 	if (Sage2SceneClass::Get_Point_Light_Count() > 0)
 	{
 		const SphereClass& bounds = top->Get_Bounding_Sphere();
@@ -992,6 +1049,13 @@ void Sage2MaterialClass::Shutdown()
 		it->first->Release_Ref();
 	}
 	s_materials.clear();
+	// Tiberium Project: the stealth variants' textures (their models were held by s_materials)
+	for (std::map<MeshModelClass*, MeshMaterial>::iterator it = s_stealthMaterials.begin(); it != s_stealthMaterials.end(); ++it)
+	{
+		for (size_t i = 0; i < it->second.textures.size(); ++i)
+			REF_PTR_RELEASE(it->second.textures[i].texture);
+	}
+	s_stealthMaterials.clear();
 	for (std::map<VertexBufferClass*, SideStream>::iterator it = s_sideStreams.begin(); it != s_sideStreams.end(); ++it)
 	{
 		if (it->second.buffer) it->second.buffer->Release();

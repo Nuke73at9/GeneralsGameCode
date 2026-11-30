@@ -98,6 +98,17 @@ extern void DoParticles(RenderInfoClass & rinfo);
 	ShaderClass::DETAILCOLOR_DISABLE, ShaderClass::DETAILALPHA_DISABLE) )
 static ShaderClass PlayerColorShader(SC_PLAYER_COLOR);
 
+// Tiberium Project @feature whether a drawable goes with the translucent objects: those not fully opaque, but for one
+// whose see-through look C&C4's stealth effect draws itself (its render object's stealth look, W3DModelDraw BuffLooks)
+// while stealth is all that makes it so: drawn with the others, its effect blends it (Zero Hour's translucent draw
+// would keep it from the effect)
+static Bool drawsTranslucent(const Drawable *draw, const RenderObjClass *robj)
+{
+	if (draw->getEffectiveOpacity() == 1.0f)
+		return FALSE;
+	return !(robj->Get_Stealth_Look() && draw->getExplicitOpacity() == 1.0f);
+}
+
 //=============================================================================
 // RTS3DScene::RTS3DScene
 //=============================================================================
@@ -497,7 +508,7 @@ void RTS3DScene::Visibility_Check(CameraClass * camera)
             if ( ! isVisible )
               continue;
 
-						if (draw->getEffectiveOpacity() != 1.0f && m_translucentObjectsCount < TheGlobalData->m_maxVisibleTranslucentObjects)
+						if (drawsTranslucent(draw, robj) && m_translucentObjectsCount < TheGlobalData->m_maxVisibleTranslucentObjects)
 						{
 							drawInfo->m_flags |= DrawableInfo::ERF_IS_TRANSLUCENT;
 							m_translucentObjectsBuffer[m_translucentObjectsCount++] = robj;
@@ -2550,7 +2561,7 @@ void RTS3DScene::Visibility_Check(CameraClass * camera)
 						drawInfo->m_flags = DrawableInfo::ERF_IS_NORMAL;	//clear any rendering flags that may be in effect.
 
 
-						if (draw->getEffectiveOpacity() != 1.0f && m_translucentObjectsCount < TheGlobalData->m_maxVisibleTranslucentObjects)
+						if (drawsTranslucent(draw, robj) && m_translucentObjectsCount < TheGlobalData->m_maxVisibleTranslucentObjects)
 						{	drawInfo->m_flags |= DrawableInfo::ERF_IS_TRANSLUCENT;	//object is translucent
 							m_translucentObjectsBuffer[m_translucentObjectsCount++] = robj;
 						}

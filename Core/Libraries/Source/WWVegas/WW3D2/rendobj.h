@@ -447,6 +447,10 @@ public:
 	const float *				Get_Buff_Look() const { return BuffLook; }
 	void							Set_Flash_Pct(float pct) { FlashPct=pct; }
 	float							Get_Flash_Pct() const { return FlashPct; }
+	// Tiberium Project @feature C&C4's stealth look (its ShaderOverride_Stealth): one's own stealthed object drawn by
+	// C&C4's stealth effect in place of its own. Renderers with C&C4's object effects draw it
+	void							Set_Stealth_Look(bool on) { StealthLook=on; }
+	bool							Get_Stealth_Look() const { return StealthLook; }
 
    virtual int						Get_Sort_Level() const													{ return 0; /* SORT_LEVEL_NONE */ }
    virtual void					Set_Sort_Level(int level)													{ }
@@ -544,6 +548,7 @@ protected:
 	float						DamageLook;						// Tiberium Project: see Set_Damage_Look
 	float						BuffLook[8];					// Tiberium Project: see Set_Buff_Look
 	float						FlashPct;						// Tiberium Project: see Set_Flash_Pct
+	bool						StealthLook;					// Tiberium Project: see Set_Stealth_Look
 	mutable SphereClass			CachedBoundingSphere;
 	mutable AABoxClass			CachedBoundingBox;
 	float								NativeScreenSize;		// The screen size at which the object was designed to be viewed (used in texture resizing).

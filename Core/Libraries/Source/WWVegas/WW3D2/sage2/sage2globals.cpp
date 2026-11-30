@@ -119,8 +119,8 @@ namespace
 		// Tiberium Project @bugfix the house colour's scroll multiplies it: white is "no scroll" (grey
 		// halved every unit's house colour); the faction effects name their scroll by SAS address below
 		{ "RecolorScrollTexture", SAGE2_BIND_TEXTURE_WHITE },
-		{ "Buff_HexGrid", SAGE2_BIND_TEXTURE_BLACK },
-		{ "Buff_ShieldRamp", SAGE2_BIND_TEXTURE_BLACK },
+		{ "Buff_HexGrid", SAGE2_BIND_TEXTURE_BUFF_HEXGRID },
+		{ "Buff_ShieldRamp", SAGE2_BIND_TEXTURE_BUFF_SHIELDRAMP },
 		{ "EnvironmentTexture", SAGE2_BIND_TEXTURE_ENVIRONMENT },
 		{ "FactionEnvCube", SAGE2_BIND_TEXTURE_ENVIRONMENT },
 		{ "DeferredDiffuseLightTexture", SAGE2_BIND_TEXTURE_DEFERRED_DIFFUSE },
@@ -219,6 +219,8 @@ namespace
 			case SAGE2_BIND_TEXTURE_ENV_NOD: effect.Set_Texture(i, Texture_Or("nod_env_cube", s_environment)); return true;
 			case SAGE2_BIND_TEXTURE_SCROLL_GDI: effect.Set_Texture(i, Texture_Or("gdi_scroll", s_white)); return true;
 			case SAGE2_BIND_TEXTURE_SCROLL_NOD: effect.Set_Texture(i, Texture_Or("nod_scroll", s_white)); return true;
+			case SAGE2_BIND_TEXTURE_BUFF_HEXGRID: effect.Set_Texture(i, Texture_Or("buff_hexgrid", s_black)); return true;
+			case SAGE2_BIND_TEXTURE_BUFF_SHIELDRAMP: effect.Set_Texture(i, Texture_Or("buff_shieldramp", s_black)); return true;
 			case SAGE2_BIND_TEXTURE_CLOUD: effect.Set_Texture(i, Texture_Or("tscloudmed", s_white)); return true;
 			case SAGE2_BIND_TEXTURE_MACRO: effect.Set_Texture(i, s_macroName.empty() ? s_white : Texture_Or(s_macroName.c_str(), s_white)); return true;
 			case SAGE2_BIND_TEXTURE_SHADOW_MAP: effect.Set_Texture(i, Sage2ShadowClass::Is_Available() ? Sage2ShadowClass::Get_Texture() : s_white); return true;

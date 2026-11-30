@@ -2744,6 +2744,10 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 		}
 		m_renderObject->Set_Buff_Look(look);
 		m_renderObject->Set_Flash_Pct(getDrawable()->getUpgradeFlashPct());
+		// Tiberium Project @feature C&C4's stealth look on one's own (and allies') stealthed object, as Zero Hour's
+		// see-through look is given (the 18 Nov recording: a red, see-through ghost)
+		const StealthLookType stealthLook = getDrawable()->getStealthLook();
+		m_renderObject->Set_Stealth_Look(stealthLook == STEALTHLOOK_VISIBLE_FRIENDLY || stealthLook == STEALTHLOOK_VISIBLE_FRIENDLY_DETECTED);
 	}
 #endif
 
