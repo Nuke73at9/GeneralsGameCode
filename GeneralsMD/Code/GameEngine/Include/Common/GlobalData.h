@@ -202,6 +202,14 @@ public:
 	Real m_maxCameraHeight;
 	Real m_minCameraHeight;
 	Bool m_tiberiumSidebar;		///< Tiberium Project @feature the Red Alert 3 style sidebar (TiberiumSidebar.h)
+	/// Tiberium Project @feature C&C4's selection outline (TiberiumGameData SelectionOutline; Sage2OutlineClass): a line
+	/// along the silhouette of what is selected and of what is under the cursor. A colour of 0 is the look's own (C&C4's
+	/// green, Red Alert 3's yellow; white for one's own under the cursor, red for an enemy)
+	Bool m_selectionOutline;
+	Color m_selectionOutlineColor;
+	Color m_hoverSelectOutlineColor;
+	Color m_hoverAttackOutlineColor;
+	Real m_selectionOutlineIntensity;	///< C&C4's OutlineIntensity (its 2 is drawn before its HDR exposure: 3 here)
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

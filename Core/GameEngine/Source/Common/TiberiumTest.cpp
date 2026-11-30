@@ -2526,6 +2526,49 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: ammo %s:%s; %d tracers in the air", (int)s_frame, step.arg.c_str(), obj != nullptr ? all.c_str() : " none", (int)tracers );
 		}
+		else if ( step.action == "hover" && TheMessageStream != nullptr && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "hover=Template": the cursor's hint over the first of that kind, anyone's,
+			// as moving the mouse onto it gives (what the selection outline's hover colours go by); "hover=" alone, off it
+			const Object *on = nullptr;
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && on == nullptr && !step.arg.empty(); o = o->getNextObject() )
+			{
+				if ( !o->isEffectivelyDead() && o->getDrawable() != nullptr && o->getTemplate()->getName().compareNoCase( step.arg.c_str() ) == 0 )
+					on = o;
+			}
+			if ( on != nullptr )
+			{
+				// the cursor put there too: a hint is taken only with the cursor over the world, not a window
+				Coord3D mid = *on->getPosition();
+				mid.z += on->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
+				ICoord2D at;
+				if ( TheTacticalView != nullptr && TheDisplay != nullptr && TheTacticalView->worldToScreen( &mid, &at ) )
+				{
+					s_uiMouse = TRUE;
+					s_uiMouseX = (Real)at.x / (Real)TheDisplay->getWidth();
+					s_uiMouseY = (Real)at.y / (Real)TheDisplay->getHeight();
+					if ( TheMouse != nullptr )
+						TheMouse->setPosition( at.x, at.y );
+				}
+				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_MOUSEOVER_DRAWABLE_HINT );
+				msg->appendDrawableIDArgument( on->getDrawable()->getID() );
+			}
+			else
+			{
+				// the cursor taken off to the top of the view, over open ground
+				s_uiMouse = TRUE;
+				s_uiMouseX = 0.5f;
+				s_uiMouseY = 0.08f;
+				if ( TheMouse != nullptr && TheDisplay != nullptr )
+					TheMouse->setPosition( TheDisplay->getWidth() / 2, (Int)( TheDisplay->getHeight() * 0.08f ) );
+				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_MOUSEOVER_LOCATION_HINT );
+				Coord3D nowhere;
+				nowhere.zero();
+				msg->appendLocationArgument( nowhere );
+			}
+			log( "frame %d: ui: hover %s (under the cursor before: drawable %d)", (int)s_frame,
+				on != nullptr ? on->getTemplate()->getName().str() : "nothing", TheInGameUI != nullptr ? (int)TheInGameUI->getMousedOverDrawableID() : -1 );
+		}
 		else if ( step.action == "psys" && TheParticleSystemManager != nullptr )
 		{
 			// Tiberium Project @feature (the test) "psys=Name": the live systems of that template, each one's first two colour

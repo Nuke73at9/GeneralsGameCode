@@ -115,6 +115,7 @@ static void drawFramerateBar();
 #include "WW3D2/sage2/sage2water.h"
 #include "WW3D2/sage2/sage2globals.h"
 #include "WW3D2/sage2/sage2ssao.h"
+#include "WW3D2/sage2/sage2outline.h"	// Tiberium Project @feature C&C4's selection outline
 #include "WW3D2/sage2/sage2raytracing.h"
 #include "WW3D2/sage2/sage2material.h"
 static void feedSceneLights();
@@ -2472,6 +2473,7 @@ AGAIN:
 						s_postProcessChecked = TRUE;
 					}
 					PostProcessClass::Apply();
+					Sage2OutlineClass::Draw_Pending();	// Tiberium Project @feature C&C4's selection outline, after the grade
 					Sage2ShadowClass::Draw_Debug();	// Sage2ShadowDebug = yes: the shadow map over the world, under the interface
 				}
 #endif

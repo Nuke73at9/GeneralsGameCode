@@ -65,6 +65,7 @@
 #include "sage2/sage2softparticle.h"
 #include "sage2/sage2raytracing.h"
 #include "sage2/sage2ssao.h"
+#include "sage2/sage2outline.h"
 #include "sage2/sage2terrainatlas.h"
 #include "sage2/sage2globals.h"	// Sage2_Log
 #include "postprocess.h"
@@ -1219,6 +1220,7 @@ bool DX8Wrapper::Reset_Device(bool reload_assets)
 		Sage2TopViewClass::Release_Resources();	// Tiberium Project @feature the terrain top view
 		Sage2WaterClass::Release_Resources();	// Tiberium Project @feature C&C4-style water
 		Sage2SSAOClass::Release_Resources();	// Tiberium Project @feature SSAO targets
+		Sage2OutlineClass::Release_Resources();	// Tiberium Project @feature selection outline targets
 		Sage2RayTracingClass::Release_Resources();	// Tiberium Project @feature ray-traced passes' targets
 #endif
 
@@ -1286,6 +1288,7 @@ void DX8Wrapper::Release_Device()
 		Sage2WaterClass::Shutdown();	// Tiberium Project @feature C&C4-style water
 		Sage2SoftParticleClass::Shutdown();	// Tiberium Project @feature soft particles
 		Sage2SSAOClass::Shutdown();	// Tiberium Project @feature SSAO
+		Sage2OutlineClass::Shutdown();	// Tiberium Project @feature selection outline
 		Sage2RayTracingClass::Shutdown();	// Tiberium Project @feature ray-traced passes (before the device goes)
 		Sage2TerrainAtlasClass::Release();	// Tiberium Project @feature C&C4 terrain texture atlases
 #endif

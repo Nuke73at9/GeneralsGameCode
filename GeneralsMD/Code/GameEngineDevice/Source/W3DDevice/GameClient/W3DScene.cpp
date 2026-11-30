@@ -77,6 +77,10 @@ extern void DoDecals(RenderInfoClass & rinfo);	// Tiberium Project @bugfix
 #include "WW3D2/sage2/sage2shadow.h"	// Tiberium Project @feature C&C4's shadow map
 #include "WW3D2/sage2/sage2scene.h"	// Tiberium Project @feature point lights in the deferred pass
 #include "WW3D2/sage2/sage2ssao.h"	// Tiberium Project @feature screen-space ambient occlusion
+#include "WW3D2/sage2/sage2outline.h"	// Tiberium Project @feature C&C4's selection outline
+#include "WW3D2/sage2/sage2lighting.h"
+#include "GameClient/InGameUI.h"
+#include "GameLogic/Module/SquadMemberUpdate.h"
 #include "Common/ThingTemplate.h"	// Tiberium Project: night lights
 #include "GameClient/GameClient.h"
 #include "W3DDevice/GameClient/Module/W3DModelDraw.h"
@@ -946,8 +950,92 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 #endif
 		SortingRendererClass::Flush();	//draw sorted translucent polygons like particles.
 	}
+#ifdef RTS_RENDERER_D3D9
+	// Tiberium Project @feature C&C4's selection outline, over the finished scene
+	if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE
+		&& !Sage2ShadowClass::Is_Rendering() && !ShaderClass::Is_Backface_Culling_Inverted())
+		drawOutlines(rinfo);
+#endif
 	TheDX8MeshRenderer.Clear_Pending_Delete_Lists();
 }
+
+#ifdef RTS_RENDERER_D3D9
+//=============================================================================
+/** Tiberium Project @feature which outline a drawable takes (Sage2OutlineClass's kinds): selected, or
+	* under the cursor (one's own, or an enemy). A soldier of a squad goes with its squad. */
+//=============================================================================
+static Int outlineKind(const Drawable *draw, const Player *localPlayer, DrawableID hovered)
+{
+	const Object *obj = draw->getObject();
+	if (obj == nullptr || obj->isEffectivelyDead())
+		return Sage2OutlineClass::KIND_NONE;
+	const Object *standIn = SquadMemberUpdate::getSelectionStandIn( obj );
+	const Drawable *picked = standIn->getDrawable() != nullptr ? standIn->getDrawable() : draw;
+	if (picked->isSelected() || draw->isSelected())
+		return Sage2OutlineClass::KIND_SELECTED;
+	if (hovered == INVALID_DRAWABLE_ID || (picked->getID() != hovered && draw->getID() != hovered) || localPlayer == nullptr)
+		return Sage2OutlineClass::KIND_NONE;
+	if (standIn->getControllingPlayer() == localPlayer)
+		return Sage2OutlineClass::KIND_HOVER_SELECT;
+	if (localPlayer->getRelationship(standIn->getTeam()) == ENEMIES)
+		return Sage2OutlineClass::KIND_HOVER_ATTACK;
+	return Sage2OutlineClass::KIND_NONE;
+}
+
+//=============================================================================
+/** Tiberium Project @feature C&C4's selection outline (TiberiumGameData SelectionOutline): what is selected,
+	* and what is under the cursor, marked by kind where it is seen, then outlined (Sage2OutlineClass).
+	* Drawing only. */
+//=============================================================================
+void RTS3DScene::drawOutlines(RenderInfoClass & rinfo)
+{
+	if (!TheGlobalData->m_selectionOutline || TheInGameUI == nullptr || ThePlayerList == nullptr || m_drawTerrainOnly)
+		return;
+	const Player *localPlayer = ThePlayerList->getLocalPlayer();
+	const DrawableID hovered = TheInGameUI->getMousedOverDrawableID();
+	unsigned kinds = 0;
+	Bool marking = FALSE;
+	RefRenderObjListIterator it(&RenderList);
+	for (it.First(); !it.Is_Done(); it.Next())
+	{
+		RenderObjClass *robj = it.Peek_Obj();
+		if (robj->Class_ID() == RenderObjClass::CLASSID_TILEMAP || !robj->Is_Really_Visible())
+			continue;
+		const DrawableInfo *drawInfo = (const DrawableInfo *)robj->Get_User_Data();
+		const Drawable *draw = drawInfo != nullptr ? drawInfo->m_drawable : nullptr;
+		if (draw == nullptr || draw->isDrawableEffectivelyHidden())
+			continue;
+		const Int kind = outlineKind(draw, localPlayer, hovered);
+		if (kind == Sage2OutlineClass::KIND_NONE)
+			continue;
+		if (!marking)
+		{
+			if (!Sage2OutlineClass::Begin_Marking(rinfo.Camera))
+				return;
+			marking = TRUE;
+		}
+		Sage2OutlineClass::Mark(robj, kind);
+		kinds |= 1u << kind;
+	}
+	if (!marking)
+		return;
+	// the colours: the mod's, else C&C4's (green; Red Alert 3's yellow under its look), white and red
+	float colors[Sage2OutlineClass::KIND_COUNT][3] = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, { 1.0f, 0.0f, 0.0f } };
+	if (Sage2LightingClass::Is_RA3_Look())
+		colors[Sage2OutlineClass::KIND_SELECTED][0] = 1.0f;
+	const Color custom[Sage2OutlineClass::KIND_COUNT] = { 0, TheGlobalData->m_selectionOutlineColor,
+		TheGlobalData->m_hoverSelectOutlineColor, TheGlobalData->m_hoverAttackOutlineColor };
+	for (Int k = Sage2OutlineClass::KIND_SELECTED; k < Sage2OutlineClass::KIND_COUNT; ++k)
+	{
+		if (custom[k] == 0)
+			continue;
+		colors[k][0] = ((custom[k] >> 16) & 0xFF) / 255.0f;
+		colors[k][1] = ((custom[k] >> 8) & 0xFF) / 255.0f;
+		colors[k][2] = (custom[k] & 0xFF) / 255.0f;
+	}
+	Sage2OutlineClass::End_Marking(colors, kinds, TheGlobalData->m_selectionOutlineIntensity);
+}
+#endif
 
 /**Generate a predefined light environment(s) that will be applied to many objects.  Useful for things like totally fogged
 objects and most generic map objects that are not lit by dynamic lights.*/

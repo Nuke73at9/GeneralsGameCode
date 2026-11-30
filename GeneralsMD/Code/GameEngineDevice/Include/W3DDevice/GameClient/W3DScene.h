@@ -111,6 +111,9 @@ protected:
 	void flagOccludedObjects(CameraClass * camera);
 	void flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo);
 	void updatePlayerColorPasses();
+#ifdef RTS_RENDERER_D3D9
+	void drawOutlines(RenderInfoClass & rinfo);	///< Tiberium Project @feature C&C4's selection outline
+#endif
 
 protected:
 	RefRenderObjListClass	m_dynamicLightList;

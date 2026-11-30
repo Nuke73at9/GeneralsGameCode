@@ -882,6 +882,11 @@ GlobalData::GlobalData()
 	m_minCameraHeight = 100.0f;
 	m_maxCameraHeight = 300.0f;
 	m_tiberiumSidebar = FALSE;
+	m_selectionOutline = FALSE;	// Tiberium Project @feature off until a mod's TiberiumGameData asks
+	m_selectionOutlineColor = 0;
+	m_hoverSelectOutlineColor = 0;
+	m_hoverAttackOutlineColor = 0;
+	m_selectionOutlineIntensity = 3.0f;	// C&C4's is 2 under its HDR exposure; drawn after our grade, 3 gives the recordings' line (about 200 of 255 at its core)
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1237,6 +1242,8 @@ void GlobalData::reset()
 	*
 	*   TiberiumGameData
 	*     TiberiumSidebar = Yes
+	*     SelectionOutline = Yes          ; C&C4's outline on what is selected and under the cursor (its
+	*     SelectionOutlineColor = R:0 G:255 B:0   ; colours as C&C4's and the look's when left out)
 	*     MaxCameraHeight = 620
 	*     MinCameraHeight = 180
 	*     BuildAreaCursor                ; the base's build areas, drawn while a yard's structure is placed
@@ -1306,6 +1313,11 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 	static const FieldParse tiberiumFieldParse[] =
 	{
 		{ "TiberiumSidebar",		INI::parseBool,		nullptr,	offsetof( GlobalData, m_tiberiumSidebar ) },
+		{ "SelectionOutline",		INI::parseBool,		nullptr,	offsetof( GlobalData, m_selectionOutline ) },
+		{ "SelectionOutlineColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_selectionOutlineColor ) },
+		{ "HoverSelectOutlineColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_hoverSelectOutlineColor ) },
+		{ "HoverAttackOutlineColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_hoverAttackOutlineColor ) },
+		{ "SelectionOutlineIntensity",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_selectionOutlineIntensity ) },
 		{ "MaxCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_maxCameraHeight ) },
 		{ "MinCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minCameraHeight ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },
