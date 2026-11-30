@@ -2526,6 +2526,67 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: ammo %s:%s; %d tracers in the air", (int)s_frame, step.arg.c_str(), obj != nullptr ? all.c_str() : " none", (int)tracers );
 		}
+		else if ( step.action == "psys" && TheParticleSystemManager != nullptr )
+		{
+			// Tiberium Project @feature (the test) "psys=Name": the live systems of that template, each one's first two colour
+			// keys (0 to 255) and its particles
+			std::string all;
+			Int count = 0;
+			ParticleSystemManager::ParticleSystemList &systems = TheParticleSystemManager->getAllParticleSystems();
+			for ( ParticleSystemManager::ParticleSystemListIt it = systems.begin(); it != systems.end() && count < 6; ++it )
+			{
+				ParticleSystem *sys = *it;
+				if ( sys == nullptr || sys->getTemplate() == nullptr || sys->getTemplate()->getName().compareNoCase( step.arg.c_str() ) != 0 )
+					continue;
+				char one[160];
+				snprintf( one, sizeof( one ), " [%.0f %.0f %.0f, %.0f %.0f %.0f; %u particles]",
+					sys->m_colorKey[0].color.red * 255.0f, sys->m_colorKey[0].color.green * 255.0f, sys->m_colorKey[0].color.blue * 255.0f,
+					sys->m_colorKey[1].color.red * 255.0f, sys->m_colorKey[1].color.green * 255.0f, sys->m_colorKey[1].color.blue * 255.0f,
+					(unsigned)sys->getParticleCount() );
+				all += one;
+				++count;
+			}
+			log( "frame %d: ui: psys %s:%s", (int)s_frame, step.arg.c_str(), count > 0 ? all.c_str() : " none" );
+		}
+		else if ( step.action == "anim" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "anim=Template": the first of that kind, anyone's: its model conditions, the
+			// animation each of its models plays and its frame, its facing and whether it moves
+			Object *obj = nullptr;
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && obj == nullptr; o = o->getNextObject() )
+				if ( !o->isEffectivelyDead() && o->getTemplate()->getName().compareNoCase( step.arg.c_str() ) == 0 )
+					obj = o;
+			std::string all;
+			Drawable *d = obj != nullptr ? obj->getDrawable() : nullptr;
+			if ( d != nullptr )
+			{
+				const ModelConditionFlags flags = d->getModelConditionFlags();
+				for ( Int bit = 0; bit < flags.size(); ++bit )
+				{
+					const char *name = flags.getBitNameIfSet( bit );
+					if ( name != nullptr )
+						all += std::string( " " ) + name;
+				}
+				all += ";";
+				for ( DrawModule **dm = d->getDrawModules(); dm != nullptr && *dm != nullptr; ++dm )
+				{
+					const ObjectDrawInterface *di = ( *dm )->getObjectDrawInterface();
+					AsciiString anim;
+					Real frame = 0.0f;
+					if ( di != nullptr && di->clientOnly_getAnimationFrame( &anim, &frame ) )
+					{
+						char one[200];
+						snprintf( one, sizeof( one ), " %s at %.1f;", anim.str(), frame );
+						all += one;
+					}
+				}
+				char tail[96];
+				snprintf( tail, sizeof( tail ), " facing %.0f, %s", obj->getOrientation() * 180.0f / PI,
+					obj->getAI() != nullptr && obj->getAI()->isMoving() ? "moving" : "still" );
+				all += tail;
+			}
+			log( "frame %d: ui: anim %s:%s", (int)s_frame, step.arg.c_str(), d != nullptr ? all.c_str() : " none" );
+		}
 		else if ( step.action == "bases" && TheGameLogic != nullptr && ThePlayerList != nullptr )
 		{
 			// Tiberium Project @feature (the test) each match player's base: its first structure or Crawler, where, and

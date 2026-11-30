@@ -355,6 +355,9 @@ public:
 	typedef Int Color;
 
 	void tintAllColors( Color tintColor );
+	/// Tiberium Project @feature C&C4's house-coloured particles: every colour key times the house colour, its
+	/// saturation scaled (0 grey, 1 as it is, above 1 more vivid)
+	void applyHouseColor( Color houseColor, Real saturation );
 
 	GameClientRandomVariable m_colorScale;								///< color coefficient
 
@@ -650,6 +653,11 @@ public:
 	/// sheets; a colour stays within white otherwise). Drawing only.
 	Bool isBrightColors() const { return m_brightColors; }
 
+	/// Tiberium Project @feature C&C4's house-coloured particles (UseHouseColor, HouseColorSaturation): the colours times
+	/// the colour of whoever made the system (its object's owner, or the firer of the effect it is part of). Drawing only.
+	Bool isHouseColor() const { return m_houseColor; }
+	Real getHouseColorSaturation() const { return m_houseColorSaturation; }
+
 	/// Tiberium Project @feature each particle's colour keys times a brightness of its own (ColorBrightness = low high:
 	/// C&C4's ColorScale, a random brightness a particle; Zero Hour's ColorScale is a colour added each frame). Drawing only.
 	const GameClientRandomVariable &getColorBrightness() const { return m_colorBrightness; }
@@ -778,6 +786,8 @@ protected:
 	Int m_lighting;						///< ParticleLighting (Lighting; on the template only)
 	Bool m_exactKeyFrames;				///< ExactKeyFrames (on the template only)
 	Bool m_brightColors;				///< BrightColors (on the template only)
+	Bool m_houseColor;					///< HouseColor (on the template only)
+	Real m_houseColorSaturation;		///< HouseColorSaturation
 	GameClientRandomVariable m_colorBrightness;	///< ColorBrightness (on the template only)
 	Int m_geometry;						///< ParticleGeometry (GeometryType; on the template only)
 	Int m_geometryRotation;				///< ParticleGeometryRotation (GeometryRotation)
@@ -900,6 +910,8 @@ public:
 
 	void setSlave( ParticleSystem *slave );			///< set a slave system for us
 	ParticleSystem *getSlave() { return m_slaveSystem; }
+	/// Tiberium Project @feature its colours times its maker's house colour, if its template asks (once, slave included)
+	void setHouseColor( Color houseColor );
 	void setMaster( ParticleSystem *master );  ///< make this a slave with a master
 	ParticleSystem *getMaster() { return m_masterSystem; }
 	const Coord3D *getSlavePositionOffset() { return &m_slavePosOffset; }
@@ -1013,6 +1025,7 @@ protected:
 	ParticleSystemID	m_masterSystemID;								///< master system id (if present);
 
 	const ParticleSystemTemplate *	m_template;						///< the template this system was constructed from
+	Bool														m_houseColored;				///< Tiberium Project: its colours have taken its house colour (not saved: the keys are)
 	Particle *											m_controlParticle;		///< if non-null, this system is controlled by this particle
 
 	Bool							m_isLocalIdentity;										///< if true, the matrix can be ignored

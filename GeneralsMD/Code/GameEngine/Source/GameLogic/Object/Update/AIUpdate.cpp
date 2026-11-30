@@ -787,6 +787,22 @@ Real AIUpdateInterface::getTurretTurnRate(WhichTurretType tur) const
 }
 
 //=============================================================================
+// Tiberium Project @feature a turret held to an arc: the body turns to bring its target to the turret's natural angle
+Bool AIUpdateInterface::isTurretArcLimited(WhichTurretType tur) const
+{
+	return tur != TURRET_INVALID && m_turretAI[tur] != nullptr && m_turretAI[tur]->isArcLimited();
+}
+
+//=============================================================================
+Real AIUpdateInterface::getTurnToTurretArc(WhichTurretType tur, Real relAngle) const
+{
+	if (tur == TURRET_INVALID || m_turretAI[tur] == nullptr || !m_turretAI[tur]->isArcLimited()
+		|| m_turretAI[tur]->isAngleWithinArc(relAngle))
+		return 0.0f;
+	return normalizeAngle(relAngle - m_turretAI[tur]->getNaturalTurretAngle());
+}
+
+//=============================================================================
 // Tiberium Project @feature the weapon slots independent turrets fire (SAGE 2's weapon slots)
 UnsignedInt AIUpdateInterface::getIndependentWeaponSlotMask() const
 {

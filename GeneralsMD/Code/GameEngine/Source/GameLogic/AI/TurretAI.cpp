@@ -213,6 +213,10 @@ TurretAIData::TurretAIData()
 	m_isAllowsPitch = false;
 	m_independent = false;
 	m_whileMovingOnly = false;	// Tiberium Project
+	m_maxDeflectionCW = PI;			// Tiberium Project: all round
+	m_maxDeflectionACW = PI;
+	m_maxFiringArcCW = PI;
+	m_maxFiringArcACW = PI;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -260,6 +264,10 @@ void TurretAIData::buildFieldParse(MultiIniFieldParse& p)
 		{ "AllowsPitch",						INI::parseBool,												nullptr, offsetof( TurretAIData, m_isAllowsPitch ) },
 		{ "Independent",						INI::parseBool,												nullptr, offsetof( TurretAIData, m_independent ) },	// Tiberium Project
 		{ "WhileMovingOnly",				INI::parseBool,												nullptr, offsetof( TurretAIData, m_whileMovingOnly ) },	// Tiberium Project
+		{ "MaxDeflectionClockwise",	INI::parseAngleReal,									nullptr, offsetof( TurretAIData, m_maxDeflectionCW ) },	// Tiberium Project
+		{ "MaxDeflectionAntiClockwise",INI::parseAngleReal,								nullptr, offsetof( TurretAIData, m_maxDeflectionACW ) },	// Tiberium Project
+		{ "MaxFiringArcClockwise",	INI::parseAngleReal,									nullptr, offsetof( TurretAIData, m_maxFiringArcCW ) },	// Tiberium Project
+		{ "MaxFiringArcAntiClockwise",INI::parseAngleReal,								nullptr, offsetof( TurretAIData, m_maxFiringArcACW ) },	// Tiberium Project
 #ifdef INTER_TURRET_DELAY
 		{ "InterTurretDelay",				INI::parseDurationUnsignedInt,				nullptr, offsetof( TurretAIData, m_interTurretDelay ) },
 #endif
@@ -414,6 +422,51 @@ void TurretAI::loadPostProcess()
 }
 
 //----------------------------------------------------------------------------------------------------------
+// Tiberium Project @feature SAGE 2's turret arcs (its MaxDeflection and MaxFiringArc either way of the natural angle)
+Bool TurretAI::isArcLimited() const
+{
+	const Real ALL_ROUND = PI - 0.001f;
+	return m_data->m_maxDeflectionCW < ALL_ROUND || m_data->m_maxDeflectionACW < ALL_ROUND
+		|| m_data->m_maxFiringArcCW < ALL_ROUND || m_data->m_maxFiringArcACW < ALL_ROUND;
+}
+
+//----------------------------------------------------------------------------------------------------------
+// Tiberium Project: an angle from the unit's facing it turns to and fires at (clockwise is the negative way)
+Bool TurretAI::isAngleWithinArc( Real relAngle ) const
+{
+	if (!isArcLimited())
+		return TRUE;
+	const Real fromNatural = normalizeAngle(relAngle - getNaturalTurretAngle());
+	const Real cw = min(m_data->m_maxDeflectionCW, m_data->m_maxFiringArcCW);
+	const Real acw = min(m_data->m_maxDeflectionACW, m_data->m_maxFiringArcACW);
+	return fromNatural >= -cw - 0.001f && fromNatural <= acw + 0.001f;
+}
+
+//----------------------------------------------------------------------------------------------------------
+// Tiberium Project: the nearest angle from the unit's facing the turret turns to, and whether the one asked lies beyond
+Real TurretAI::clampToDeflection( Real relAngle, Bool *outside ) const
+{
+	if (outside != nullptr)
+		*outside = FALSE;
+	if (!isArcLimited())
+		return relAngle;
+	Real fromNatural = normalizeAngle(relAngle - getNaturalTurretAngle());
+	if (fromNatural > m_data->m_maxDeflectionACW)
+	{
+		fromNatural = m_data->m_maxDeflectionACW;
+		if (outside != nullptr)
+			*outside = TRUE;
+	}
+	else if (fromNatural < -m_data->m_maxDeflectionCW)
+	{
+		fromNatural = -m_data->m_maxDeflectionCW;
+		if (outside != nullptr)
+			*outside = TRUE;
+	}
+	return normalizeAngle(getNaturalTurretAngle() + fromNatural);
+}
+
+//----------------------------------------------------------------------------------------------------------
 Bool TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Real relThresh)
 {
 	desiredAngle = normalizeAngle(desiredAngle);
@@ -423,6 +476,12 @@ Bool TurretAI::friend_turnTowardsAngle(Real desiredAngle, Real rateModifier, Rea
 	Real actualAngle = origAngle;
 	Real turnRate = getTurnRate() * rateModifier;
 	Real angleDiff = normalizeAngle(desiredAngle - actualAngle);
+	// Tiberium Project @feature a turret held to an arc turns within it, never the short way round through its back
+	if (isArcLimited())
+	{
+		desiredAngle = clampToDeflection(desiredAngle, nullptr);
+		angleDiff = normalizeAngle(desiredAngle - getNaturalTurretAngle()) - normalizeAngle(actualAngle - getNaturalTurretAngle());
+	}
 
 	// Are we close enough to the desired angle to just snap there?
 	if (fabs(angleDiff) < turnRate)
@@ -524,6 +583,9 @@ Weapon* TurretAI::getIndependentWeaponFor( const Object* victim, WeaponSlotType*
 		if ((w->getAntiMask() & antiMask) == 0)
 			continue;
 		if (!w->isWithinTargetPitch(owner, victim))
+			continue;
+		// Tiberium Project @feature nothing outside its arc (SAGE's CanPickTargetsOutOfTurretAngle false)
+		if (isArcLimited() && !isAngleWithinArc(ThePartitionManager->getRelativeAngle2D(owner, victim)))
 			continue;
 		if (needInRange && !w->isWithinAttackRange(owner, victim))
 			continue;
@@ -1305,6 +1367,14 @@ StateReturnType TurretAIAimTurretState::update()
 	}
 
 	const Real REL_THRESH = 0.035f;	// about 2 degrees. (getRelativeAngle2D is current only accurate to about 1.25 degrees)
+	// Tiberium Project @feature a turret held to an arc turns as far toward its target as it may, and fires only at one
+	// within its arc
+	Bool beyondArc = FALSE;
+	if (turret->isArcLimited())
+	{
+		aimAngle = turret->clampToDeflection(aimAngle, &beyondArc);
+		beyondArc = beyondArc || !turret->isAngleWithinArc(relAngle);
+	}
 	Bool turnAlignedToNemesis = turret->friend_turnTowardsAngle(aimAngle, turnSpeedModifier, REL_THRESH);
 
 	// this section we do even if sweep is "disabled", so that we can start firing
@@ -1317,6 +1387,8 @@ StateReturnType TurretAIAimTurretState::update()
 		Real angleDiff = normalizeAngle(relAngle - turret->getTurretAngle());
 		turnAlignedToNemesis = (fabs(angleDiff) < sweep);
 	}
+	if (beyondArc)
+		turnAlignedToNemesis = FALSE;	// (Tiberium Project: its target beyond its arc)
 
 	Bool pitchAlignedToNemesis = true;
 

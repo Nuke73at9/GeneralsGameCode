@@ -237,6 +237,12 @@ public:
 	Bool						m_isAllowsPitch;				///< This type of turret can pitch up and down as well as spin
 	Bool						m_independent;					///< Tiberium Project @feature SAGE 2's weapon slots: it picks its own targets and fires its own slots' weapons, whatever the object's current weapon
 	Bool						m_whileMovingOnly;			///< Tiberium Project @feature the turret has its weapons only while its unit moves (a unit without a turret that fires on the move); standing, they are the unit's own
+	// Tiberium Project @feature SAGE 2's turret arcs: how far it turns either way of its natural angle (MaxDeflectionClockwise and
+	// MaxDeflectionAntiClockwise), and where it may fire (MaxFiringArcClockwise and MaxFiringArcAntiClockwise); PI each way is all round
+	Real						m_maxDeflectionCW;
+	Real						m_maxDeflectionACW;
+	Real						m_maxFiringArcCW;
+	Real						m_maxFiringArcACW;
 
 	TurretAIData();
 	static void buildFieldParse(MultiIniFieldParse& p);
@@ -316,6 +322,11 @@ public:
 	virtual Bool getIndependentWeaponSlot( WeaponSlotType* slot ) const override;	///< Tiberium Project
 	Bool isIndependent() const { return m_data->m_independent; }
 	Bool isActiveNow() const;	///< Tiberium Project: FALSE for a WhileMovingOnly turret whose unit stands
+	/// Tiberium Project @feature its arc: whether it is held to part of the circle, and whether an angle from its unit's
+	/// facing is one it turns to and fires at (always TRUE for a turret that turns all round)
+	Bool isArcLimited() const;
+	Bool isAngleWithinArc( Real relAngle ) const;
+	Real clampToDeflection( Real relAngle, Bool *outside ) const;	///< the nearest angle it turns to, from the unit's facing
 	UnsignedInt getControlledWeaponSlots() const { return m_data->m_turretWeaponSlots; }
 
 	// these are only for use by the state machines... don't call them otherwise, please

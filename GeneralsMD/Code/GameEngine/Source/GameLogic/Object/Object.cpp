@@ -5401,12 +5401,19 @@ void Object::adjustModelConditionForWeaponStatus()
 			continue;
 		}
 
+		// Tiberium Project: an independent turret's slot keeps its own (adjustModelConditionForIndependentWeapon)
+		// @bugfix as the current weapon too: both set its look each frame, the one undoing the other, so a unit firing on
+		// the move restarted its run (a random frame each time) every frame from its shot until its next
+		if (m_ai != nullptr && (m_ai->getIndependentWeaponSlotMask() & (1 << i)) != 0)
+		{
+			if (m_drawable)
+				m_drawable->updateDrawableClipStatus( w->getRemainingAmmo(), w->getClipSize(), w->getWeaponSlot() );
+			continue;
+		}
+
 		WeaponSetConditionType conditionToSet = WSF_INVALID;
 		if (i != m_weaponSet.getCurWeaponSlot())
 		{
-			// Tiberium Project: an independent turret's slot keeps its own (adjustModelConditionForIndependentWeapon)
-			if (m_ai != nullptr && (m_ai->getIndependentWeaponSlotMask() & (1 << i)) != 0)
-				continue;
 			// if this isn't the current weapon, then we never set ANYTHING for it.
 			conditionToSet = WSF_NONE;
 		}

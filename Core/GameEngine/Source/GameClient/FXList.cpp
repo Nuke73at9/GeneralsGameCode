@@ -53,6 +53,32 @@
 #include "GameClient/Shadow.h"	// Tiberium Project (the dynamic decals)
 #include "GameLogic/PartitionManager.h"
 
+// Tiberium Project @feature house-coloured particles: the colour of whoever the effects played now are for
+static Bool s_hasOwnerColor = FALSE;
+static Int s_ownerColor = 0;
+
+FXList::ScopedOwnerColor::ScopedOwnerColor( const Object *owner ) : m_had(s_hasOwnerColor), m_was(s_ownerColor)
+{
+	if (owner != nullptr)
+	{
+		s_hasOwnerColor = TRUE;
+		s_ownerColor = owner->getIndicatorColor();
+	}
+}
+
+FXList::ScopedOwnerColor::~ScopedOwnerColor()
+{
+	s_hasOwnerColor = m_had;
+	s_ownerColor = m_was;
+}
+
+Bool FXList::getOwnerColor( Int *color )
+{
+	if (s_hasOwnerColor && color != nullptr)
+		*color = s_ownerColor;
+	return s_hasOwnerColor;
+}
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -949,6 +975,16 @@ protected:
 				ParticleSystem *sys = TheParticleSystemManager->createParticleSystem(tmp);
 				if (sys)
 				{
+					// Tiberium Project @feature a house-coloured system takes its maker's colour: the firer the effect is
+					// played for, else the object it is played on
+					if (tmp->isHouseColor())
+					{
+						Int ownerColor = 0;
+						if (FXList::getOwnerColor(&ownerColor))
+							sys->setHouseColor(ownerColor);
+						else if (thingToAttachTo != nullptr)
+							sys->setHouseColor(thingToAttachTo->getIndicatorColor());
+					}
 					Coord3D newPos;
 					Real radius = m_radius.getValue();
 					Real angle = GameClientRandomValueReal( 0.0f, 2.0f * PI );

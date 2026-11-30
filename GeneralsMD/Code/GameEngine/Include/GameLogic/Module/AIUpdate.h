@@ -477,6 +477,10 @@ public:
 	Bool isWeaponSlotOnTurretAndAimingAtTarget(WeaponSlotType wslot, const Object* victim) const;
 	Bool getTurretRotAndPitch(WhichTurretType tur, Real* turretAngle, Real* turretPitch) const;
 	Real getTurretTurnRate(WhichTurretType tur) const;
+	/// Tiberium Project @feature the turn of the body that brings an angle from its facing within the turret's arc, 0 if
+	/// it already is (or the turret turns all round)
+	Bool isTurretArcLimited(WhichTurretType tur) const;	///< Tiberium Project: a turret held to an arc
+	Real getTurnToTurretArc(WhichTurretType tur, Real relAngle) const;
 	void setTurretTargetObject(WhichTurretType tur, Object* o, Bool isForceAttacking = FALSE);
 	Object *getTurretTargetObject( WhichTurretType tur, Bool clearDeadTargets = TRUE );
 	void setTurretTargetPosition(WhichTurretType tur, const Coord3D* pos);

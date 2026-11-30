@@ -228,6 +228,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "MaxTargetPitch",						INI::parseAngleReal,										nullptr,							offsetof(WeaponTemplate, m_maxTargetPitch) },
 	{ "RadiusDamageAngle",				INI::parseAngleReal,										nullptr,							offsetof(WeaponTemplate, m_radiusDamageAngle) },
 	{ "ProjectileObject",					INI::parseAsciiString,									nullptr,							offsetof(WeaponTemplate, m_projectileName) },
+	{ "ProjectileObjectStrongCounter",	INI::parseAsciiString,								nullptr,							offsetof(WeaponTemplate, m_projectileStrongCounterName) },	// Tiberium Project
 	{ "FireSound",								INI::parseAudioEventRTS,								nullptr,							offsetof(WeaponTemplate, m_fireSound) },
 	{ "FireSoundLoopTime",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_fireSoundLoopTime) },
 	{ "FireFX",											parseAllVetLevelsFXList,							nullptr,							offsetof(WeaponTemplate, m_fireFXs) },
@@ -384,6 +385,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_radiusDamageAngle							= PI;	// PI each way, so full circle
 	m_projectileName.clear();					// no projectile
 	m_projectileTmpl								= nullptr;
+	m_projectileStrongCounterTmpl		= nullptr;	// Tiberium Project
 	m_targetOCL										= nullptr;	// Tiberium Project
 	m_targetStatusOCL							= nullptr;	// Tiberium Project
 	m_victimOCL										= nullptr;	// Tiberium Project
@@ -581,6 +583,10 @@ void WeaponTemplate::postProcessLoad()
 		}
 #endif
 	}
+
+	// Tiberium Project @feature C&C4's CombatChainProjectiles: the projectile it fires at what its kind counters
+	m_projectileStrongCounterTmpl = m_projectileStrongCounterName.isEmpty() ? nullptr : TheThingFactory->findTemplate(m_projectileStrongCounterName);
+	DEBUG_ASSERTCRASH(m_projectileStrongCounterName.isEmpty() || m_projectileStrongCounterTmpl, ("projectile %s not found!", m_projectileStrongCounterName.str()));
 
 	for (Int i = LEVEL_FIRST; i <= LEVEL_LAST; ++i)
 	{
@@ -1213,6 +1219,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 		if ( TheGameLogic->getFrame() < firingWeapon->getSuspendFXFrame() )
 			fx = nullptr;
 
+		FXList::ScopedOwnerColor ownerColor( sourceObj );	// Tiberium Project: house-coloured particles take the firer's colour
 		Bool handled;
 
 		// TheSuperHackers @todo: Remove hardcoded KINDOF_MINE check and apply PlayFXWhenStealthed = Yes to the mine weapons instead.
@@ -1489,7 +1496,12 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 	else	// must be a projectile
 	{
 		Player *owningPlayer = sourceObj->getControllingPlayer(); //Need to know so missiles don't collide with firer
-		Object *projectile = TheThingFactory->newObject( getProjectileTemplate(), owningPlayer->getDefaultTeam() );
+		// Tiberium Project @feature C&C4's CombatChainProjectiles: another projectile at what its kind counters (the
+		// veteran look of a cannon's shell or a rocket at the armour it is strong against)
+		const ThingTemplate *shot = getProjectileTemplate();
+		if (m_projectileStrongCounterTmpl != nullptr && victimObj != nullptr && isStrongCounterAgainst(victimObj))
+			shot = m_projectileStrongCounterTmpl;
+		Object *projectile = TheThingFactory->newObject( shot, owningPlayer->getDefaultTeam() );
 		projectile->setProducer(sourceObj);
 
 		//If the player has battle plans (America Strategy Center), then apply those bonuses
@@ -2494,20 +2506,28 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 				// Tiberium Project @feature RadiusDamageFollowsTurret: as the turret holding this weapon is turned
 				if( m_radiusDamageFollowsTurret && source->getAI() != nullptr )
 				{
-					for( Int slot = 0; slot < WEAPONSLOT_COUNT; ++slot )
+					// (the slot holding this weapon; for a weapon no slot holds, a follow-up's, its firer's current one:
+					// Tiberium Project @feature the Marauder's burn in its cone as its turret points)
+					Int turretSlot = -1;
+					for( Int slot = 0; slot < WEAPONSLOT_COUNT && turretSlot < 0; ++slot )
 					{
 						const Weapon *held = source->getWeaponInWeaponSlot( (WeaponSlotType)slot );
-						if( held == nullptr || held->getTemplate() != this )
-							continue;
-						Real turretAngle = 0.0f;
-						if( source->getAI()->getWhichTurretForWeaponSlot( (WeaponSlotType)slot, &turretAngle ) != TURRET_INVALID )
-						{
-							const Real c = Cos( turretAngle ), s = Sin( turretAngle );
-							const Real x = sourceVector.X * c - sourceVector.Y * s;
-							sourceVector.Y = sourceVector.X * s + sourceVector.Y * c;
-							sourceVector.X = x;
-						}
-						break;
+						if( held != nullptr && held->getTemplate() == this )
+							turretSlot = slot;
+					}
+					if( turretSlot < 0 )
+					{
+						WeaponSlotType current = PRIMARY_WEAPON;
+						if( source->getCurrentWeapon( &current ) != nullptr )
+							turretSlot = (Int)current;
+					}
+					Real turretAngle = 0.0f;
+					if( turretSlot >= 0 && source->getAI()->getWhichTurretForWeaponSlot( (WeaponSlotType)turretSlot, &turretAngle ) != TURRET_INVALID )
+					{
+						const Real c = Cos( turretAngle ), s = Sin( turretAngle );
+						const Real x = sourceVector.X * c - sourceVector.Y * s;
+						sourceVector.Y = sourceVector.X * s + sourceVector.Y * c;
+						sourceVector.X = x;
 					}
 				}
 				Vector3 damageVector(damageDirection.x, damageDirection.y, damageDirection.z);
@@ -2687,6 +2707,7 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 						if (dx * dx + dy * dy + dz * dz <= reach * reach)
 							at = *pos;
 					}
+					FXList::ScopedOwnerColor ownerColor( source );	// Tiberium Project: house-coloured particles take the firer's colour
 					FXList::doFXPos(hitFX, &at);
 				}
 			}

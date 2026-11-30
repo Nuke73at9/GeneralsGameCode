@@ -656,6 +656,8 @@ private:
 	Real m_maxTargetPitch;									///< max pitch from source->victim allowable in order to target
 	Real m_radiusDamageAngle;								///< Damage is directional, so max defelection of straight at target (cone) you do damage
 	AsciiString m_projectileName;																			///< if projectile, object name to "fire"
+	AsciiString m_projectileStrongCounterName;												///< Tiberium Project: ProjectileObjectStrongCounter
+	const ThingTemplate* m_projectileStrongCounterTmpl;								///< Tiberium Project @feature C&C4's CombatChainProjectiles: the projectile fired at what it counters
 	const ThingTemplate* m_projectileTmpl;														///< direct access to projectile object type to "fire"
 	AsciiString m_fireOCLNames[LEVEL_COUNT];														///< Name of OCL to create at firing
 	AsciiString m_projectileDetonationOCLNames[LEVEL_COUNT];						///< Name of OCL to create at firing at missile's end

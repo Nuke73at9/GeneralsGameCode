@@ -993,6 +993,28 @@ ParticleSystemInfo::ParticleSystemInfo()
 }
 
 
+// Tiberium Project @feature C&C4's house-coloured particles: every key times the house colour, its saturation scaled
+// about its grey (0: grey, 1: as it is, past 1: more vivid; C&C4's HouseColorSaturation)
+void ParticleSystemInfo::applyHouseColor( Color houseColor, Real saturation )
+{
+	RGBColor rgb;
+	rgb.setFromInt(houseColor);
+	Real c[3] = { rgb.red, rgb.green, rgb.blue };	// (setFromInt gives 0 to 1)
+	const Real grey = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
+	for (Int i = 0; i < 3; ++i)
+	{
+		c[i] = grey + (c[i] - grey) * saturation;
+		if (c[i] < 0.0f) c[i] = 0.0f;
+		if (c[i] > 1.0f) c[i] = 1.0f;
+	}
+	for (Int key = 0; key < MAX_KEYFRAMES; ++key)
+	{
+		m_colorKey[ key ].color.red   *= c[0];
+		m_colorKey[ key ].color.green *= c[1];
+		m_colorKey[ key ].color.blue  *= c[2];
+	}
+}
+
 void ParticleSystemInfo::tintAllColors( Color tintColor )
 {
 	RGBColor rgb;
@@ -1327,6 +1349,7 @@ ParticleSystem::ParticleSystem( const ParticleSystemTemplate *sysTemplate,
 
 	m_isFirstPos = true;
 	m_template = sysTemplate;
+	m_houseColored = FALSE;	// Tiberium Project
 	m_systemID = id;
 
 	m_lastPos.zero();
@@ -1657,8 +1680,23 @@ void ParticleSystem::rotateLocalTransformZ( Real z )
 // ------------------------------------------------------------------------------------------------
 /** Attach this particle system to a Drawable */
 // ------------------------------------------------------------------------------------------------
+// Tiberium Project @feature its colours times its maker's house colour, if its template asks; once, its slave too
+void ParticleSystem::setHouseColor( Color houseColor )
+{
+	if (m_template != nullptr && m_template->isHouseColor() && !m_houseColored)
+	{
+		m_houseColored = TRUE;
+		applyHouseColor( houseColor, m_template->getHouseColorSaturation() );
+	}
+	if (m_slaveSystem != nullptr)
+		m_slaveSystem->setHouseColor( houseColor );
+}
+
 void ParticleSystem::attachToDrawable( const Drawable *draw )
 {
+	// Tiberium Project: the colour of the drawable's owner, for a house-coloured system
+	if (draw && draw->getObject() != nullptr && m_template != nullptr && m_template->isHouseColor())
+		setHouseColor( draw->getObject()->getIndicatorColor() );
 	if (draw)
 	{
 		DEBUG_ASSERTCRASH( m_attachedToObjectID == INVALID_ID, ( "ParticleSystem is already attached to an Object" ) );
@@ -1676,6 +1714,9 @@ void ParticleSystem::attachToDrawable( const Drawable *draw )
 // ------------------------------------------------------------------------------------------------
 void ParticleSystem::attachToObject( const Object *obj )
 {
+	// Tiberium Project: the colour of the object's owner, for a house-coloured system
+	if (obj && m_template != nullptr && m_template->isHouseColor())
+		setHouseColor( obj->getIndicatorColor() );
 	if (obj)
 	{
 		DEBUG_ASSERTCRASH( m_attachedToDrawableID == INVALID_ID, ( "ParticleSystem is already attached to a Drawable" ) );
@@ -3372,6 +3413,9 @@ const FieldParse ParticleSystemTemplate::m_fieldParseTable[] =
 	{ "ExactKeyFrames",					INI::parseBool,					nullptr,	offsetof( ParticleSystemTemplate, m_exactKeyFrames ) },
 	// Tiberium Project @feature colours drawn twice as bright
 	{ "BrightColors",						INI::parseBool,					nullptr,	offsetof( ParticleSystemTemplate, m_brightColors ) },
+	// Tiberium Project @feature house-coloured particles (C&C4's UseHouseColor, HouseColorSaturation)
+	{ "HouseColor",							INI::parseBool,					nullptr,	offsetof( ParticleSystemTemplate, m_houseColor ) },
+	{ "HouseColorSaturation",		INI::parseReal,					nullptr,	offsetof( ParticleSystemTemplate, m_houseColorSaturation ) },
 	// Tiberium Project @feature a brightness each particle (C&C4's ColorScale)
 	{ "ColorBrightness",				INI::parseGameClientRandomVariable,	nullptr,	offsetof( ParticleSystemTemplate, m_colorBrightness ) },
 	// Tiberium Project @feature geometry particles: crossed quads along the velocity
@@ -3506,6 +3550,8 @@ ParticleSystemTemplate::ParticleSystemTemplate( const AsciiString &name ) :
 	m_lighting = PARTICLE_LIGHTING_AUTO;
 	m_exactKeyFrames = FALSE;
 	m_brightColors = FALSE;
+	m_houseColor = FALSE;	// Tiberium Project
+	m_houseColorSaturation = 1.0f;
 	m_colorBrightness.setRange( 1.0f, 1.0f );
 	m_geometry = PARTICLE_GEOMETRY_NONE;
 	m_geometryRotation = PARTICLE_GEOMETRY_AROUND_VELOCITY;

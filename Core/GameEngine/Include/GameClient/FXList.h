@@ -144,6 +144,19 @@ public:
 	static void updateDynamicDecals();
 	static void resetDynamicDecals();
 
+	/// Tiberium Project @feature house-coloured particles (C&C4's UseHouseColor): the colour of whoever the effects played
+	/// while it lives are for (a weapon's firer); their house-coloured systems take it
+	class ScopedOwnerColor
+	{
+	public:
+		ScopedOwnerColor( const Object *owner );
+		~ScopedOwnerColor();
+	private:
+		Bool m_had;
+		Int m_was;
+	};
+	static Bool getOwnerColor( Int *color );
+
 	inline static void doFXPos(const FXList* fx, const Coord3D *primary, const Matrix3D* primaryMtx = nullptr, const Real primarySpeed = 0.0f, const Coord3D *secondary = nullptr, const Real overrideRadius = 0.0f)
 	{
 		if (fx) fx->doFXPos(primary, primaryMtx, primarySpeed, secondary, overrideRadius);

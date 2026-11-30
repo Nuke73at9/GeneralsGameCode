@@ -5130,6 +5130,26 @@ StateReturnType AIAttackAimAtTargetState::update()
 		// solely to allow for attacking-on-the-move...)
 		if (sourceAI->getTurretTurnRate(tur) != 0.0f)
 		{
+			// Tiberium Project @feature a turret held to an arc (SAGE 2's MaxDeflection): its target beyond the arc, the
+			// unit turns where it stands to bring the target to the turret's natural angle
+			if (m_canTurnInPlace && sourceAI->isTurretArcLimited(tur))
+			{
+				const Real relAngle = m_isAttackingObject ?
+					ThePartitionManager->getRelativeAngle2D( source, victim ) :
+					ThePartitionManager->getRelativeAngle2D( source, getMachineGoalPosition() );
+				const Real turn = sourceAI->getTurnToTurretArc(tur, relAngle);
+				if (turn != 0.0f)
+				{
+					sourceAI->setLocomotorGoalOrientation(source->getOrientation() + turn);
+					m_setLocomotor = true;
+				}
+				else if (m_setLocomotor)
+				{
+					// (turned: it stands again, so the turret fires what may not fire on the move)
+					sourceAI->setLocomotorGoalNone();
+					m_setLocomotor = false;
+				}
+			}
 			// The Body can never return Success if the weapon is on the turret, or else we end
 			// up shooting the current weapon (which is on the turret) in the wrong direction.
 			// We always say Continue, so the Turret can do its own Aiming state.
