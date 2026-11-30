@@ -284,6 +284,7 @@ const Int MAX_ENABLED_MODULES								= 16;
 /*static*/ Anim2DTemplate**	Drawable::s_animationTemplates = nullptr;
 /*static*/ Anim2DTemplate*	Drawable::s_underpoweredTemplate = nullptr;	// Tiberium Project @feature
 /*static*/ const Image*			Drawable::s_captureBarImage[8] = { nullptr };	// Tiberium Project @feature
+/*static*/ const Image*			Drawable::s_buffPipImage[2] = { nullptr };		// Tiberium Project @feature
 #ifdef DIRTY_CONDITION_FLAGS
 /*static*/ Int							Drawable::s_modelLockCount = 0;
 #endif
@@ -342,6 +343,22 @@ const Int MAX_ENABLED_MODULES								= 16;
 		if (!all)
 			for (Int i = 0; i < 8; ++i)
 				s_captureBarImage[i] = nullptr;
+	}
+
+	// Tiberium Project @feature C&C4's buff and debuff pips, when the mod names their images (TiberiumGameData BuffPipImages:
+	// the prefix of C&C4's own names); both or none
+	{
+		static const char *const pips[2] = { "BuffPip", "DebuffPip" };
+		Bool both = TheGlobalData->m_buffPipImages.isNotEmpty();
+		for (Int i = 0; i < 2 && both; ++i)
+		{
+			AsciiString name = TheGlobalData->m_buffPipImages;
+			name.concat(pips[i]);
+			s_buffPipImage[i] = TheMappedImageCollection->findImageByName(name);
+			both = s_buffPipImage[i] != nullptr;
+		}
+		if (!both)
+			s_buffPipImage[0] = s_buffPipImage[1] = nullptr;
 	}
 
 	s_staticImagesInited = true;
@@ -3041,6 +3058,7 @@ void Drawable::drawIconUI()
 
 		//Icons that can be drawn on dead things
 		drawHealthBar( healthBarRegion );
+		drawBuffPips( healthBarRegion );	// Tiberium Project
 		drawEmoticon( healthBarRegion );
 
 		drawCaption( healthBarRegion );
@@ -4233,6 +4251,44 @@ void Drawable::drawCaptureBar(const IRegion2D* healthBarRegion)
 		const Color tint = GameMakeColor(255, 255, 255, REAL_TO_INT(alpha * 255.0f));
 		TheDisplay->drawImage(arrow, REAL_TO_INT(arrowLeft), REAL_TO_INT(arrowTop), REAL_TO_INT(arrowLeft + arrowWidth),
 			REAL_TO_INT(arrowTop + arrowHeight), tint);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature C&C4's buff and debuff pips (TiberiumGameData BuffPipImages: its UnitOverlayIconSettings'
+	* BuffPip and DebuffPip), drawn with the health bar: a small triangle for each kind of buff in force (C&C4's BuffInfo types,
+	* offense and defense), blue pointing up for a buff, red pointing down for a debuff.
+	*
+	* As the 21 Nov GDI recording shows them (16:00 to 16:30, at 2560x1440): one or two blue triangles touching side by side,
+	* their row ending at the bar's right end, their base 3 pixels above the bar's top line, three times the image's size
+	* (BuffPipScale 225% of it at 1080 lines; C&C4's settings say 150%). Never more than two were seen, as one for each kind
+	* would give; the recording shows no red ones, so their place (after the blue, leftward) is assumed */
+// ------------------------------------------------------------------------------------------------
+void Drawable::drawBuffPips(const IRegion2D* healthBarRegion)
+{
+	if (s_buffPipImage[0] == nullptr || healthBarRegion == nullptr)
+		return;
+	if (!TheGlobalData->m_showObjectHealth ||
+			!(isSelected() || (TheInGameUI != nullptr && TheInGameUI->getMousedOverDrawableID() == getID())))
+		return;
+	const Object *obj = getObject();
+	if (obj == nullptr || !obj->hasAttributeModifiers())
+		return;
+	const UnsignedInt kinds = obj->getAttributeModifierBuffs();
+	static const AttributeModifierBuff order[4] = { MODIFIER_BUFF_OFFENSE_POSITIVE, MODIFIER_BUFF_DEFENSE_POSITIVE,
+		MODIFIER_BUFF_OFFENSE_NEGATIVE, MODIFIER_BUFF_DEFENSE_NEGATIVE };
+	const Real lines = TheDisplay->getHeight() / 1080.0f;
+	const Real scale = TheGlobalData->m_buffPipScale * lines;
+	const Real bottom = (Real)healthBarRegion->lo.y - 2.25f * lines;
+	Real right = (Real)healthBarRegion->hi.x;
+	for (Int i = 0; i < 4; ++i)
+	{
+		if ((kinds & (1u << order[i])) == 0)
+			continue;
+		const Image *pip = s_buffPipImage[i < 2 ? 0 : 1];
+		const Real width = pip->getImageWidth() * scale, height = pip->getImageHeight() * scale;
+		TheDisplay->drawImage(pip, REAL_TO_INT(right - width), REAL_TO_INT(bottom - height), REAL_TO_INT(right), REAL_TO_INT(bottom));
+		right -= width;
 	}
 }
 

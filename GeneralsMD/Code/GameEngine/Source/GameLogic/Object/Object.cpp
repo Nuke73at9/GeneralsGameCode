@@ -4877,6 +4877,21 @@ UnsignedInt Object::getAttributeModifierRenderBuff() const
 }
 
 //-------------------------------------------------------------------------------------------------
+UnsignedInt Object::getAttributeModifierBuffs() const
+{
+	// Tiberium Project @feature the kinds of the modifiers in force, C&C4's BuffInfo types (read by the drawing: C&C4's pips)
+	UnsignedInt kinds = 0;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for (size_t i = 0; i < m_attributeModifiers.size(); ++i)
+	{
+		const AttributeModifierEntry &entry = m_attributeModifiers[i];
+		if (entry.expireFrame == 0 || entry.expireFrame > now)
+			kinds |= 1u << entry.tmpl->getBuff();
+	}
+	return kinds;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool Object::isResistingEMPByModifier() const
 {
 	const UnsignedInt now = TheGameLogic->getFrame();

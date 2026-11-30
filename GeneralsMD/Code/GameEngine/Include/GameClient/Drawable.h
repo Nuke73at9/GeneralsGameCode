@@ -810,6 +810,7 @@ private:
 	void drawContained( const IRegion2D *healthBarRegion );					///< draw icons
 	void drawVeterancy( const IRegion2D *healthBarRegion );					///< draw veterency information
 	void drawCaptureBar( const IRegion2D *healthBarRegion );				///< Tiberium Project @feature C&C4's capture bar over a node
+	void drawBuffPips( const IRegion2D *healthBarRegion );					///< Tiberium Project @feature C&C4's buff and debuff pips
 
 	void drawEmoticon( const IRegion2D* healthBarRegion );
 	void drawHealthBar( const IRegion2D* healthBarRegion );					///< draw heath bar
@@ -835,6 +836,7 @@ private:
 	static Anim2DTemplate**	s_animationTemplates;
 	static Anim2DTemplate*	s_underpoweredTemplate;	///< Tiberium Project @feature C&C4's unpowered mark (TiberiumGameData UnderpoweredIcon)
 	static const Image*			s_captureBarImage[8];		///< Tiberium Project @feature C&C4's capture bar (TiberiumGameData CaptureBarImages)
+	static const Image*			s_buffPipImage[2];			///< Tiberium Project @feature C&C4's buff and debuff pips (TiberiumGameData BuffPipImages)
 public:
 	static Bool drawsCaptureBars() { return s_captureBarImage[0] != nullptr; }	///< Tiberium Project: C&C4's capture bar in use
 private:

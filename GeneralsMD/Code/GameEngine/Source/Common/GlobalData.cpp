@@ -896,6 +896,8 @@ GlobalData::GlobalData()
 	m_statusIconScale = 1.5f;
 	m_captureBarImages.clear();	// C&C4's capture bar: its white rim 166 pixels across at 1440 lines in the 21 Nov GDI recording,
 	m_captureBarScale = 0.75f;		// as in its image
+	m_buffPipImages.clear();			// C&C4's buff pips: three times the image at 1440 lines in the 21 Nov GDI recording (225% at
+	m_buffPipScale = 2.25f;				// 1080), where its settings give BuffPipScale 150%
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1256,6 +1258,7 @@ void GlobalData::reset()
 	*     RankGainText = Yes             ; C&C4's "+1 Rank" over a promoted unit (GUI:GainRank)
 	*     UnderpoweredIcon = C4PowerIcon  ; an Anim2D over a structure out of power (C&C4's PowerIconAnim)
 	*     CaptureBarImages = C4BI_        ; C&C4's capture bar over a zone's node (its images' prefix)
+	*     BuffPipImages = C4BI_           ; C&C4's buff and debuff pips over a unit's health bar (its images' prefix)
 	*     MaxCameraHeight = 620
 	*     MinCameraHeight = 180
 	*     BuildAreaCursor                ; the base's build areas, drawn while a yard's structure is placed
@@ -1336,6 +1339,8 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "StatusIconScale",		INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_statusIconScale ) },
 		{ "CaptureBarImages",		INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_captureBarImages ) },
 		{ "CaptureBarScale",		INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_captureBarScale ) },
+		{ "BuffPipImages",			INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_buffPipImages ) },
+		{ "BuffPipScale",				INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_buffPipScale ) },
 		{ "MaxCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_maxCameraHeight ) },
 		{ "MinCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minCameraHeight ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },

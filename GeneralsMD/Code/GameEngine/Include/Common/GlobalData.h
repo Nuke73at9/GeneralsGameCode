@@ -223,6 +223,10 @@ public:
 	/// lines, 75% as measured on its recordings)
 	AsciiString m_captureBarImages;
 	Real m_captureBarScale;
+	/// Tiberium Project @feature C&C4's buff and debuff pips over a unit's health bar (TiberiumGameData BuffPipImages, the
+	/// prefix of its BuffPip and DebuffPip; BuffPipScale of their size at 1080 lines, as measured on its recordings)
+	AsciiString m_buffPipImages;
+	Real m_buffPipScale;
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle
