@@ -1798,8 +1798,10 @@ bool TextureLoadTaskClass::Load_Compressed_Mipmap()
 			HSVShift
 		);
 
-		width >>= 1;
-		height >>= 1;
+		// Tiberium Project @bugfix a level's size as the device has it: never under one texel (a 4 texel wide
+		// texture's third level is 1 across, not 0)
+		if (width > 1) width >>= 1;
+		if (height > 1) height >>= 1;
 	}
 
 	return true;

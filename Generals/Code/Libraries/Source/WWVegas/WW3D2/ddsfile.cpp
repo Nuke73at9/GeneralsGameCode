@@ -363,6 +363,68 @@ void DDSFileClass::Copy_Level_To_Surface(unsigned level,IDirect3DSurface8* d3d_s
 
 // ----------------------------------------------------------------------------
 //
+// Tiberium Project @bugfix a DXT level under a block across or down: a narrow texture's every level (C&C4's 1x256
+// line pips), any texture's last two. The file pads such a level to whole blocks with whatever its compressor left
+// there, and the surface it is copied to may be wider: the loader makes a compressed texture at least a block across
+// (a 1x256 texture is made 4x256) and halves that for each level. Its texels are stretched over the surface's level
+// (so the texture looks as the file's, whatever the surface's size) and the block's texels past it set to its last.
+//
+// ----------------------------------------------------------------------------
+
+static unsigned Count_DXT_Blocks(unsigned texels)
+{
+	return max((texels+3)/4,1u);
+}
+
+static bool Is_DXT_Format(WW3DFormat format)
+{
+	return format==WW3D_FORMAT_DXT1 || format==WW3D_FORMAT_DXT2 || format==WW3D_FORMAT_DXT3 ||
+		format==WW3D_FORMAT_DXT4 || format==WW3D_FORMAT_DXT5;
+}
+
+// The file level's texel each of a block's four columns (or rows) takes
+static void Map_Level_Texels(unsigned map[4],unsigned level_texels,unsigned surface_texels)
+{
+	const unsigned surface=max(min(max(surface_texels,1u),4u),level_texels);
+	for (unsigned i=0;i<4;++i) {
+		const unsigned from=level_texels>=4 ? i : i*level_texels/surface;
+		map[i]=from<level_texels ? from : level_texels-1;
+	}
+}
+
+// A block's texel (x,y) takes the indices (colour and alpha) of texel (map_x[x],map_y[y])
+static void Remap_DXT_Block(unsigned char* block,WW3DFormat format,const unsigned map_x[4],const unsigned map_y[4])
+{
+	unsigned char* color=block;
+	if (format!=WW3D_FORMAT_DXT1) {
+		const bool explicit_alpha=format==WW3D_FORMAT_DXT2 || format==WW3D_FORMAT_DXT3;
+		const unsigned first=explicit_alpha ? 0 : 2;	// past the two alpha end points
+		const unsigned bits=explicit_alpha ? 4 : 3;
+		const unsigned bytes=explicit_alpha ? 8 : 6;
+		unsigned long long src=0,dst=0;
+		for (unsigned i=0;i<bytes;++i) src|=(unsigned long long)block[first+i]<<(8*i);
+		for (unsigned y=0;y<4;++y) {
+			for (unsigned x=0;x<4;++x) {
+				const unsigned from=map_y[y]*4+map_x[x];
+				dst|=((src>>(bits*from))&((1ull<<bits)-1))<<(bits*(y*4+x));
+			}
+		}
+		for (unsigned i=0;i<bytes;++i) block[first+i]=(unsigned char)(dst>>(8*i));
+		color=block+8;
+	}
+	unsigned src=0,dst=0;
+	for (unsigned i=0;i<4;++i) src|=(unsigned)color[4+i]<<(8*i);
+	for (unsigned y=0;y<4;++y) {
+		for (unsigned x=0;x<4;++x) {
+			const unsigned from=map_y[y]*4+map_x[x];
+			dst|=((src>>(2*from))&3u)<<(2*(y*4+x));
+		}
+	}
+	for (unsigned i=0;i<4;++i) color[4+i]=(unsigned char)(dst>>(8*i));
+}
+
+// ----------------------------------------------------------------------------
+//
 // Copy one mipmap level of texture to a memory surface. Surface type conversion
 // is performed if the destination is of different format. Scaling will be done
 // one of these days as well. Conversions between different types of compressed
@@ -393,7 +455,14 @@ void DDSFileClass::Copy_Level_To_Surface
 
 	// If the format and size is a match just copy the contents
 	bool has_hsv_shift = hsv_shift[0]!=0.0f || hsv_shift[1]!=0.0f || hsv_shift[2]!=0.0f;
-	if (dest_format==Format && dest_width==Get_Width(level) && dest_height==Get_Height(level)) {
+	// Tiberium Project @bugfix or a compressed level of as many blocks: one under 4 texels across or down is a single
+	// block row or column in the file and on the surface, but its size taken as 4 here never matched the surface's
+	// smaller one, so it was left blank (the last two levels of every texture, a narrow one's all but its first: C&C4's
+	// order lines vanished where the texture was minified)
+	const bool dxt=dest_format==Format && Is_DXT_Format(Format);
+	const bool same_blocks=dxt && Count_DXT_Blocks(dest_width)==Count_DXT_Blocks(Get_Width(level)) &&
+		Count_DXT_Blocks(dest_height)==Count_DXT_Blocks(Get_Height(level));
+	if (dest_format==Format && ((dest_width==Get_Width(level) && dest_height==Get_Height(level)) || same_blocks)) {
 		// If hue shift, we can't just copy...
 		if (has_hsv_shift) {
 			if (Format==WW3D_FORMAT_DXT1) {
@@ -444,6 +513,28 @@ void DDSFileClass::Copy_Level_To_Surface
 		else {
 			unsigned compressed_size=Get_Level_Size(level);
 			memcpy(dest_surface,Get_Memory_Pointer(level),compressed_size);
+		}
+		// Tiberium Project @bugfix a level under a block across or down: its texels stretched over the surface's and the
+		// block's padding set to its last (above)
+		if (dxt) {
+			unsigned level_width=SurfaceDesc.Width;
+			unsigned level_height=SurfaceDesc.Height;
+			for (unsigned i=0;i<ReductionFactor+level;++i) {
+				if (level_width>1) level_width/=2;
+				if (level_height>1) level_height/=2;
+			}
+			if (level_width<4 || level_height<4) {
+				unsigned map_x[4],map_y[4];
+				Map_Level_Texels(map_x,level_width,dest_width);
+				Map_Level_Texels(map_y,level_height,dest_height);
+				const unsigned block_size=Format==WW3D_FORMAT_DXT1 ? 8 : 16;
+				for (unsigned by=0;by<Count_DXT_Blocks(dest_height);++by) {
+					unsigned char* row=dest_surface+by*dest_pitch;
+					for (unsigned bx=0;bx<Count_DXT_Blocks(dest_width);++bx) {
+						Remap_DXT_Block(row+bx*block_size,Format,map_x,map_y);
+					}
+				}
+			}
 		}
 	}
 	else {
