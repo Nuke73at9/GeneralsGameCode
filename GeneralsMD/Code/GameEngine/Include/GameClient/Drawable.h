@@ -826,6 +826,9 @@ private:
 	void drawBattlePlans( const IRegion2D* healthBarRegion );				///< Icons rendering for active battle plan statii
 
 	Bool drawsAnyUIText();
+	Bool drawsGroupUIText();																				///< Tiberium Project: Zero Hour's group number or formation
+	Bool drawsPlayerName() const;																		///< Tiberium Project @feature C&C4's name over a Crawler
+	void drawPlayerName( const IRegion2D *healthBarRegion );
 
 	static Bool							s_staticImagesInited;
 	static const Image*			s_veterancyImage[LEVEL_COUNT];

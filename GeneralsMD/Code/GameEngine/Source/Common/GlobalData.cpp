@@ -898,6 +898,7 @@ GlobalData::GlobalData()
 	m_captureBarScale = 0.75f;		// as in its image
 	m_buffPipImages.clear();			// C&C4's buff pips: three times the image at 1440 lines in the 21 Nov GDI recording (225% at
 	m_buffPipScale = 2.25f;				// 1080), where its settings give BuffPipScale 150%
+	m_playerNames = FALSE;				// C&C4's player names over their Crawlers: off until a mod's TiberiumGameData asks
 	for( Int i = 0; i < ORDER_LINE_COUNT; ++i )	// C&C4's order lines: none until a mod's TiberiumGameData names them
 	{
 		m_orderLines[ i ].m_texture.clear();
@@ -1266,6 +1267,7 @@ void GlobalData::reset()
 	*     UnderpoweredIcon = C4PowerIcon  ; an Anim2D over a structure out of power (C&C4's PowerIconAnim)
 	*     CaptureBarImages = C4BI_        ; C&C4's capture bar over a zone's node (its images' prefix)
 	*     BuffPipImages = C4BI_           ; C&C4's buff and debuff pips over a unit's health bar (its images' prefix)
+	*     PlayerNames = Yes               ; C&C4's "<name>" over each human player's Crawler
 	*     OrderLineMove = line_pip_green_thin 1.5 200   ; C&C4's order lines: texture, width, tile (OrderLineAttack,
 	*                                                     ; OrderLineAttackStrong alike; OrderLineScale of their sizes)
 	*     MaxCameraHeight = 620
@@ -1366,6 +1368,7 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "CaptureBarScale",		INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_captureBarScale ) },
 		{ "BuffPipImages",			INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_buffPipImages ) },
 		{ "BuffPipScale",				INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_buffPipScale ) },
+		{ "PlayerNames",				INI::parseBool,		nullptr,	offsetof( GlobalData, m_playerNames ) },
 		{ "OrderLineMove",			GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_MOVE ] ) },
 		{ "OrderLineAttack",		GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_ATTACK ] ) },
 		{ "OrderLineAttackStrong",	GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_ATTACK_STRONG ] ) },

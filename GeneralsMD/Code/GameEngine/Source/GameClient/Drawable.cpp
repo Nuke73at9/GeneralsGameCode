@@ -55,6 +55,8 @@
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"		// for logic frame count
 #include "GameLogic/Module/TiberiumZoneNodeUpdate.h"	// Tiberium Project: C&C4's capture bar
+#include "GameLogic/TiberiumStart.h"	// Tiberium Project: C&C4's player names over their Crawlers
+#include "GameLogic/Module/TiberiumArrivalUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -3014,6 +3016,16 @@ static Bool computeHealthRegion( const Drawable *draw, IRegion2D& region )
 
 Bool Drawable::drawsAnyUIText()
 {
+	// Tiberium Project @feature or C&C4's player name over a Crawler (both asked, so the group number's state is kept as ever)
+	const Bool group = drawsGroupUIText();
+	return group || drawsPlayerName();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project: Zero Hour's own text over a drawable, its group number or formation (selected, one's own) */
+//-------------------------------------------------------------------------------------------------
+Bool Drawable::drawsGroupUIText()
+{
 	if (!isSelected())
 		return FALSE;
 
@@ -3407,6 +3419,11 @@ void Drawable::drawUIText()
 		healthBarRegion = &healthBarRegionStorage; //both data and a PointerAsFlag for logic in the methods below
 
 	if (!healthBarRegion)
+		return;
+
+	// Tiberium Project @feature C&C4's player name over a Crawler; Zero Hour's group number and formation as ever after it
+	drawPlayerName( healthBarRegion );
+	if (!drawsGroupUIText())
 		return;
 
 	const Object *obj = getObject();
@@ -4290,6 +4307,72 @@ void Drawable::drawBuffPips(const IRegion2D* healthBarRegion)
 		TheDisplay->drawImage(pip, REAL_TO_INT(right - width), REAL_TO_INT(bottom - height), REAL_TO_INT(right), REAL_TO_INT(bottom));
 		right -= width;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature C&C4's player names (TiberiumGameData PlayerNames): a human player's Crawler, either form,
+	* is drawn with "<name>" over it in the player's colour, selected or not. The 18 and 21 Nov recordings show it over the
+	* user's own Crawler only: not over an allied or an enemy computer player's, under the cursor or not. Not over one
+	* hidden (stealth included) or still to land */
+//-------------------------------------------------------------------------------------------------
+Bool Drawable::drawsPlayerName() const
+{
+	if (!TheGlobalData->m_playerNames)
+		return FALSE;
+	const Object *obj = getObject();
+	if (obj == nullptr || obj->isEffectivelyDead())
+		return FALSE;
+	const Player *owner = obj->getControllingPlayer();
+	if (owner == nullptr || owner->getPlayerType() != PLAYER_HUMAN || isDrawableEffectivelyHidden())
+		return FALSE;
+	if (!TiberiumStart::isCrawler( obj ))
+		return FALSE;
+	// not while it is still to come (its pod or drill yet to land: it is not seen)
+	static const NameKeyType arrivalKey = NAMEKEY( "TiberiumArrivalUpdate" );
+	const TiberiumArrivalUpdate *arrival = (const TiberiumArrivalUpdate *)obj->findUpdateModule( arrivalKey );
+	return arrival == nullptr || !arrival->isArriving();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature the name: centred over the health bar's place, its bottom 3 pixels (at 1080 lines) above the
+	* bar's top, in a dark outline. C&C4's at 2560x1440 (the 21 Nov GDI recording, part 2 at 0:45 and 1:55): 17 to 18
+	* pixels high with the brackets and 170 to 178 wide for 14 characters, a condensed bold face; Arial bold at 14 a 1080
+	* lines is as high and a little wider. Drawn with the drawables' text, over everything */
+//-------------------------------------------------------------------------------------------------
+void Drawable::drawPlayerName( const IRegion2D *healthBarRegion )
+{
+	if (healthBarRegion == nullptr || TheDisplayStringManager == nullptr || TheFontLibrary == nullptr || !drawsPlayerName())
+		return;
+	Player *owner = getObject()->getControllingPlayer();
+	const Int index = owner->getPlayerIndex();
+	if (index < 0 || index >= MAX_PLAYER_COUNT)
+		return;
+	// a string a player, its text and font set only when they change
+	static DisplayString *s_names[ MAX_PLAYER_COUNT ] = { nullptr };
+	static Int s_fontSize[ MAX_PLAYER_COUNT ] = { 0 };
+	DisplayString *&name = s_names[ index ];
+	if (name == nullptr)
+		name = TheDisplayStringManager->newDisplayString();
+	if (name == nullptr)
+		return;
+	const Real lines = TheDisplay->getHeight() / 1080.0f;
+	const Int size = max( 8, REAL_TO_INT( 14.0f * lines ) );
+	if (s_fontSize[ index ] != size)
+	{
+		name->setFont( TheFontLibrary->getFont( AsciiString( "Arial" ), size, TRUE ) );
+		s_fontSize[ index ] = size;
+	}
+	UnicodeString text;
+	text.format( L"<%ls>", owner->getPlayerDisplayName().str() );
+	name->setText( text );
+	const Int x = ( healthBarRegion->lo.x + healthBarRegion->hi.x ) / 2 - name->getWidth() / 2;
+	const Int y = healthBarRegion->lo.y - REAL_TO_INT( 3.0f * lines ) - name->getFont()->height;
+	const Color dark = GameMakeColor( 0, 0, 0, 255 );
+	const Color none = GameMakeColor( 0, 0, 0, 0 );
+	static const Int around[ 4 ][ 2 ] = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } };
+	for (Int i = 0; i < 4; ++i)
+		name->draw( x + around[ i ][ 0 ], y + around[ i ][ 1 ], dark, none, 0, 0 );
+	name->draw( x, y, owner->getPlayerColor(), none, 0, 0 );
 }
 
 // ------------------------------------------------------------------------------------------------

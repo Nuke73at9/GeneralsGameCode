@@ -227,6 +227,9 @@ public:
 	/// prefix of its BuffPip and DebuffPip; BuffPipScale of their size at 1080 lines, as measured on its recordings)
 	AsciiString m_buffPipImages;
 	Real m_buffPipScale;
+	/// Tiberium Project @feature C&C4's player names: "<name>" in the player's colour over each human player's Crawler,
+	/// selected or not (TiberiumGameData PlayerNames)
+	Bool m_playerNames;
 	/// Tiberium Project @feature C&C4's order lines (its OrdersManagerSettings): a line from each selected unit of one's own
 	/// to where it was sent (ORDER_LINE_MOVE), to what it attacks (ORDER_LINE_ATTACK) and to what it attacks that its weapon
 	/// counters (ORDER_LINE_ATTACK_STRONG); TiberiumGameData OrderLineMove, OrderLineAttack, OrderLineAttackStrong =
