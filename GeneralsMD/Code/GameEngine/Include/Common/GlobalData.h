@@ -227,6 +227,20 @@ public:
 	/// prefix of its BuffPip and DebuffPip; BuffPipScale of their size at 1080 lines, as measured on its recordings)
 	AsciiString m_buffPipImages;
 	Real m_buffPipScale;
+	/// Tiberium Project @feature C&C4's order lines (its OrdersManagerSettings): a line from each selected unit of one's own
+	/// to where it was sent (ORDER_LINE_MOVE), to what it attacks (ORDER_LINE_ATTACK) and to what it attacks that its weapon
+	/// counters (ORDER_LINE_ATTACK_STRONG); TiberiumGameData OrderLineMove, OrderLineAttack, OrderLineAttackStrong =
+	/// "texture width tile": the texture tiled along the line once every tile; OrderLineScale of C&C4's sizes
+	enum { ORDER_LINE_MOVE, ORDER_LINE_ATTACK, ORDER_LINE_ATTACK_STRONG, ORDER_LINE_COUNT };
+	struct OrderLineInfo
+	{
+		AsciiString m_texture;
+		Real m_width;
+		Real m_tile;
+	};
+	OrderLineInfo m_orderLines[ ORDER_LINE_COUNT ];
+	Real m_orderLineScale;
+	static void parseOrderLine( INI *ini, void *instance, void *store, const void *userData );
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

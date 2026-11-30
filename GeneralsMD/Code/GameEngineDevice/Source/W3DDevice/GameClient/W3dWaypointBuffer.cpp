@@ -71,6 +71,7 @@
 #include "GameLogic/Object.h"
 
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Weapon.h"	// Tiberium Project
 
 #include "W3DDevice/GameClient/TerrainTex.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -101,6 +102,10 @@ W3DWaypointBuffer::W3DWaypointBuffer()
 	m_line = new SegmentedLineClass;
 
 	m_texture = WW3DAssetManager::Get_Instance()->Get_Texture( "EXLaser.tga" );
+	m_orderLine = nullptr;	// Tiberium Project: made when first drawn (the mod's settings are read by then)
+	for( Int i = 0; i < 3; ++i )
+		m_orderTexture[ i ] = nullptr;
+	m_orderLinesMade = FALSE;
 
 
   setDefaultLineStyle();
@@ -116,6 +121,9 @@ W3DWaypointBuffer::~W3DWaypointBuffer()
 	REF_PTR_RELEASE( m_waypointNodeRobj );
 	REF_PTR_RELEASE( m_texture );
 	REF_PTR_RELEASE( m_line );
+	REF_PTR_RELEASE( m_orderLine );	// Tiberium Project
+	for( Int i = 0; i < 3; ++i )
+		REF_PTR_RELEASE( m_orderTexture[ i ] );
 }
 
 //=============================================================================
@@ -144,12 +152,103 @@ void W3DWaypointBuffer::setDefaultLineStyle()
 
 
 //=============================================================================
+// W3DWaypointBuffer::drawOrderLines
+//=============================================================================
+/** Tiberium Project @feature C&C4's order lines (TiberiumGameData OrderLineMove, OrderLineAttack, OrderLineAttackStrong:
+	* its OrdersManagerSettings' EXECUTING and TARGETATTACK lines): from each selected unit of one's own carrying out the
+	* player's order a straight line to where it is going, or to what it attacks (a thicker one when its weapon counters
+	* it), drawn over everything; its
+	* texture (C&C4's, pips along a line) tiled along it once every tile, as C&C4's TextureTileSize. The 21 Nov GDI recording
+	* (12:00 to 12:08) shows them while the units carry out the move, gone once they are there. Drawn only */
+//=============================================================================
+void W3DWaypointBuffer::drawOrderLines( RenderInfoClass &rinfo )
+{
+	if( TheGlobalData == nullptr || TheInGameUI == nullptr || TheGlobalData->m_orderLines[ GlobalData::ORDER_LINE_MOVE ].m_texture.isEmpty() )
+		return;
+	if( !m_orderLinesMade )
+	{
+		m_orderLinesMade = TRUE;
+		m_orderLine = new SegmentedLineClass;
+		ShaderClass shader = ShaderClass::_PresetAlphaShader;
+		shader.Set_Depth_Compare( ShaderClass::PASS_ALWAYS );
+		m_orderLine->Set_Shader( shader );
+		m_orderLine->Set_Color( Vector3( 1.0f, 1.0f, 1.0f ) );
+		m_orderLine->Set_Texture_Mapping_Mode( SegLineRendererClass::TILED_TEXTURE_MAP );
+		for( Int i = 0; i < GlobalData::ORDER_LINE_COUNT; ++i )
+		{
+			const AsciiString &name = TheGlobalData->m_orderLines[ i ].m_texture;
+			if( name.isEmpty() )
+				continue;
+			AsciiString file = name;
+			file.concat( ".tga" );
+			m_orderTexture[ i ] = WW3DAssetManager::Get_Instance()->Get_Texture( file.str() );
+		}
+	}
+	if( m_orderLine == nullptr )
+		return;
+
+	LightEnvironmentClass lightEnv;
+	lightEnv.Reset( Vector3( 0, 0, 0 ), Vector3( 1.0f, 1.0f, 1.0f ) );
+	lightEnv.Pre_Render_Update( rinfo.Camera.Get_Transform() );
+	RenderInfoClass localRinfo( rinfo.Camera );
+	localRinfo.light_environment = &lightEnv;
+
+	const Real scale = TheGlobalData->m_orderLineScale;
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
+	{
+		Object *obj = (*it)->getObject();
+		if( obj == nullptr || obj->isEffectivelyDead() || obj->getControllingPlayer() != rts::getObservedOrLocalPlayer() )
+			continue;
+		const AIUpdateInterface *ai = obj->getAI();
+		if( ai == nullptr || ai->getLastCommandSource() != CMD_FROM_PLAYER )
+			continue;	// an order of the player's (C&C4's orders' lines), not a target it took up itself
+		// where it goes or what it attacks (the drawn place, so the line keeps to the unit between logic frames)
+		Int kind = -1;
+		Coord3D to;
+		if( ai->isAttacking() && ai->getCurrentVictim() != nullptr )
+		{
+			const Object *victim = ai->getCurrentVictim();
+			to = victim->getDrawable() != nullptr ? *victim->getDrawable()->getPosition() : *victim->getPosition();
+			const Weapon *weapon = obj->getCurrentWeapon();
+			const Bool strong = weapon != nullptr && weapon->getTemplate() != nullptr && weapon->getTemplate()->isStrongCounterAgainst( victim );
+			kind = strong && m_orderTexture[ GlobalData::ORDER_LINE_ATTACK_STRONG ] != nullptr ? GlobalData::ORDER_LINE_ATTACK_STRONG : GlobalData::ORDER_LINE_ATTACK;
+		}
+		else if( ai->isMoving() && ai->getGoalPosition() != nullptr )
+		{
+			to = *ai->getGoalPosition();
+			if( to.x == 0.0f && to.y == 0.0f )
+				continue;
+			kind = GlobalData::ORDER_LINE_MOVE;
+		}
+		if( kind < 0 || m_orderTexture[ kind ] == nullptr )
+			continue;
+		const Coord3D *from = (*it)->getPosition();
+		Vector3 points[ 2 ];
+		points[ 0 ].Set( from->x, from->y, from->z + 1.0f );
+		points[ 1 ].Set( to.x, to.y, to.z + 1.0f );
+		const Real dx = to.x - from->x, dy = to.y - from->y, dz = to.z - from->z;
+		const Real length = WWMath::Sqrt( dx * dx + dy * dy + dz * dz );
+		const GlobalData::OrderLineInfo &info = TheGlobalData->m_orderLines[ kind ];
+		const Real tile = info.m_tile * scale;
+		if( length < 1.0f || tile <= 0.0f )
+			continue;
+		m_orderLine->Set_Texture( m_orderTexture[ kind ] );
+		m_orderLine->Set_Width( info.m_width * scale );
+		m_orderLine->Set_Texture_Tile_Factor( length / tile );
+		m_orderLine->Set_Points( 2, points );
+		m_orderLine->Render( localRinfo );
+	}
+}
+
+//=============================================================================
 // W3DWaypointBuffer::drawWaypoints
 //=============================================================================
 /** Draws the waypoints. Uses camera to cull */
 //=============================================================================
 void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 {
+	drawOrderLines( rinfo );	// Tiberium Project
 
   if ( ! TheInGameUI )
     return;

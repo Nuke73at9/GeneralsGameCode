@@ -898,6 +898,13 @@ GlobalData::GlobalData()
 	m_captureBarScale = 0.75f;		// as in its image
 	m_buffPipImages.clear();			// C&C4's buff pips: three times the image at 1440 lines in the 21 Nov GDI recording (225% at
 	m_buffPipScale = 2.25f;				// 1080), where its settings give BuffPipScale 150%
+	for( Int i = 0; i < ORDER_LINE_COUNT; ++i )	// C&C4's order lines: none until a mod's TiberiumGameData names them
+	{
+		m_orderLines[ i ].m_texture.clear();
+		m_orderLines[ i ].m_width = 1.5f;
+		m_orderLines[ i ].m_tile = 200.0f;
+	}
+	m_orderLineScale = 1.0f;
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1259,6 +1266,8 @@ void GlobalData::reset()
 	*     UnderpoweredIcon = C4PowerIcon  ; an Anim2D over a structure out of power (C&C4's PowerIconAnim)
 	*     CaptureBarImages = C4BI_        ; C&C4's capture bar over a zone's node (its images' prefix)
 	*     BuffPipImages = C4BI_           ; C&C4's buff and debuff pips over a unit's health bar (its images' prefix)
+	*     OrderLineMove = line_pip_green_thin 1.5 200   ; C&C4's order lines: texture, width, tile (OrderLineAttack,
+	*                                                     ; OrderLineAttackStrong alike; OrderLineScale of their sizes)
 	*     MaxCameraHeight = 620
 	*     MinCameraHeight = 180
 	*     BuildAreaCursor                ; the base's build areas, drawn while a yard's structure is placed
@@ -1323,6 +1332,22 @@ Int GlobalData::getDefaultTeamCommandPoints( Int playersOnTeam ) const
 	return m_teamCommandPoints[ playersOnTeam - 1 ];
 }
 
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature an order line's "texture width tile" (C&C4's OrdersManagerSettings Line: its Texture, Width,
+	* TextureTileSize); the width and tile may be left out */
+//-------------------------------------------------------------------------------------------------
+void GlobalData::parseOrderLine( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
+{
+	OrderLineInfo *line = (OrderLineInfo *)store;
+	line->m_texture = ini->getNextToken();
+	const char *width = ini->getNextTokenOrNull();
+	if( width != nullptr )
+		line->m_width = INI::scanReal( width );
+	const char *tile = ini->getNextTokenOrNull();
+	if( tile != nullptr )
+		line->m_tile = INI::scanReal( tile );
+}
+
 void GlobalData::parseTiberiumGameData( INI* ini )
 {
 	static const FieldParse tiberiumFieldParse[] =
@@ -1341,6 +1366,10 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "CaptureBarScale",		INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_captureBarScale ) },
 		{ "BuffPipImages",			INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_buffPipImages ) },
 		{ "BuffPipScale",				INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_buffPipScale ) },
+		{ "OrderLineMove",			GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_MOVE ] ) },
+		{ "OrderLineAttack",		GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_ATTACK ] ) },
+		{ "OrderLineAttackStrong",	GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_ATTACK_STRONG ] ) },
+		{ "OrderLineScale",			INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_orderLineScale ) },
 		{ "MaxCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_maxCameraHeight ) },
 		{ "MinCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minCameraHeight ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },

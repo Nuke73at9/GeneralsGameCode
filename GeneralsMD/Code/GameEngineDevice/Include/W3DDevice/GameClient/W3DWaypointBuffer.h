@@ -78,8 +78,12 @@ public:
 
 private:
   void setDefaultLineStyle();
+	void drawOrderLines( RenderInfoClass &rinfo );	///< Tiberium Project @feature C&C4's order lines
 
 	RenderObjClass *m_waypointNodeRobj;
 	SegmentedLineClass *m_line;
 	TextureClass *m_texture;
+	SegmentedLineClass *m_orderLine;			///< Tiberium Project: C&C4's order lines (TiberiumGameData OrderLine...)
+	TextureClass *m_orderTexture[ 3 ];		///< ... by kind: move, attack, attack what the weapon counters
+	Bool m_orderLinesMade;
 };
