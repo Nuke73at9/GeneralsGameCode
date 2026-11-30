@@ -181,11 +181,14 @@ namespace
 	}
 
 	// Tiberium Project @feature C&C4's ShaderOverride_Stealth: its procedural-damage object effects drawn by
-	// CNC4_Stealth_ProceduralDamage, every other by CNC4_Stealth (the first rule that matches); the effect's
+	// CNC4_Stealth_ProceduralDamage, every other but three by CNC4_Stealth (the first rule that matches); the effect's
 	// textures and values as the mesh's own. nullptr when the stealth effect is missing (the mesh is then drawn as
 	// ever)
 	const MeshMaterial* Find_Stealth_Material(MeshModelClass* model, const MeshMaterial& own)
 	{
+		// (its first rules: its effects for glows and beams, its plain W3D meshes and its terrain props keep their own)
+		if (own.effectName == "cnc4_vfx" || own.effectName == "defaultw3d" || own.effectName == "cnc4_terrain_object")
+			return nullptr;
 		std::map<MeshModelClass*, MeshMaterial>::iterator it = s_stealthMaterials.find(model);
 		if (it == s_stealthMaterials.end())
 		{
@@ -889,6 +892,7 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 		draw.buffB[k] = buff[4 + k];
 	}
 	draw.flashPct = top->Get_Flash_Pct();
+	draw.targeted = top->Get_Target_Look();	// Tiberium Project
 	// Tiberium Project @feature the stealth effect blends itself in its High technique; its forward-lit one blends
 	// only below full opacity (the object is drawn opaque, not with the translucent objects): Zero Hour's own
 	// see-through opacity for one's own stealthed units

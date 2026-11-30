@@ -464,6 +464,10 @@ public:  // ********************************************************************
 	virtual Bool isAllSelectedKindOf( KindOfType kindOf ) const;		///< are all selected objects a kind of
 
 	virtual void setRadiusCursor(RadiusCursorType r, const SpecialPowerTemplate* sp, WeaponSlotType wslot);
+	/// Tiberium Project @feature C&C4's look of what an aimed power would reach (TiberiumGameData SelectionOutline): the
+	/// objects inside its radius cursor it would take in (a ModifierAbilityUpdate's Affects and kinds; else, an offensive
+	/// power's enemies, a friendly power's allies). Drawing only
+	Bool isAimedPowerTarget( ObjectID id ) const;
 	virtual void setRadiusCursorNone() { setRadiusCursor(RADIUSCURSOR_NONE, nullptr, PRIMARY_WEAPON); }
 
 	virtual void setInputEnabled( Bool enable );										///< Set the input enabled or disabled
@@ -938,6 +942,11 @@ protected:
 	RadiusDecalTemplate					m_radiusCursors[RADIUSCURSOR_COUNT];
 	RadiusDecal									m_curRadiusCursor;
 	RadiusCursorType						m_curRcType;
+	ObjectID										m_rcSourceID;		///< Tiberium Project: the aimed power's object
+	const SpecialPowerTemplate*	m_rcPower;			///< Tiberium Project: the aimed power (nullptr: none)
+	Real												m_rcRadius;			///< Tiberium Project: its radius cursor's
+	std::vector<ObjectID>				m_rcTargets;		///< Tiberium Project: what it would reach where the cursor is
+	void updateAimedPowerTargets( const Coord3D *pos );	///< Tiberium Project
 
 	//Floating Text Data
 	FloatingTextList						m_floatingTextList;				///< Our list of floating text

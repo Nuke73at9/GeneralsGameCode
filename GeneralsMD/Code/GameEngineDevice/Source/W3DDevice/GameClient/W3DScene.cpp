@@ -982,6 +982,10 @@ static Int outlineKind(const Drawable *draw, const Player *localPlayer, Drawable
 		return Sage2OutlineClass::KIND_NONE;
 	const Object *standIn = SquadMemberUpdate::getSelectionStandIn( obj );
 	const Drawable *picked = standIn->getDrawable() != nullptr ? standIn->getDrawable() : draw;
+	// Tiberium Project @feature what an aimed power would reach: C&C4's red, over the selection's green (the 21 Nov Nod
+	// recording, 12:35)
+	if (TheInGameUI->isAimedPowerTarget(obj->getID()))
+		return Sage2OutlineClass::KIND_HOVER_ATTACK;
 	if (picked->isSelected() || draw->isSelected())
 		return Sage2OutlineClass::KIND_SELECTED;
 	if (hovered == INVALID_DRAWABLE_ID || (picked->getID() != hovered && draw->getID() != hovered) || localPlayer == nullptr)

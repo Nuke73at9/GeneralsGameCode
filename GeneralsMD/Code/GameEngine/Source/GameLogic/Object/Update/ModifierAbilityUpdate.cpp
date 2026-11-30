@@ -139,6 +139,25 @@ Bool ModifierAbilityUpdate::reaches( const Object *other ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature the object's module for that power */
+//-------------------------------------------------------------------------------------------------
+const ModifierAbilityUpdate *ModifierAbilityUpdate::findFor( const Object *obj, const SpecialPowerTemplate *power )
+{
+	if( obj == nullptr || power == nullptr )
+		return nullptr;
+	static const NameKeyType key = NAMEKEY( "ModifierAbilityUpdate" );
+	for( BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m )
+	{
+		if( (*m)->getModuleNameKey() != key )
+			continue;
+		const ModifierAbilityUpdate *ability = (const ModifierAbilityUpdate *)( *m );
+		if( ability->getModifierAbilityUpdateModuleData()->m_specialPowerTemplate == power )
+			return ability;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Tiberium Project @feature the shroud it lifted (RevealTime) falls again */
 //-------------------------------------------------------------------------------------------------
 void ModifierAbilityUpdate::lowerReveals()

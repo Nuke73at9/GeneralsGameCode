@@ -705,6 +705,17 @@ void Sage2GlobalsClass::Apply(Sage2EffectClass& effect, const Sage2DrawState& dr
 				effect.Set_Float(i, v, 1);
 				break;
 			case SAGE2_BIND_TINT_COLOR:
+				// Tiberium Project @feature C&C4's tint on what an aimed power would reach: a pink shift of the lit
+				// colour (the 21 Nov Nod recording, 12:35: a blue-grey Nod vehicle turned mauve, its pale wheels pink;
+				// C&C4's own value is in its engine, not its data: matched by eye)
+				if (draw.targeted)
+				{
+					v[0] = 1.5f; v[1] = 0.8f; v[2] = 1.1f;
+				}
+				else
+					v[0] = v[1] = v[2] = 1.0f;
+				effect.Set_Float(i, v, 3);
+				break;
 			case SAGE2_BIND_NO_CLOUD_MULTIPLIER:
 				v[0] = v[1] = v[2] = 1.0f;
 				effect.Set_Float(i, v, 3);

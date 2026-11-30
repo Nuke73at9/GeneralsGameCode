@@ -99,6 +99,7 @@
 #include "GameLogic/Module/SupplyWarehouseDockUpdate.h"
 #include "GameLogic/Module/MobMemberSlavedUpdate.h"//ML
 #include "GameLogic/Module/SquadMemberUpdate.h"	// Tiberium Project
+#include "GameLogic/Module/ModifierAbilityUpdate.h"	// Tiberium Project: what an aimed power would reach
 
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
@@ -1289,6 +1290,9 @@ InGameUI::InGameUI()
 	m_preferSelection		= false;
 
 	m_curRcType = RADIUSCURSOR_NONE;
+	m_rcSourceID = INVALID_ID;	// Tiberium Project: no power aimed
+	m_rcPower = nullptr;
+	m_rcRadius = 0.0f;
 
 	m_soloNexusSelectedDrawableID = INVALID_DRAWABLE_ID;
 
@@ -1445,6 +1449,9 @@ void InGameUI::setRadiusCursor(RadiusCursorType cursorType, const SpecialPowerTe
 
 	m_curRadiusCursor.clear();
 	m_curRcType = RADIUSCURSOR_NONE;
+	m_rcSourceID = INVALID_ID;	// Tiberium Project
+	m_rcPower = nullptr;
+	m_rcTargets.clear();
 
 	if (cursorType == RADIUSCURSOR_NONE)
 		return;
@@ -1534,6 +1541,13 @@ void InGameUI::setRadiusCursor(RadiusCursorType cursorType, const SpecialPowerTe
 	Coord3D pos = { 0, 0, 0 };	// will be updated right away
 	m_radiusCursors[cursorType].createRadiusDecal(pos, radius, controller, m_curRadiusCursor);
 	m_curRcType = cursorType;
+	// Tiberium Project @feature a power's: what it would reach is marked as the cursor moves
+	if (specPowTempl != nullptr)
+	{
+		m_rcSourceID = obj->getID();
+		m_rcPower = specPowTempl;
+		m_rcRadius = radius;
+	}
 
 	handleRadiusCursor();
 }
@@ -1578,11 +1592,58 @@ void InGameUI::handleRadiusCursor()
 				m_curRadiusCursor.setPosition(pos);	//world space position of center of decal
 				m_curRadiusCursor.update();
 			}
+			updateAimedPowerTargets( hasPos ? &pos : nullptr );	// Tiberium Project
     }
 
   }
 }
 
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature C&C4 marks what an aimed power would reach (a red outline and a tint; the 21 Nov Nod
+	* recording, 12:35: a Stasis Field aimed at the user's own units): the objects inside the radius cursor that the
+	* power's ModifierAbilityUpdate would take in, or, for any other power, the enemies inside an offensive power's and the
+	* allies inside a friendly power's. Seen ones only. Drawing only: it reads the game, changes nothing */
+//-------------------------------------------------------------------------------------------------
+void InGameUI::updateAimedPowerTargets( const Coord3D *pos )
+{
+	m_rcTargets.clear();
+	if( pos == nullptr || m_rcPower == nullptr || m_rcRadius <= 0.0f || !TheGlobalData->m_selectionOutline )
+		return;
+	const Object *source = TheGameLogic->findObjectByID( m_rcSourceID );
+	const Player *viewer = rts::getObservedOrLocalPlayer();
+	if( source == nullptr || viewer == nullptr )
+		return;
+	const ModifierAbilityUpdate *ability = ModifierAbilityUpdate::findFor( source, m_rcPower );
+	const Bool friendly = m_curRcType == RADIUSCURSOR_FRIENDLY_SPECIALPOWER || m_curRcType == RADIUSCURSOR_EMERGENCY_REPAIR
+		|| m_curRcType == RADIUSCURSOR_AMBULANCE || m_curRcType == RADIUSCURSOR_FRENZY;
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( pos, m_rcRadius, FROM_CENTER_2D );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *other = iter->first(); other != nullptr; other = iter->next() )
+	{
+		if( other->isEffectivelyDead() || other->getDrawable() == nullptr || other->getDrawable()->isDrawableEffectivelyHidden() )
+			continue;
+		Bool reached;
+		if( ability != nullptr )
+			reached = ability->wouldReach( other );
+		else
+		{
+			const Relationship r = viewer->getRelationship( other->getTeam() );
+			reached = friendly ? ( r == ALLIES && !other->isKindOf( KINDOF_STRUCTURE ) ) : r == ENEMIES;
+		}
+		if( reached )
+			m_rcTargets.push_back( other->getID() );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool InGameUI::isAimedPowerTarget( ObjectID id ) const
+{
+	for( size_t i = 0; i < m_rcTargets.size(); ++i )
+		if( m_rcTargets[i] == id )
+			return TRUE;
+	return FALSE;
+}
 
 void InGameUI::triggerDoubleClickAttackMoveGuardHint()
 {

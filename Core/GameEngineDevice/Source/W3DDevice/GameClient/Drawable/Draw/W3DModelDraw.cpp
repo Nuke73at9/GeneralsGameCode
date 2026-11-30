@@ -48,6 +48,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
 #include "GameClient/GameClient.h"	// Tiberium Project @feature spotlights (the client frame)
+#include "GameClient/InGameUI.h"	// Tiberium Project @feature what an aimed power would reach
 #include "GameClient/Shadow.h"
 #include "GameLogic/GameLogic.h"		// for real-time frame
 #include "Common/FramePacer.h"	// Tiberium Project (turrets drawn between logic frames)
@@ -2748,6 +2749,8 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 		// see-through look is given (the 18 Nov recording: a red, see-through ghost)
 		const StealthLookType stealthLook = getDrawable()->getStealthLook();
 		m_renderObject->Set_Stealth_Look(stealthLook == STEALTHLOOK_VISIBLE_FRIENDLY || stealthLook == STEALTHLOOK_VISIBLE_FRIENDLY_DETECTED);
+		// Tiberium Project @feature and C&C4's tint while an aimed power would reach it
+		m_renderObject->Set_Target_Look(obj != nullptr && TheInGameUI != nullptr && TheInGameUI->isAimedPowerTarget(obj->getID()));
 	}
 #endif
 

@@ -451,6 +451,9 @@ public:
 	// C&C4's stealth effect in place of its own. Renderers with C&C4's object effects draw it
 	void							Set_Stealth_Look(bool on) { StealthLook=on; }
 	bool							Get_Stealth_Look() const { return StealthLook; }
+	// Tiberium Project @feature C&C4's tint on what an aimed power would reach (its object effects' TintColor)
+	void							Set_Target_Look(bool on) { TargetLook=on; }
+	bool							Get_Target_Look() const { return TargetLook; }
 
    virtual int						Get_Sort_Level() const													{ return 0; /* SORT_LEVEL_NONE */ }
    virtual void					Set_Sort_Level(int level)													{ }
@@ -549,6 +552,7 @@ protected:
 	float						BuffLook[8];					// Tiberium Project: see Set_Buff_Look
 	float						FlashPct;						// Tiberium Project: see Set_Flash_Pct
 	bool						StealthLook;					// Tiberium Project: see Set_Stealth_Look
+	bool						TargetLook;						// Tiberium Project: see Set_Target_Look
 	mutable SphereClass			CachedBoundingSphere;
 	mutable AABoxClass			CachedBoundingBox;
 	float								NativeScreenSize;		// The screen size at which the object was designed to be viewed (used in texture resizing).

@@ -184,6 +184,11 @@ public:
 	ModifierAbilityUpdate( Thing *thing, const ModuleData* moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
+	/// Tiberium Project @feature the object's module for that power (nullptr: none), and whether it would take the other
+	/// in (its Affects, SamePlayerOnly, KindOf): what the UI marks while the power is aimed. Reads only
+	static const ModifierAbilityUpdate *findFor( const Object *obj, const SpecialPowerTemplate *power );
+	Bool wouldReach( const Object *other ) const { return reaches( other ); }
+
 	// SpecialPowerUpdateInterface
 	virtual Bool initiateIntentToDoSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj, const Coord3D *targetPos, const Waypoint *way, UnsignedInt commandOptions ) override;
 	// (not a SpecialAbilityUpdate: Object::findSpecialAbilityUpdate takes any special ability for one)

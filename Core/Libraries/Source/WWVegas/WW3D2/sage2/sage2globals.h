@@ -120,12 +120,13 @@ struct Sage2DrawState
 	unsigned houseColor;		// 0x00RRGGBB, 0 for none
 	float damage;				// 0 (pristine) .. 1 (wrecked)
 	bool stealth;
+	bool targeted;			// Tiberium Project: C&C4's tint on what an aimed power would reach
 	float boundsCenter[3];		// the drawn object's bounding sphere, world space
 	float boundsRadius;			// below 0: unknown (the mesh's own position stands for it)
 	float buffA[4];				// Tiberium Project: C&C4's RenderBuffEffectA (EMP, Tiberium corrosion, incinerator, -)
 	float buffB[4];				// ... and B (mirror coat, personal shield, -, -), 0..1
 	float flashPct;				// Tiberium Project: C&C4's FlashPct, through an upgrade flash (1: none)
-	Sage2DrawState() : opacity(1.0f), houseColor(0), damage(0.0f), stealth(false), boundsRadius(-1.0f), flashPct(1.0f)
+	Sage2DrawState() : opacity(1.0f), houseColor(0), damage(0.0f), stealth(false), targeted(false), boundsRadius(-1.0f), flashPct(1.0f)
 	{
 		boundsCenter[0] = boundsCenter[1] = boundsCenter[2] = 0.0f;
 		for (int i = 0; i < 4; ++i)
