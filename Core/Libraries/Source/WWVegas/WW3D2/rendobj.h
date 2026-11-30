@@ -454,6 +454,10 @@ public:
 	// Tiberium Project @feature C&C4's tint on what an aimed power would reach (its object effects' TintColor)
 	void							Set_Target_Look(bool on) { TargetLook=on; }
 	bool							Get_Target_Look() const { return TargetLook; }
+	// Tiberium Project @feature C&C4's placement look (its ShaderOverride_BuildPlacementCursor): the structure being
+	// placed drawn by C&C4's placement effects in place of its own, see-through at this opacity (0: not one)
+	void							Set_Placement_Look(float opacity) { PlacementLook=opacity; }
+	float							Get_Placement_Look() const { return PlacementLook; }
 
    virtual int						Get_Sort_Level() const													{ return 0; /* SORT_LEVEL_NONE */ }
    virtual void					Set_Sort_Level(int level)													{ }
@@ -553,6 +557,7 @@ protected:
 	float						FlashPct;						// Tiberium Project: see Set_Flash_Pct
 	bool						StealthLook;					// Tiberium Project: see Set_Stealth_Look
 	bool						TargetLook;						// Tiberium Project: see Set_Target_Look
+	float						PlacementLook;				// Tiberium Project: see Set_Placement_Look
 	mutable SphereClass			CachedBoundingSphere;
 	mutable AABoxClass			CachedBoundingBox;
 	float								NativeScreenSize;		// The screen size at which the object was designed to be viewed (used in texture resizing).

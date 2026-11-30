@@ -2295,6 +2295,40 @@ void TiberiumTest::update()
 			TheInGameUI->setGUICommand( button );
 			log( "frame %d: ui: command %s%s", (int)s_frame, step.arg.c_str(), button != nullptr ? "" : " (no such button)" );
 		}
+		else if ( step.action == "place" && TheThingFactory != nullptr && TheInGameUI != nullptr && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "place=Template": a structure's placement begun, as its build button
+			// begins it, with the first spawned object as its builder; the cursor then holds it (mouse= moves it)
+			const ThingTemplate *tmpl = TheThingFactory->findTemplate( step.arg.c_str() );
+			Object *builder = !s_spawned.empty() ? TheGameLogic->findObjectByID( s_spawned[0] ) : nullptr;
+			if ( tmpl != nullptr && builder != nullptr && builder->getDrawable() != nullptr )
+				TheInGameUI->placeBuildAvailable( tmpl, builder->getDrawable() );
+			log( "frame %d: ui: place %s by %s%s", (int)s_frame, step.arg.c_str(),
+				builder != nullptr ? builder->getTemplate()->getName().str() : "nothing",
+				tmpl != nullptr && builder != nullptr ? "" : " (no such template or builder)" );
+		}
+#if RTS_ZEROHOUR
+		else if ( step.action == "placegrid" && TheInGameUI != nullptr )
+		{
+			// Tiberium Project @feature (the test) C&C4's placement grid as it is: its cells by kind (under the structure
+			// legal, invalid; round it legal, invalid) and the cells it spans
+			const std::vector<InGameUI::PlacementGridCell> &grid = TheInGameUI->getPlacementGrid();
+			Int count[ GlobalData::PLACEMENT_CELL_KINDS ] = { 0, 0, 0, 0 };
+			Int x0 = 0, x1 = -1, y0 = 0, y1 = -1;
+			for ( size_t i = 0; i < grid.size(); ++i )
+			{
+				if ( grid[i].kind >= 0 && grid[i].kind < GlobalData::PLACEMENT_CELL_KINDS )
+					++count[ grid[i].kind ];
+				if ( i == 0 || grid[i].x < x0 ) x0 = grid[i].x;
+				if ( i == 0 || grid[i].x > x1 ) x1 = grid[i].x;
+				if ( i == 0 || grid[i].y < y0 ) y0 = grid[i].y;
+				if ( i == 0 || grid[i].y > y1 ) y1 = grid[i].y;
+			}
+			log( "frame %d: ui: placement grid %d cells (%d by %d): under it %d green, %d red; round it %d grey, %d red",
+				(int)s_frame, (int)grid.size(), x1 - x0 + 1, y1 - y0 + 1, count[ GlobalData::PLACEMENT_CELL_LEGAL ],
+				count[ GlobalData::PLACEMENT_CELL_INVALID ], count[ GlobalData::PLACEMENT_CELL_MARGIN ], count[ GlobalData::PLACEMENT_CELL_MARGIN_INVALID ] );
+		}
+#endif
 		else if ( step.action == "click" && TheControlBar != nullptr )
 		{
 			GameWindow *win = TheControlBar->getCommandWindow( atoi( step.arg.c_str() ) - 1 );

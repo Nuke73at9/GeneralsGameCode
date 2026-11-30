@@ -133,8 +133,11 @@ namespace
 	};
 	// mesh model (held) -> its material; a model without one is entered with effect == nullptr
 	std::map<MeshModelClass*, MeshMaterial> s_materials;
-	// Tiberium Project @feature mesh model (held by s_materials) -> its material drawn by C&C4's stealth effect
-	std::map<MeshModelClass*, MeshMaterial> s_stealthMaterials;
+	// Tiberium Project @feature C&C4's shader overrides (its ShaderOverrides.xml): one's own stealthed object
+	// (ShaderOverride_Stealth), the structure being placed (ShaderOverride_BuildPlacementCursor); for each, mesh model
+	// (held by s_materials) -> its material drawn by the effect the override puts in its own's place
+	enum OverrideLook { LOOK_STEALTH, LOOK_PLACEMENT, LOOK_COUNT };
+	std::map<MeshModelClass*, MeshMaterial> s_overrideMaterials[LOOK_COUNT];
 
 	void Trim(std::string& s)
 	{
@@ -180,23 +183,44 @@ namespace
 		return mat;
 	}
 
-	// Tiberium Project @feature C&C4's ShaderOverride_Stealth: its procedural-damage object effects drawn by
-	// CNC4_Stealth_ProceduralDamage, every other but three by CNC4_Stealth (the first rule that matches); the effect's
-	// textures and values as the mesh's own. nullptr when the stealth effect is missing (the mesh is then drawn as
-	// ever)
-	const MeshMaterial* Find_Stealth_Material(MeshModelClass* model, const MeshMaterial& own)
+	// Tiberium Project @feature the effect a C&C4 shader override puts in place of a mesh's own (the first of its rules
+	// that matches): nullptr keeps the mesh's own, "" draws it not at all (C&C4's Null.fx)
+	const char* Override_Effect(int look, const std::string& own)
 	{
-		// (its first rules: its effects for glows and beams, its plain W3D meshes and its terrain props keep their own)
-		if (own.effectName == "cnc4_vfx" || own.effectName == "defaultw3d" || own.effectName == "cnc4_terrain_object")
-			return nullptr;
-		std::map<MeshModelClass*, MeshMaterial>::iterator it = s_stealthMaterials.find(model);
-		if (it == s_stealthMaterials.end())
+		const bool factionDamage = own == "cnc4_object_gdi_proceduraldamage" || own == "cnc4_object_nod_proceduraldamage";
+		switch (look)
 		{
-			MeshMaterial& mat = s_stealthMaterials[model];
-			const bool damage = own.effectName == "cnc4_object_proceduraldamage" || own.effectName == "cnc4_object_gdi_proceduraldamage"
-				|| own.effectName == "cnc4_object_nod_proceduraldamage";
-			Build_Material(model, mat, damage ? "cnc4_stealth_proceduraldamage" : "cnc4_stealth");
-			it = s_stealthMaterials.find(model);
+		case LOOK_STEALTH:
+			// its effects for glows and beams, its plain W3D meshes and its terrain props keep their own; its
+			// procedural-damage object effects take CNC4_Stealth_ProceduralDamage, every other CNC4_Stealth
+			if (own == "cnc4_vfx" || own == "defaultw3d" || own == "cnc4_terrain_object")
+				return nullptr;
+			return (factionDamage || own == "cnc4_object_proceduraldamage") ? "cnc4_stealth_proceduraldamage" : "cnc4_stealth";
+		case LOOK_PLACEMENT:
+			// its plain W3D meshes and the buildings' damage fill are not drawn; GDI's and Nod's procedural-damage
+			// object effects take CNC4_Placement_ProceduralDamage, every other CNC4_Placement
+			if (own == "defaultw3d" || own == "buildingsgenericdamagefill")
+				return "";
+			return factionDamage ? "cnc4_placement_proceduraldamage" : "cnc4_placement";
+		}
+		return nullptr;
+	}
+
+	// Tiberium Project @feature the mesh's material under a C&C4 shader override: the override's effect with the mesh's
+	// own textures and values. nullptr when the rule keeps the mesh's own or the effect is missing (the mesh is then
+	// drawn by its own)
+	const MeshMaterial* Find_Override_Material(MeshModelClass* model, const MeshMaterial& own, int look)
+	{
+		const char* effect = Override_Effect(look, own.effectName);
+		if (effect == nullptr || *effect == 0)
+			return nullptr;
+		std::map<MeshModelClass*, MeshMaterial>& materials = s_overrideMaterials[look];
+		std::map<MeshModelClass*, MeshMaterial>::iterator it = materials.find(model);
+		if (it == materials.end())
+		{
+			MeshMaterial& mat = materials[model];
+			Build_Material(model, mat, effect);
+			it = materials.find(model);
 		}
 		return it->second.effect != nullptr ? &it->second : nullptr;
 	}
@@ -237,6 +261,7 @@ namespace
 			effectName = overrideEffect;
 			techniqueName = "Default";
 		}
+		mat.effectName = effectName;	// Tiberium Project: kept when the effect is missing too (the overrides' rules read it)
 		Sage2EffectClass* effect = Load_Effect(effectName);
 		if (effect == nullptr)
 			return;
@@ -282,7 +307,6 @@ namespace
 		}
 		mat.effect = effect;
 		mat.technique = technique;
-		mat.effectName = effectName;
 		mat.treadScroll = effectName.find("tread") != std::string::npos;	// CNC4_Object_Tread*: SUPPORT_TREAD_SCROLLING
 		// Tiberium Project @bugfix only C&C4's procedural-damage effects (SUPPORT_DAMAGETEXTURE) read the
 		// bone's opacity as how intact the mesh is; the others take it as the mesh's opacity, so a damaged
@@ -670,6 +694,7 @@ namespace
 	bool s_builtin = false;		// the current draw went to the built-in approximation
 	bool s_srgb = false;		// the current draw writes sRGB
 	Sage2EffectClass* s_current = nullptr;
+	int s_currentTechnique = -1, s_currentPass = -1;	// Tiberium Project: its technique and pass
 
 	bool Init()
 	{
@@ -739,7 +764,31 @@ namespace
 namespace
 {
 	bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const VertexMaterialClass* material, DX8PolygonRendererClass* renderer);
+	bool Next_Pass();
 	void End();
+
+	// Tiberium Project @feature the mesh's top render object (the model that holds it)
+	const RenderObjClass* Top_Of(const MeshClass* mesh)
+	{
+		const RenderObjClass* top = mesh;
+		while (top->Get_Container() != nullptr)
+			top = top->Get_Container();
+		return top;
+	}
+
+	// Tiberium Project @feature whether a C&C4 shader override draws this mesh not at all (the structure being placed:
+	// its plain W3D meshes and damage fill). Not when it is drawn as a shadow caster
+	bool Hidden_By_Override(MeshClass* mesh)
+	{
+		if (mesh == nullptr || mesh->Peek_Model() == nullptr || Sage2ShadowClass::Is_Rendering() || Top_Of(mesh)->Get_Placement_Look() <= 0.0f)
+			return false;
+		if (s_state == NOT_TRIED)
+			Init();
+		if (s_state != READY)
+			return false;
+		const char* effect = Override_Effect(LOOK_PLACEMENT, Find_Material(mesh->Peek_Model()).effectName);
+		return effect != nullptr && *effect == 0;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -775,9 +824,15 @@ bool Sage2MaterialClass::Shrouds_Itself(MeshClass* mesh)
 bool Sage2MaterialClass::Render(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const VertexMaterialClass* material,
 	DX8PolygonRendererClass* renderer)
 {
+	if (Hidden_By_Override(mesh))
+		return true;	// Tiberium Project: not drawn under a C&C4 shader override (its Null.fx)
 	if (!Begin(mesh, base, damageSheet, material, renderer))
 		return false;
 	renderer->Render(mesh->Get_Base_Vertex_Offset());
+	// Tiberium Project @bugfix the technique's further passes: C&C4's stealth and placement effects for its
+	// procedural-damage meshes write the depth first, then blend the colour (only the depth was drawn)
+	while (Next_Pass())
+		renderer->Render(mesh->Get_Base_Vertex_Offset());
 	End();
 	return true;
 }
@@ -812,21 +867,22 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 			return false;
 		found = plain;
 	}
-	// Tiberium Project @feature one's own stealthed object: drawn by C&C4's stealth effect (not as a shadow caster:
-	// its shadow is drawn as ever)
+	// Tiberium Project @feature C&C4's shader overrides: one's own stealthed object drawn by its stealth effects, the
+	// structure being placed by its placement effects (not as a shadow caster: its shadow is drawn as ever)
 	bool stealthDraw = false;
-	if (found != &s_legacy && found->effect != nullptr && !Sage2ShadowClass::Is_Rendering())
+	float placementOpacity = 0.0f;
+	if (!Sage2ShadowClass::Is_Rendering())
 	{
-		const RenderObjClass* top = mesh;
-		while (top->Get_Container() != nullptr)
-			top = top->Get_Container();
-		if (top->Get_Stealth_Look())
+		const RenderObjClass* top = Top_Of(mesh);
+		placementOpacity = top->Get_Placement_Look();
+		const int look = placementOpacity > 0.0f ? LOOK_PLACEMENT : (top->Get_Stealth_Look() ? LOOK_STEALTH : -1);
+		if (look >= 0 && found != &s_legacy && found->effect != nullptr)
 		{
-			const MeshMaterial* stealth = Find_Stealth_Material(model, *found);
-			if (stealth != nullptr)
+			const MeshMaterial* over = Find_Override_Material(model, *found, look);
+			if (over != nullptr)
 			{
-				found = stealth;
-				stealthDraw = true;
+				found = over;
+				stealthDraw = look == LOOK_STEALTH;
 			}
 		}
 	}
@@ -898,6 +954,10 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 	// see-through opacity for one's own stealthed units
 	if (stealthDraw && draw.opacity > 0.5f)
 		draw.opacity = 0.5f;
+	// Tiberium Project @feature the structure being placed: see-through by its opacity (C&C4's placement effects, as its
+	// object effects, blend below full opacity)
+	if (placementOpacity > 0.0f && draw.opacity > placementOpacity)
+		draw.opacity = placementOpacity;
 	if (Sage2SceneClass::Get_Point_Light_Count() > 0)
 	{
 		const SphereClass& bounds = top->Get_Bounding_Sphere();
@@ -970,6 +1030,24 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 		return s_builtin;
 	}
 	s_current = mat.effect;
+	s_currentTechnique = technique;
+	s_currentPass = 0;
+	return true;
+}
+
+// Tiberium Project @bugfix the current technique's next pass begun, if it has one (the mesh is then drawn again)
+bool Next_Pass()
+{
+	if (s_builtin || s_current == nullptr || s_currentTechnique < 0 || s_currentPass + 1 >= s_current->Get_Pass_Count(s_currentTechnique))
+		return false;
+	IDirect3DDevice9* device = DX8Wrapper::_Get_D3D_Device8()->Get_D3D9();
+	s_current->End(device);
+	if (!s_current->Begin(device, s_currentTechnique, s_currentPass + 1))
+	{
+		s_currentPass = -1;
+		return false;
+	}
+	++s_currentPass;
 	return true;
 }
 
@@ -984,7 +1062,9 @@ void End()
 	if (s_current == nullptr)
 		return;
 	IDirect3DDevice8* device8 = DX8Wrapper::_Get_D3D_Device8();
-	s_current->End(device8->Get_D3D9());
+	if (s_currentPass >= 0)	// Tiberium Project: (a further pass that failed to begin has ended already)
+		s_current->End(device8->Get_D3D9());
+	s_currentTechnique = s_currentPass = -1;
 	if (s_srgb)
 		device8->Get_D3D9()->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
 	s_srgb = false;
@@ -1053,13 +1133,16 @@ void Sage2MaterialClass::Shutdown()
 		it->first->Release_Ref();
 	}
 	s_materials.clear();
-	// Tiberium Project: the stealth variants' textures (their models were held by s_materials)
-	for (std::map<MeshModelClass*, MeshMaterial>::iterator it = s_stealthMaterials.begin(); it != s_stealthMaterials.end(); ++it)
+	// Tiberium Project: the override variants' textures (their models were held by s_materials)
+	for (int look = 0; look < LOOK_COUNT; ++look)
 	{
-		for (size_t i = 0; i < it->second.textures.size(); ++i)
-			REF_PTR_RELEASE(it->second.textures[i].texture);
+		for (std::map<MeshModelClass*, MeshMaterial>::iterator it = s_overrideMaterials[look].begin(); it != s_overrideMaterials[look].end(); ++it)
+		{
+			for (size_t i = 0; i < it->second.textures.size(); ++i)
+				REF_PTR_RELEASE(it->second.textures[i].texture);
+		}
+		s_overrideMaterials[look].clear();
 	}
-	s_stealthMaterials.clear();
 	for (std::map<VertexBufferClass*, SideStream>::iterator it = s_sideStreams.begin(); it != s_sideStreams.end(); ++it)
 	{
 		if (it->second.buffer) it->second.buffer->Release();

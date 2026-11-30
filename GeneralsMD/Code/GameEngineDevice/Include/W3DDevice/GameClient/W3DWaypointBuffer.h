@@ -79,6 +79,7 @@ public:
 private:
   void setDefaultLineStyle();
 	void drawOrderLines( RenderInfoClass &rinfo );	///< Tiberium Project @feature C&C4's order lines
+	void drawPlacementGrid( RenderInfoClass &rinfo );	///< Tiberium Project @feature C&C4's placement grid
 
 	RenderObjClass *m_waypointNodeRobj;
 	SegmentedLineClass *m_line;
@@ -86,4 +87,7 @@ private:
 	SegmentedLineClass *m_orderLine;			///< Tiberium Project: C&C4's order lines (TiberiumGameData OrderLine...)
 	TextureClass *m_orderTexture[ 3 ];		///< ... by kind: move, attack, attack what the weapon counters
 	Bool m_orderLinesMade;
+	TextureClass *m_gridTexture;					///< Tiberium Project: C&C4's placement grid's cell (TiberiumGameData PlacementGrid)
+	VertexMaterialClass *m_gridMaterial;
+	Bool m_gridMade;
 };

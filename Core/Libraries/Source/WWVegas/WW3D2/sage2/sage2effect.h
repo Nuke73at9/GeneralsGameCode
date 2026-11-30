@@ -188,6 +188,7 @@ private:
 
 	// what Begin() changed on the device, for End() to put back
 	struct SavedRenderState { D3DRENDERSTATETYPE state; DWORD value; };
+	void Apply_Expression_Evaluator(IDirect3DDevice9* device, const Pass& p);	// Tiberium Project
 	struct SavedSamplerState { DWORD stage; D3DSAMPLERSTATETYPE state; DWORD value; };
 	struct SavedTexture { DWORD stage; IDirect3DBaseTexture9* texture; };
 	std::vector<SavedRenderState> m_savedRenderStates;

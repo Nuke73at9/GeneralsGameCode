@@ -72,6 +72,7 @@
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Weapon.h"	// Tiberium Project
+#include "GameLogic/AIPathfind.h"	// Tiberium Project: the placement grid's cells
 
 #include "W3DDevice/GameClient/TerrainTex.h"
 #include "W3DDevice/GameClient/HeightMap.h"
@@ -82,6 +83,7 @@
 #include "WW3D2/mesh.h"
 #include "WW3D2/meshmdl.h"
 #include "WW3D2/segline.h"
+#include "WW3D2/dx8fvf.h"
 
 
 #define MAX_DISPLAY_NODES 512
@@ -106,6 +108,9 @@ W3DWaypointBuffer::W3DWaypointBuffer()
 	for( Int i = 0; i < 3; ++i )
 		m_orderTexture[ i ] = nullptr;
 	m_orderLinesMade = FALSE;
+	m_gridTexture = nullptr;	// Tiberium Project: made when first drawn
+	m_gridMaterial = nullptr;
+	m_gridMade = FALSE;
 
 
   setDefaultLineStyle();
@@ -124,6 +129,8 @@ W3DWaypointBuffer::~W3DWaypointBuffer()
 	REF_PTR_RELEASE( m_orderLine );	// Tiberium Project
 	for( Int i = 0; i < 3; ++i )
 		REF_PTR_RELEASE( m_orderTexture[ i ] );
+	REF_PTR_RELEASE( m_gridTexture );	// Tiberium Project
+	REF_PTR_RELEASE( m_gridMaterial );
 }
 
 //=============================================================================
@@ -242,12 +249,107 @@ void W3DWaypointBuffer::drawOrderLines( RenderInfoClass &rinfo )
 }
 
 //=============================================================================
+// W3DWaypointBuffer::drawPlacementGrid
+//=============================================================================
+/** Tiberium Project @feature C&C4's placement grid (TiberiumGameData PlacementGrid; its UIDecalGrid): while a structure
+	* is placed, each of the map's cells under it and round it (InGameUI::getPlacementGrid) drawn on the ground with the
+	* grid's texture in its kind's colour, at the grid's opacity, over the terrain and under the objects. Drawn only */
+//=============================================================================
+void W3DWaypointBuffer::drawPlacementGrid( RenderInfoClass &rinfo )
+{
+	if( TheGlobalData == nullptr || TheInGameUI == nullptr || TheTerrainRenderObject == nullptr || TheGlobalData->m_placementGrid.isEmpty() )
+		return;
+	const std::vector<InGameUI::PlacementGridCell> &grid = TheInGameUI->getPlacementGrid();
+	if( grid.empty() || TheInGameUI->getPendingPlaceType() == nullptr )
+		return;
+	if( !m_gridMade )
+	{
+		m_gridMade = TRUE;
+		AsciiString file = TheGlobalData->m_placementGrid;
+		file.concat( ".tga" );
+		m_gridTexture = WW3DAssetManager::Get_Instance()->Get_Texture( file.str() );
+		m_gridMaterial = VertexMaterialClass::Get_Preset( VertexMaterialClass::PRELIT_DIFFUSE );
+	}
+	if( m_gridTexture == nullptr || m_gridMaterial == nullptr )
+		return;
+
+	// each kind's colour, its alpha the grid's opacity (b, g << 8, r << 16, a << 24)
+	UnsignedInt colors[ GlobalData::PLACEMENT_CELL_KINDS ];
+	Int alpha = REAL_TO_INT( TheGlobalData->m_placementGridOpacity * 255.0f );
+	alpha = alpha < 0 ? 0 : ( alpha > 255 ? 255 : alpha );
+	for( Int k = 0; k < GlobalData::PLACEMENT_CELL_KINDS; ++k )
+		colors[ k ] = ( (UnsignedInt)TheGlobalData->m_placementGridColors[ k ] & 0x00FFFFFF ) | ( (UnsignedInt)alpha << 24 );
+
+	// a cell is a fan of four triangles round its middle, each corner and the middle at the ground's height (so it
+	// keeps to the ground whichever way the terrain splits the cell), a little above it
+	const Real cell = PATHFIND_CELL_SIZE_F;
+	const Real LIFT = 0.75f;
+	const Int MAX_CELLS = 2000;
+	const Int count = min( (Int)grid.size(), MAX_CELLS );
+	DynamicVBAccessClass vbAccess( BUFFER_TYPE_DYNAMIC_DX8, DX8_FVF_XYZNDUV2, count * 5 );
+	DynamicIBAccessClass ibAccess( BUFFER_TYPE_DYNAMIC_DX8, count * 12 );
+	{
+		DynamicVBAccessClass::WriteLockClass lock( &vbAccess );
+		DynamicIBAccessClass::WriteLockClass lockIb( &ibAccess );
+		VertexFormatXYZNDUV2 *vb = lock.Get_Formatted_Vertex_Array();
+		UnsignedShort *ib = lockIb.Get_Index_Array();
+		if( vb == nullptr || ib == nullptr )
+			return;
+		static const Real CX[5] = { 0.0f, 1.0f, 1.0f, 0.0f, 0.5f };
+		static const Real CY[5] = { 0.0f, 0.0f, 1.0f, 1.0f, 0.5f };
+		for( Int i = 0; i < count; ++i )
+		{
+			const InGameUI::PlacementGridCell &one = grid[ i ];
+			const UnsignedInt diffuse = colors[ ( one.kind >= 0 && one.kind < GlobalData::PLACEMENT_CELL_KINDS ) ? one.kind : 0 ];
+			for( Int k = 0; k < 5; ++k )
+			{
+				const Real x = ( one.x + CX[ k ] ) * cell, y = ( one.y + CY[ k ] ) * cell;
+				vb->x = x;
+				vb->y = y;
+				vb->z = TheTerrainRenderObject->getHeightMapHeight( x, y, nullptr ) + LIFT;
+				vb->nx = 0.0f;
+				vb->ny = 0.0f;
+				vb->nz = 1.0f;
+				vb->diffuse = diffuse;
+				vb->u1 = CX[ k ];
+				vb->v1 = 1.0f - CY[ k ];
+				vb->u2 = 0.0f;
+				vb->v2 = 0.0f;
+				++vb;
+			}
+			const UnsignedShort base = (UnsignedShort)( i * 5 );
+			for( Int k = 0; k < 4; ++k )
+			{
+				*ib++ = base + 4;
+				*ib++ = base + k;
+				*ib++ = base + ( k + 1 ) % 4;
+			}
+		}
+	}
+	ShaderClass shader = ShaderClass::_PresetAlphaShader;
+	shader.Set_Depth_Compare( ShaderClass::PASS_LEQUAL );
+	shader.Set_Depth_Mask( ShaderClass::DEPTH_WRITE_DISABLE );
+	shader.Set_Cull_Mode( ShaderClass::CULL_MODE_DISABLE );
+	DX8Wrapper::Set_Material( m_gridMaterial );
+	DX8Wrapper::Set_Shader( shader );
+	DX8Wrapper::Set_Texture( 0, m_gridTexture );
+	DX8Wrapper::Set_Texture( 1, nullptr );
+	Matrix3D identity( true );
+	DX8Wrapper::Set_Transform( D3DTS_WORLD, identity );
+	DX8Wrapper::Set_Index_Buffer( ibAccess, 0 );
+	DX8Wrapper::Set_Vertex_Buffer( vbAccess );
+	DX8Wrapper::Draw_Triangles( 0, count * 4, 0, count * 5 );
+	DX8Wrapper::Set_Material( nullptr );
+}
+
+//=============================================================================
 // W3DWaypointBuffer::drawWaypoints
 //=============================================================================
 /** Draws the waypoints. Uses camera to cull */
 //=============================================================================
 void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 {
+	drawPlacementGrid( rinfo );	// Tiberium Project
 	drawOrderLines( rinfo );	// Tiberium Project
 
   if ( ! TheInGameUI )

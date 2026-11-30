@@ -100,12 +100,14 @@ static ShaderClass PlayerColorShader(SC_PLAYER_COLOR);
 
 // Tiberium Project @feature whether a drawable goes with the translucent objects: those not fully opaque, but for one
 // whose see-through look C&C4's stealth effect draws itself (its render object's stealth look, W3DModelDraw BuffLooks)
-// while stealth is all that makes it so: drawn with the others, its effect blends it (Zero Hour's translucent draw
-// would keep it from the effect)
+// while stealth is all that makes it so, and for the structure being placed with C&C4's placement look: drawn with the
+// others, its effect blends it (Zero Hour's translucent draw would keep it from the effect)
 static Bool drawsTranslucent(const Drawable *draw, const RenderObjClass *robj)
 {
 	if (draw->getEffectiveOpacity() == 1.0f)
 		return FALSE;
+	if (robj->Get_Placement_Look() > 0.0f)
+		return FALSE;	// the structure being placed with C&C4's placement look: its effects blend it
 	return !(robj->Get_Stealth_Look() && draw->getExplicitOpacity() == 1.0f);
 }
 

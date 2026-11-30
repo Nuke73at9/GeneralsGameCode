@@ -244,6 +244,16 @@ public:
 	OrderLineInfo m_orderLines[ ORDER_LINE_COUNT ];
 	Real m_orderLineScale;
 	static void parseOrderLine( INI *ini, void *instance, void *store, const void *userData );
+	/// Tiberium Project @feature C&C4's placement grid (its UIDecalGrid): while a structure is placed, the map's cells
+	/// under it and PlacementGridMargin cells round it drawn on the ground with the texture PlacementGrid (none: no
+	/// grid), each cell's colour by whether a structure may stand there (TiberiumGameData PlacementGridLegalColor and
+	/// PlacementGridInvalidColor under it, PlacementGridMarginColor and PlacementGridMarginInvalidColor round it), at
+	/// PlacementGridOpacity
+	enum { PLACEMENT_CELL_LEGAL, PLACEMENT_CELL_INVALID, PLACEMENT_CELL_MARGIN, PLACEMENT_CELL_MARGIN_INVALID, PLACEMENT_CELL_KINDS };
+	AsciiString m_placementGrid;
+	Real m_placementGridOpacity;
+	Int m_placementGridMargin;
+	Color m_placementGridColors[ PLACEMENT_CELL_KINDS ];
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

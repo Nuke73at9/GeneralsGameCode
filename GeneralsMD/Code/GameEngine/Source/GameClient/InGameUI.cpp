@@ -100,6 +100,10 @@
 #include "GameLogic/Module/MobMemberSlavedUpdate.h"//ML
 #include "GameLogic/Module/SquadMemberUpdate.h"	// Tiberium Project
 #include "GameLogic/Module/ModifierAbilityUpdate.h"	// Tiberium Project: what an aimed power would reach
+#include "GameLogic/AI.h"	// Tiberium Project: the placement grid's cells
+#include "GameLogic/AIPathfind.h"
+#include "GameLogic/TerrainLogic.h"
+#include "Common/TerrainTypes.h"
 
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/NetworkInterface.h"
@@ -1645,6 +1649,130 @@ Bool InGameUI::isAimedPowerTarget( ObjectID id ) const
 	return FALSE;
 }
 
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature whether this drawable is one of the structures being placed */
+//-------------------------------------------------------------------------------------------------
+Bool InGameUI::isPlacementIcon( const Drawable *draw ) const
+{
+	if( draw == nullptr || m_pendingPlaceType == nullptr || m_placeIcon == nullptr )
+		return FALSE;
+	for( Int i = 0; i < TheGlobalData->m_maxLineBuildObjects; ++i )
+		if( m_placeIcon[ i ] == draw )
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature C&C4's placement grid (TiberiumGameData PlacementGrid; its UIDecalGrid): the map's cells
+	* under the structure being placed and PlacementGridMargin cells round them, square to the map as C&C4's (the 21 Nov
+	* Nod recording, 7:35 to 8:05: rounded tiles, green under the structure, grey round it, red where nothing may stand
+	* and outside the build area). A cell may hold a structure when it is on the map, seen, not water, cliff, impassable
+	* or restricted ground, not under a structure or another obstacle, and inside where the player may build (C&C4's
+	* zones, a yard's build areas and radius). The cells under the structure are all green when the placement is legal,
+	* and all red when it is not for a reason no cell shows (the ground not flat, a unit in the way, no path); else
+	* each by itself. Reads the game, changes nothing in it */
+//-------------------------------------------------------------------------------------------------
+void InGameUI::updatePlacementGrid( const Coord3D *pos, Real angle, Bool legal, Object *builder )
+{
+	m_placementGrid.clear();
+	if( TheGlobalData->m_placementGrid.isEmpty() || m_pendingPlaceType == nullptr || pos == nullptr
+		|| TheAI == nullptr || TheAI->pathfinder() == nullptr || TheTerrainLogic == nullptr || ThePartitionManager == nullptr )
+		return;
+	const Player *player = builder != nullptr ? builder->getControllingPlayer() : ThePlayerList->getLocalPlayer();
+	if( player == nullptr )
+		return;
+	BaseConstructionUpdate *yard = BaseConstructionUpdate::find( builder );
+
+	// the cells under the structure: those whose middle its footprint takes in (the cell it stands in at least)
+	const GeometryInfo &geom = m_pendingPlaceType->getTemplateGeometryInfo();
+	const Real cell = PATHFIND_CELL_SIZE_F;
+	const Real reach = geom.getBoundingCircleRadius();
+	const Int x0 = REAL_TO_INT_FLOOR( ( pos->x - reach ) / cell ), x1 = REAL_TO_INT_FLOOR( ( pos->x + reach ) / cell );
+	const Int y0 = REAL_TO_INT_FLOOR( ( pos->y - reach ) / cell ), y1 = REAL_TO_INT_FLOOR( ( pos->y + reach ) / cell );
+	const Int atX = REAL_TO_INT_FLOOR( pos->x / cell ), atY = REAL_TO_INT_FLOOR( pos->y / cell );
+	const Real c = WWMath::Cos( -angle ), s = WWMath::Sin( -angle );
+	const Real major = geom.getMajorRadius(), minor = geom.getMinorRadius();
+	const Bool box = geom.getGeomType() == GEOMETRY_BOX;
+	std::vector<Bool> under;
+	const Int w = x1 - x0 + 1, h = y1 - y0 + 1;
+	under.resize( w * h, FALSE );
+	Int fx0 = atX, fx1 = atX, fy0 = atY, fy1 = atY;
+	for( Int y = y0; y <= y1; ++y )
+		for( Int x = x0; x <= x1; ++x )
+		{
+			const Real dx = ( x + 0.5f ) * cell - pos->x, dy = ( y + 0.5f ) * cell - pos->y;
+			const Real lx = dx * c - dy * s, ly = dx * s + dy * c;
+			const Bool in = ( x == atX && y == atY )
+				|| ( box ? ( fabs( lx ) <= major && fabs( ly ) <= minor ) : ( lx * lx + ly * ly <= major * major ) );
+			if( !in )
+				continue;
+			under[ ( y - y0 ) * w + ( x - x0 ) ] = TRUE;
+			fx0 = min( fx0, x ); fx1 = max( fx1, x );
+			fy0 = min( fy0, y ); fy1 = max( fy1, y );
+		}
+
+	// whether each cell may hold a structure
+	Region3D mapExtent;
+	TheTerrainLogic->getMaximumPathfindExtent( &mapExtent );
+	const Int playerIndex = player->getPlayerIndex();
+	struct Cell { Int x, y; Bool under, ok; };
+	std::vector<Cell> cells;
+	const Int margin = max( 0, TheGlobalData->m_placementGridMargin );
+	Bool anyUnderBad = FALSE;
+	for( Int y = fy0 - margin; y <= fy1 + margin; ++y )
+		for( Int x = fx0 - margin; x <= fx1 + margin; ++x )
+		{
+			Cell one;
+			one.x = x;
+			one.y = y;
+			one.under = x >= x0 && x <= x1 && y >= y0 && y <= y1 && under[ ( y - y0 ) * w + ( x - x0 ) ];
+			Coord3D mid;
+			mid.x = ( x + 0.5f ) * cell;
+			mid.y = ( y + 0.5f ) * cell;
+			mid.z = TheTerrainLogic->getGroundHeight( mid.x, mid.y );
+			Bool ok = mapExtent.isInRegion( mid.asCoord2D() );
+			if( ok )
+			{
+				Int px, py;
+				ThePartitionManager->worldToCell( mid.x, mid.y, &px, &py );
+				ok = ThePartitionManager->getShroudStatusForPlayer( playerIndex, px, py ) == CELLSHROUD_CLEAR;
+			}
+			if( ok )
+			{
+				const PathfindCell *pc = TheAI->pathfinder()->getCell( LAYER_GROUND, x, y );
+				const PathfindCell::CellType type = pc != nullptr ? pc->getType() : PathfindCell::CELL_IMPASSABLE;
+				ok = type != PathfindCell::CELL_WATER && type != PathfindCell::CELL_CLIFF && type != PathfindCell::CELL_IMPASSABLE
+					&& type != PathfindCell::CELL_OBSTACLE;
+			}
+			if( ok && TheTerrainVisual != nullptr )
+			{
+				TerrainType *terrain = TheTerrainVisual->getTerrainTile( mid.x, mid.y );
+				ok = terrain == nullptr || !terrain->getRestrictConstruction();
+			}
+			if( ok )
+				ok = TiberiumZones::mayBuild( player, m_pendingPlaceType, &mid );
+			if( ok && yard != nullptr )
+				ok = yard->isWithinBuildRadius( &mid );
+			one.ok = ok;
+			if( one.under && !ok )
+				anyUnderBad = TRUE;
+			cells.push_back( one );
+		}
+
+	m_placementGrid.reserve( cells.size() );
+	for( size_t i = 0; i < cells.size(); ++i )
+	{
+		PlacementGridCell out;
+		out.x = cells[i].x;
+		out.y = cells[i].y;
+		if( cells[i].under )
+			out.kind = ( legal || ( anyUnderBad && cells[i].ok ) ) ? GlobalData::PLACEMENT_CELL_LEGAL : GlobalData::PLACEMENT_CELL_INVALID;
+		else
+			out.kind = cells[i].ok ? GlobalData::PLACEMENT_CELL_MARGIN : GlobalData::PLACEMENT_CELL_MARGIN_INVALID;
+		m_placementGrid.push_back( out );
+	}
+}
+
 void InGameUI::triggerDoubleClickAttackMoveGuardHint()
 {
 	const MouseIO* mouseIO = TheMouse->getMouseStatus();
@@ -1826,8 +1954,15 @@ void InGameUI::handleBuildPlacements()
 				else
 					m_placeIcon[ 0 ]->colorTint( nullptr );
 
+				// Tiberium Project @feature C&C4's placement grid round it (not for the spawn menu's cheat)
+				if( AbramSpawnMenu::isPlacing() )
+					m_placementGrid.clear();
+				else
+					updatePlacementGrid( &world, angle, lbc == LBC_OK, builderObject );
+
 				// Add the bibs around the structure.
-				if (lbc != LBC_OK)
+				// Tiberium Project @tweak not with C&C4's placement grid: its red cells show where it may not stand
+				if (lbc != LBC_OK && TheGlobalData->m_placementGrid.isEmpty())
 				{
 					TheTerrainVisual->addFactionBibDrawable(m_placeIcon[0], lbc != LBC_OK);
 				} else {
@@ -3506,6 +3641,7 @@ void InGameUI::placeBuildAvailable( const ThingTemplate *build, Drawable *buildD
 
 			// if we have a place icons destroy them
 			destroyPlacementIcons();
+			m_placementGrid.clear();	// Tiberium Project
 
 			if( sourceObject )
 			{

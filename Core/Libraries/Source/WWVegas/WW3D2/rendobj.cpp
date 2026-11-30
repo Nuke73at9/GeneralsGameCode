@@ -179,6 +179,7 @@ RenderObjClass::RenderObjClass() :
 	FlashPct(1.0f),
 	StealthLook(false),
 	TargetLook(false),
+	PlacementLook(0.0f),
 	CachedBoundingSphere(Vector3(0,0,0),1.0f),
 	CachedBoundingBox(Vector3(0,0,0),Vector3(1,1,1)),
 	IsTransformIdentity(false)
@@ -213,6 +214,7 @@ RenderObjClass::RenderObjClass(const RenderObjClass & src) :
 	FlashPct(1.0f),
 	StealthLook(false),
 	TargetLook(false),
+	PlacementLook(0.0f),
 	CachedBoundingSphere(src.CachedBoundingSphere),
 	CachedBoundingBox(src.CachedBoundingBox),
 	IsTransformIdentity(src.IsTransformIdentity)

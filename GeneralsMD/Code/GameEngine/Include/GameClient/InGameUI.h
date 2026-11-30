@@ -470,6 +470,18 @@ public:  // ********************************************************************
 	Bool isAimedPowerTarget( ObjectID id ) const;
 	virtual void setRadiusCursorNone() { setRadiusCursor(RADIUSCURSOR_NONE, nullptr, PRIMARY_WEAPON); }
 
+	/// Tiberium Project @feature C&C4's placement grid (TiberiumGameData PlacementGrid): while a structure is placed, the
+	/// map's cells under it and round it, each with its kind (GlobalData::PLACEMENT_CELL_...): whether a structure may stand
+	/// there. Drawing only
+	struct PlacementGridCell
+	{
+		Int x, y;					///< the cell (the map's, PATHFIND_CELL_SIZE across)
+		Int kind;
+	};
+	const std::vector<PlacementGridCell> &getPlacementGrid() const { return m_placementGrid; }
+	/// Tiberium Project @feature whether this drawable is one of the structures being placed (drawn with C&C4's look for them)
+	Bool isPlacementIcon( const Drawable *draw ) const;
+
 	virtual void setInputEnabled( Bool enable );										///< Set the input enabled or disabled
 	virtual Bool getInputEnabled() { return m_inputEnabled; }	///< Get the current input status
 
@@ -947,6 +959,8 @@ protected:
 	Real												m_rcRadius;			///< Tiberium Project: its radius cursor's
 	std::vector<ObjectID>				m_rcTargets;		///< Tiberium Project: what it would reach where the cursor is
 	void updateAimedPowerTargets( const Coord3D *pos );	///< Tiberium Project
+	std::vector<PlacementGridCell>	m_placementGrid;	///< Tiberium Project: C&C4's placement grid, where the structure is
+	void updatePlacementGrid( const Coord3D *pos, Real angle, Bool legal, Object *builder );	///< Tiberium Project
 
 	//Floating Text Data
 	FloatingTextList						m_floatingTextList;				///< Our list of floating text

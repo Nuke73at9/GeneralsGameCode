@@ -454,6 +454,16 @@ bool Sage2EffectClass::Load(IDirect3DDevice9* device, const void* dataIn, size_t
 			s.textureParam = it->second;
 	}
 
+	// Tiberium Project: the passes' annotation strings (the engine's expression evaluator a pass names)
+	for (size_t t = 0; t < m_techniques.size(); ++t)
+		for (size_t q = 0; q < m_techniques[t].passes.size(); ++q)
+			for (size_t j = 0; j < m_techniques[t].passes[q].annotations.size(); ++j)
+			{
+				Annotation& a = m_techniques[t].passes[q].annotations[j];
+				if (a.object >= 0 && (size_t)a.object < m_objects.size())
+					a.text = m_objects[a.object].text;
+			}
+
 	// annotation strings, 'unmanaged'
 	for (size_t i = 0; i < m_params.size(); ++i)
 	{
@@ -1168,7 +1178,32 @@ bool Sage2EffectClass::Begin(IDirect3DDevice9* device, int technique, int pass)
 			Apply_Render_State(device, st);
 		}
 	}
+	Apply_Expression_Evaluator(device, p);
 	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @bugfix SAGE's expression evaluators: built for its engine, a pass annotated ExpressionEvaluator
+// "Objects" or "Buildings" (C&C4's object effects) leaves its AlphaBlendEnable to the engine, whose source without
+// the evaluator reads "AlphaBlendEnable = ( OpacityOverride < 0.99 )". Its objects below full opacity (the structure
+// being placed, a fading part) were drawn opaque: they are blended. At full opacity the state is left as it was
+void Sage2EffectClass::Apply_Expression_Evaluator(IDirect3DDevice9* device, const Pass& p)
+{
+	bool objects = false;
+	for (size_t i = 0; i < p.annotations.size() && !objects; ++i)
+		objects = p.annotations[i].name == "ExpressionEvaluator" && (p.annotations[i].text == "Objects" || p.annotations[i].text == "Buildings");
+	if (!objects)
+		return;
+	const int opacity = Find_Param("OpacityOverride");
+	if (opacity < 0 || m_params[opacity].values.empty() || m_params[opacity].values[0] >= 0.99f)
+		return;
+	SavedRenderState saved;
+	saved.state = D3DRS_ALPHABLENDENABLE;
+	device->GetRenderState(D3DRS_ALPHABLENDENABLE, &saved.value);
+	if (saved.value == TRUE)
+		return;
+	m_savedRenderStates.push_back(saved);
+	device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
 }
 
 void Sage2EffectClass::End(IDirect3DDevice9* device)

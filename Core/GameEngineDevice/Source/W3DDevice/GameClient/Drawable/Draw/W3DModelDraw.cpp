@@ -2751,6 +2751,10 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 		m_renderObject->Set_Stealth_Look(stealthLook == STEALTHLOOK_VISIBLE_FRIENDLY || stealthLook == STEALTHLOOK_VISIBLE_FRIENDLY_DETECTED);
 		// Tiberium Project @feature and C&C4's tint while an aimed power would reach it
 		m_renderObject->Set_Target_Look(obj != nullptr && TheInGameUI != nullptr && TheInGameUI->isAimedPowerTarget(obj->getID()));
+		// Tiberium Project @feature and C&C4's look for the structure being placed (its ShaderOverride_BuildPlacementCursor),
+		// see-through as Zero Hour's (ObjectPlacementOpacity)
+		const Bool placing = obj == nullptr && TheInGameUI != nullptr && TheInGameUI->isPlacementIcon(getDrawable());
+		m_renderObject->Set_Placement_Look(placing ? max(getDrawable()->getExplicitOpacity(), 0.01f) : 0.0f);
 	}
 #endif
 

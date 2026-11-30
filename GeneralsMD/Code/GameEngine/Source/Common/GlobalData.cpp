@@ -906,6 +906,14 @@ GlobalData::GlobalData()
 		m_orderLines[ i ].m_tile = 200.0f;
 	}
 	m_orderLineScale = 1.0f;
+	// C&C4's placement grid: off until a mod's TiberiumGameData names its texture; C&C4's values (its UIDecalGrid)
+	m_placementGrid.clear();
+	m_placementGridOpacity = 0.5f;
+	m_placementGridMargin = 5;
+	m_placementGridColors[ PLACEMENT_CELL_LEGAL ] = GameMakeColor( 0, 255, 0, 255 );
+	m_placementGridColors[ PLACEMENT_CELL_INVALID ] = GameMakeColor( 255, 0, 0, 255 );
+	m_placementGridColors[ PLACEMENT_CELL_MARGIN ] = GameMakeColor( 155, 155, 155, 255 );
+	m_placementGridColors[ PLACEMENT_CELL_MARGIN_INVALID ] = GameMakeColor( 155, 0, 0, 255 );
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1270,6 +1278,8 @@ void GlobalData::reset()
 	*     PlayerNames = Yes               ; C&C4's "<name>" over each human player's Crawler
 	*     OrderLineMove = line_pip_green_thin 1.5 200   ; C&C4's order lines: texture, width, tile (OrderLineAttack,
 	*                                                     ; OrderLineAttackStrong alike; OrderLineScale of their sizes)
+	*     PlacementGrid = DecalBuildableSegment   ; C&C4's placement grid: a cell's texture (PlacementGridOpacity,
+	*                                             ; PlacementGridMargin, PlacementGridLegalColor and the like)
 	*     MaxCameraHeight = 620
 	*     MinCameraHeight = 180
 	*     BuildAreaCursor                ; the base's build areas, drawn while a yard's structure is placed
@@ -1373,6 +1383,13 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "OrderLineAttack",		GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_ATTACK ] ) },
 		{ "OrderLineAttackStrong",	GlobalData::parseOrderLine,	nullptr,	offsetof( GlobalData, m_orderLines[ ORDER_LINE_ATTACK_STRONG ] ) },
 		{ "OrderLineScale",			INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_orderLineScale ) },
+		{ "PlacementGrid",			INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_placementGrid ) },
+		{ "PlacementGridOpacity",	INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_placementGridOpacity ) },
+		{ "PlacementGridMargin",	INI::parseInt,		nullptr,	offsetof( GlobalData, m_placementGridMargin ) },
+		{ "PlacementGridLegalColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_placementGridColors[ PLACEMENT_CELL_LEGAL ] ) },
+		{ "PlacementGridInvalidColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_placementGridColors[ PLACEMENT_CELL_INVALID ] ) },
+		{ "PlacementGridMarginColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_placementGridColors[ PLACEMENT_CELL_MARGIN ] ) },
+		{ "PlacementGridMarginInvalidColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_placementGridColors[ PLACEMENT_CELL_MARGIN_INVALID ] ) },
 		{ "MaxCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_maxCameraHeight ) },
 		{ "MinCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minCameraHeight ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },
