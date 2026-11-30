@@ -193,6 +193,10 @@ namespace
 	Bool s_menuPushed = FALSE;
 	const Int MENU_FRAME = 60;
 	Int s_frame = 0;
+	// Tiberium Project @feature (the test) "watch=k": the k-th spawned object's every change of health, with the logic
+	// frame, and its death (a duel's time to kill, 06.18)
+	struct Watched { ObjectID id; Int k; Real health; Bool dead; };
+	std::vector<Watched> s_watched;
 	// Tiberium Project @bugfix In game the test's frames are steps of the logic, not drawn frames:
 	// a fast machine draws two or more frames for each step (the logic runs at 30 a second), which
 	// cut every spawn, status line and quit frame short there. Frame times stay per drawn frame.
@@ -806,6 +810,30 @@ void TiberiumTest::lap( Int stage )
 
 void TiberiumTest::afterLogic()
 {
+	// Tiberium Project @feature (the test) the watched objects' health, frame by frame (watch=k)
+	for ( size_t i = 0; s_active && i < s_watched.size() && TheGameLogic != nullptr; ++i )
+	{
+		Watched &w = s_watched[ i ];
+		if ( w.dead )
+			continue;
+		Object *obj = TheGameLogic->findObjectByID( w.id );
+		const UnsignedInt frame = TheGameLogic->getFrame();
+		if ( obj == nullptr || obj->isEffectivelyDead() )
+		{
+			w.dead = TRUE;
+			log( "logic frame %u: watch %d: dead", (unsigned)frame, (int)w.k );
+			continue;
+		}
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const Real health = body != nullptr ? body->getHealth() : 0.0f;
+		if ( health != w.health )
+		{
+			const DamageInfo *last = body != nullptr ? body->getLastDamageInfo() : nullptr;
+			log( "logic frame %u: watch %d: health %.2f (%+.2f), last hit %.2f type %d", (unsigned)frame, (int)w.k, health,
+				health - w.health, last != nullptr ? last->out.m_actualDamageDealt : -1.0f, last != nullptr ? (int)last->in.m_damageType : -1 );
+			w.health = health;
+		}
+	}
 	if ( !s_active || !s_logicTiming )
 		return;
 	s_logicTiming = FALSE;
@@ -2202,6 +2230,22 @@ void TiberiumTest::update()
 				obj->giveUpgrade( upgrade );
 			log( "frame %d: ui: grant %s%s", (int)s_frame, step.arg.c_str(), obj != nullptr && upgrade != nullptr ? "" : " (no such object or upgrade)" );
 		}
+		else if ( step.action == "watch" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "watch=k": from now on, the k-th spawned object's health changes and its
+			// death are logged with the logic frame; "watch=tk": the fight target made for it (the spawn's "fight target=")
+			const Bool target = step.arg.compare( 0, 1, "t" ) == 0;
+			const Int k = atoi( step.arg.c_str() + ( target ? 1 : 0 ) );
+			const std::vector<ObjectID> &ids = target ? s_spawnTargets : s_spawned;
+			Object *obj = k >= 0 && k < (Int)ids.size() ? TheGameLogic->findObjectByID( ids[k] ) : nullptr;
+			if ( obj != nullptr && obj->getBodyModule() != nullptr )
+			{
+				Watched w = { obj->getID(), k, obj->getBodyModule()->getHealth(), FALSE };
+				s_watched.push_back( w );
+			}
+			log( "frame %d: ui: watch %s%d%s, health %.2f", (int)s_frame, target ? "target " : "", (int)k, obj != nullptr ? "" : " (no such object)",
+				obj != nullptr && obj->getBodyModule() != nullptr ? obj->getBodyModule()->getHealth() : -1.0f );
+		}
 		else if ( ( step.action == "moveto" || step.action == "kill" ) && TheGameLogic != nullptr )
 		{
 			// "moveto=k,x,y": the k-th spawned object told to move there; "kill=k": it is destroyed (killed);
@@ -2878,8 +2922,11 @@ void TiberiumTest::update()
 			}
 			else
 			{
-				const Int index = atoi( who );
-				Object *obj = index >= 0 && index < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[ index ] ) : nullptr;
+				// (Tiberium Project: "stance=tk,NAME": the fight target made for the k-th spawned object)
+				const Bool target = who[ 0 ] == 't';
+				const Int index = atoi( who + ( target ? 1 : 0 ) );
+				const std::vector<ObjectID> &ids = target ? s_spawnTargets : s_spawned;
+				Object *obj = index >= 0 && index < (Int)ids.size() ? TheGameLogic->findObjectByID( ids[ index ] ) : nullptr;
 				AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
 				if ( ai != nullptr )
 					ai->setStance( (StanceType)stance );
