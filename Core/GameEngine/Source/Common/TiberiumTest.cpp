@@ -1860,6 +1860,19 @@ void TiberiumTest::update()
 				obj->setStatus( MAKE_OBJECT_STATUS_MASK( (ObjectStatusTypes)bit ) );
 			log( "frame %d: ui: status %s%s", (int)s_frame, step.arg.c_str(), obj == nullptr ? " (no such object)" : bit < 0 ? " (no such status)" : "" );
 		}
+		else if ( step.action == "disable" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "disable=k,EMP|PARALYZED,ms": the k-th spawned object disabled that way
+			// for so long (an EMP's, a stasis field's)
+			Int k = -1, ms = 0;
+			char name[ 32 ] = { 0 };
+			sscanf( step.arg.c_str(), "%d,%31[^,],%d", &k, name, &ms );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			const DisabledType type = strcmp( name, "PARALYZED" ) == 0 ? DISABLED_PARALYZED : DISABLED_EMP;
+			if ( obj != nullptr )
+				obj->setDisabledUntil( type, TheGameLogic->getFrame() + (UnsignedInt)( ms * LOGICFRAMES_PER_SECOND / 1000 ) );
+			log( "frame %d: ui: disable %s%s", (int)s_frame, step.arg.c_str(), obj == nullptr ? " (no such object)" : "" );
+		}
 		else if ( step.action == "save" && TheGameState != nullptr && TheGameLogic != nullptr )
 		{
 			// Tiberium Project @feature (the test) "save=<name>": the game saved as <name>.sav in the save folder, to be

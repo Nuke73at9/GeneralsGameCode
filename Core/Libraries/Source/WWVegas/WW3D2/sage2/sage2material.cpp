@@ -134,9 +134,10 @@ namespace
 	// mesh model (held) -> its material; a model without one is entered with effect == nullptr
 	std::map<MeshModelClass*, MeshMaterial> s_materials;
 	// Tiberium Project @feature C&C4's shader overrides (its ShaderOverrides.xml): one's own stealthed object
-	// (ShaderOverride_Stealth), the structure being placed (ShaderOverride_BuildPlacementCursor); for each, mesh model
+	// (ShaderOverride_Stealth), the structure being placed (ShaderOverride_BuildPlacementCursor), a disabled object
+	// (ShaderOverride_EMP); for each, mesh model
 	// (held by s_materials) -> its material drawn by the effect the override puts in its own's place
-	enum OverrideLook { LOOK_STEALTH, LOOK_PLACEMENT, LOOK_COUNT };
+	enum OverrideLook { LOOK_STEALTH, LOOK_PLACEMENT, LOOK_DISABLED, LOOK_COUNT };
 	std::map<MeshModelClass*, MeshMaterial> s_overrideMaterials[LOOK_COUNT];
 
 	void Trim(std::string& s)
@@ -202,6 +203,14 @@ namespace
 			if (own == "defaultw3d" || own == "buildingsgenericdamagefill")
 				return "";
 			return factionDamage ? "cnc4_placement_proceduraldamage" : "cnc4_placement";
+		case LOOK_DISABLED:
+			// its glows and plain W3D meshes take CNC4_VFX_Disabled, Mirror Plating its own disabled effect, the
+			// procedural-damage object effects the EMP effect's procedural-damage form, every other the EMP effect
+			if (own == "cnc4_vfx" || own == "defaultw3d")
+				return "cnc4_vfx_disabled";
+			if (own == "cnc4_object_gdi_mirrorplating")
+				return "cnc4_object_gdi_mirrorplating_disabled";
+			return (factionDamage || own == "cnc4_object_proceduraldamage") ? "cnc4_object_temp_emp_test_proceduraldamage" : "cnc4_object_temp_emp_test";
 		}
 		return nullptr;
 	}
@@ -868,14 +877,16 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 		found = plain;
 	}
 	// Tiberium Project @feature C&C4's shader overrides: one's own stealthed object drawn by its stealth effects, the
-	// structure being placed by its placement effects (not as a shadow caster: its shadow is drawn as ever)
+	// structure being placed by its placement effects, a disabled object by its EMP effects (not as a shadow caster: its
+	// shadow is drawn as ever)
 	bool stealthDraw = false;
 	float placementOpacity = 0.0f;
 	if (!Sage2ShadowClass::Is_Rendering())
 	{
 		const RenderObjClass* top = Top_Of(mesh);
 		placementOpacity = top->Get_Placement_Look();
-		const int look = placementOpacity > 0.0f ? LOOK_PLACEMENT : (top->Get_Stealth_Look() ? LOOK_STEALTH : -1);
+		const int look = placementOpacity > 0.0f ? LOOK_PLACEMENT
+			: top->Get_Disabled_Look() ? LOOK_DISABLED : (top->Get_Stealth_Look() ? LOOK_STEALTH : -1);
 		if (look >= 0 && found != &s_legacy && found->effect != nullptr)
 		{
 			const MeshMaterial* over = Find_Override_Material(model, *found, look);

@@ -458,6 +458,10 @@ public:
 	// placed drawn by C&C4's placement effects in place of its own, see-through at this opacity (0: not one)
 	void							Set_Placement_Look(float opacity) { PlacementLook=opacity; }
 	float							Get_Placement_Look() const { return PlacementLook; }
+	// Tiberium Project @feature C&C4's disabled look (its ShaderOverride_EMP): an object EMP'd, in stasis, sold or
+	// decommissioned drawn by C&C4's EMP effects in place of its own (dark, its house-coloured panels glowing)
+	void							Set_Disabled_Look(bool on) { DisabledLook=on; }
+	bool							Get_Disabled_Look() const { return DisabledLook; }
 
    virtual int						Get_Sort_Level() const													{ return 0; /* SORT_LEVEL_NONE */ }
    virtual void					Set_Sort_Level(int level)													{ }
@@ -558,6 +562,7 @@ protected:
 	bool						StealthLook;					// Tiberium Project: see Set_Stealth_Look
 	bool						TargetLook;						// Tiberium Project: see Set_Target_Look
 	float						PlacementLook;				// Tiberium Project: see Set_Placement_Look
+	bool						DisabledLook;					// Tiberium Project: see Set_Disabled_Look
 	mutable SphereClass			CachedBoundingSphere;
 	mutable AABoxClass			CachedBoundingBox;
 	float								NativeScreenSize;		// The screen size at which the object was designed to be viewed (used in texture resizing).

@@ -2717,8 +2717,8 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 	handleAnimationExtras();	// Tiberium Project @feature frame events, spins, the unpowered pause
 
 	// Tiberium Project @feature C&C4's buff looks and upgrade flash (BuffLooks): what its object effects draw over the
-	// model (RenderBuffEffectA and B, FlashPct). EMP's grey for an object EMP'd, subdued or being sold (C&C4's
-	// ShaderOverride_EMP); the looks of its attribute modifiers (RenderBuff); the flash of an upgrade that showed parts.
+	// model (RenderBuffEffectA and B, FlashPct). EMP's grey for an object EMP'd, subdued or being sold (its
+	// effects' EMP buff, under the disabled look below); the looks of its attribute modifiers (RenderBuff); the flash of an upgrade that showed parts.
 	// Each look eases in and out. Visual only: reads the object, changes nothing in the game.
 	if (modData->m_buffLooks && m_renderObject)
 	{
@@ -2755,6 +2755,10 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 		// see-through as Zero Hour's (ObjectPlacementOpacity)
 		const Bool placing = obj == nullptr && TheInGameUI != nullptr && TheInGameUI->isPlacementIcon(getDrawable());
 		m_renderObject->Set_Placement_Look(placing ? max(getDrawable()->getExplicitOpacity(), 0.01f) : 0.0f);
+		// Tiberium Project @feature and C&C4's disabled look (its ShaderOverride_EMP) while it is EMP'd (a Crawler being
+		// decommissioned too), subdued, being sold, or paralyzed (C&C4's stasis field), as the 21 Nov recordings show
+		// decommissioned units and structures in stasis: dark, their house-coloured panels glowing
+		m_renderObject->Set_Disabled_Look(obj != nullptr && (target[0] > 0.0f || obj->isDisabledByType(DISABLED_PARALYZED)));
 	}
 #endif
 
