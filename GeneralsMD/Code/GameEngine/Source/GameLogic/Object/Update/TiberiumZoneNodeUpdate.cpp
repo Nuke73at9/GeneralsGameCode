@@ -133,20 +133,25 @@ Bool TiberiumZoneNodeUpdate::getCapture( const Object *obj, Int *playerIndex, Re
 }
 
 //-------------------------------------------------------------------------------------------------
+Int TiberiumZoneNodeUpdate::getHolderSide( const Player *player )
+{
+	if( !isPlayable( player ) )
+		return -1;
+	return ( player->getSide().compareNoCase( "China" ) == 0 || player->getBaseSide().compareNoCase( "China" ) == 0 ) ? 1 : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** GDI's light while GDI holds it (Zero Hour's China's sides are Nod's), Nod's while Nod does */
 void TiberiumZoneNodeUpdate::showHolder()
 {
 	Object *me = getObject();
-	const Player *holder = me->getControllingPlayer();
+	const Int side = getHolderSide( me->getControllingPlayer() );
 	ModelConditionFlags clear;
 	clear.set( MODELCONDITION_USER_1 );
 	clear.set( MODELCONDITION_USER_2 );
 	ModelConditionFlags set;
-	if( isPlayable( holder ) )
-	{
-		const Bool nod = holder->getSide().compareNoCase( "China" ) == 0 || holder->getBaseSide().compareNoCase( "China" ) == 0;
-		set.set( nod ? MODELCONDITION_USER_2 : MODELCONDITION_USER_1 );
-	}
+	if( side >= 0 )
+		set.set( side == 1 ? MODELCONDITION_USER_2 : MODELCONDITION_USER_1 );
 	me->clearAndSetModelConditionFlags( clear, set );
 }
 

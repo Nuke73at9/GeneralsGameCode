@@ -636,8 +636,9 @@ void TiberiumZoneView::draw()
 		s->draw( p.x - s->getWidth() / 2, p.y - s->getFont()->height / 2, colorOf( z, 255 ), GameMakeColor( 0, 0, 0, 220 ) );
 	}
 
-	// the nodes being taken: who takes them, and how far
-	for( size_t i = 0; i < s_nodes.size(); ++i )
+	// the nodes being taken: who takes them, and how far (Tiberium Project: with C&C4's capture bar in the mod, each node
+	// draws its own, Drawable::drawCaptureBar)
+	for( size_t i = 0; i < s_nodes.size() && !Drawable::drawsCaptureBars(); ++i )
 	{
 		const Object *node = TheGameLogic->findObjectByID( s_nodes[i] );
 		Int who = -1;

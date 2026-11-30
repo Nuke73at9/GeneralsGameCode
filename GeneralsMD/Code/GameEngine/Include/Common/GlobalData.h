@@ -218,6 +218,11 @@ public:
 	AsciiString m_underpoweredIcon;
 	Real m_veterancyIconScale;
 	Real m_statusIconScale;
+	/// Tiberium Project @feature C&C4's capture bar over a zone's node (TiberiumGameData CaptureBarImages, the prefix of its
+	/// images: C&C4's CaptureProgressBarSettings, converted as C4BI_CaptureBar_...; CaptureBarScale of their size at 1080
+	/// lines, 75% as measured on its recordings)
+	AsciiString m_captureBarImages;
+	Real m_captureBarScale;
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

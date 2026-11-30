@@ -54,6 +54,7 @@
 
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/GameLogic.h"		// for logic frame count
+#include "GameLogic/Module/TiberiumZoneNodeUpdate.h"	// Tiberium Project: C&C4's capture bar
 #include "GameLogic/Object.h"
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -282,6 +283,7 @@ const Int MAX_ENABLED_MODULES								= 16;
 /*static*/ const Image*			Drawable::s_emptyContainer = nullptr;
 /*static*/ Anim2DTemplate**	Drawable::s_animationTemplates = nullptr;
 /*static*/ Anim2DTemplate*	Drawable::s_underpoweredTemplate = nullptr;	// Tiberium Project @feature
+/*static*/ const Image*			Drawable::s_captureBarImage[8] = { nullptr };	// Tiberium Project @feature
 #ifdef DIRTY_CONDITION_FLAGS
 /*static*/ Int							Drawable::s_modelLockCount = 0;
 #endif
@@ -323,6 +325,24 @@ const Int MAX_ENABLED_MODULES								= 16;
 
 	// Tiberium Project @feature C&C4's unpowered mark, when the mod names one (TiberiumGameData UnderpoweredIcon)
 	s_underpoweredTemplate = TheGlobalData->m_underpoweredIcon.isNotEmpty() ? TheAnim2DCollection->findTemplate(TheGlobalData->m_underpoweredIcon) : nullptr;
+
+	// Tiberium Project @feature C&C4's capture bar, when the mod names its images (TiberiumGameData CaptureBarImages: the prefix
+	// of C&C4's own names); all eight or none
+	{
+		static const char *const parts[8] = { "CaptureBar_Background", "CaptureBar_Indicator", "CaptureBar_ArrowLeft", "CaptureBar_ArrowRight",
+			"CaptureBar_GDIFillMid", "CaptureBar_GDIFillSide", "CaptureBar_NODFillMid", "CaptureBar_NODFillSide" };
+		Bool all = TheGlobalData->m_captureBarImages.isNotEmpty();
+		for (Int i = 0; i < 8 && all; ++i)
+		{
+			AsciiString name = TheGlobalData->m_captureBarImages;
+			name.concat(parts[i]);
+			s_captureBarImage[i] = TheMappedImageCollection->findImageByName(name);
+			all = s_captureBarImage[i] != nullptr;
+		}
+		if (!all)
+			for (Int i = 0; i < 8; ++i)
+				s_captureBarImage[i] = nullptr;
+	}
 
 	s_staticImagesInited = true;
 
@@ -3051,6 +3071,8 @@ void Drawable::drawIconUI()
 
 		//Moved this to last so that it shows up over contained and ammo icons.
 		drawVeterancy( healthBarRegion );
+
+		drawCaptureBar( healthBarRegion );	// Tiberium Project
 	}
 }
 
@@ -4089,6 +4111,132 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 }
 
 // ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature C&C4's capture bar over a zone's node (TiberiumGameData CaptureBarImages), drawn while the node
+	* is being taken and while it is selected or under the cursor.
+	*
+	* As the 21 Nov GDI recording shows it (4:53 to 5:18, a Nod node taken by GDI): GDI's end on the left whichever side one
+	* plays, its blue fill at the left, Nod's red at the right, each about a third of the bar, and a yellow marker that crosses
+	* the bar while the node is taken, a pulsing arrow beside it the way it goes. The node turned GDI's as the marker entered
+	* the blue fill, and the marker went on toward the end. The port's taking is Zero Hour's two steps (an enemy's node brought
+	* to nobody's, then taken), so the marker stands at the holder's end; while an enemy brings it down, it goes to the edge
+	* of the holder's fill; while a side takes a node nobody holds, from the middle to the edge of that side's fill; once
+	* held, it eases on to the end (drawn only: the logic's node flips when its taking is done) */
+// ------------------------------------------------------------------------------------------------
+namespace
+{
+	struct CaptureBarShown
+	{
+		Real position;
+		UnsignedInt frame;
+	};
+	std::map<DrawableID, CaptureBarShown> s_captureBarShown;	///< the marker as drawn, by node
+}
+
+void Drawable::drawCaptureBar(const IRegion2D* healthBarRegion)
+{
+	if (!drawsCaptureBars() || healthBarRegion == nullptr)
+		return;
+	const Object *obj = getObject();
+	if (obj == nullptr || !TiberiumZoneNodeUpdate::isNode(obj))
+		return;
+
+	Int who = -1;
+	Real done = 0.0f;
+	Bool back = FALSE;
+	const Bool taking = TiberiumZoneNodeUpdate::getCapture(obj, &who, &done, &back);
+	const Int holder = TiberiumZoneNodeUpdate::getHolderSide(obj->getControllingPlayer());
+	const Int taker = taking && ThePlayerList != nullptr ? TiberiumZoneNodeUpdate::getHolderSide(ThePlayerList->getNthPlayer(who)) : -1;
+
+	// C&C4's layout (its images, 174 x 28, at CaptureBarScale of their size at 1080 lines; measured on the 21 Nov GDI
+	// recording at 2560x1440): the marker's track 154 long from 10 in (CaptureProgressBarSettings' BarSize); each side's
+	// fill its rounded end at the background's own end, then 30% of the track. The hub turned as the marker crossed the
+	// fill's edge
+	const Real trackStart = 10.0f, trackSize = 154.0f, fillSize = 0.3f * trackSize;
+	const Real sideSize = (Real)s_captureBarImage[5]->getImageWidth();
+	const Real edgeGDI = (sideSize + fillSize - trackStart) / trackSize;
+	const Real edgeNod = 1.0f - edgeGDI;
+
+	// where the marker goes: 0 GDI's end, 1 Nod's, the fills' edges where a side takes the node; and the way it moves
+	// (-1 left, 1 right, 0 still)
+	Real target = holder >= 0 ? (Real)holder : 0.5f;
+	Int way = 0;
+	if (taking && back && holder >= 0)
+	{
+		const Real edge = holder == 0 ? edgeGDI : edgeNod;
+		target = (Real)holder + (edge - (Real)holder) * done;
+		way = holder == 0 ? 1 : -1;
+	}
+	else if (taking && taker >= 0)
+	{
+		const Real edge = taker == 0 ? edgeGDI : edgeNod;
+		target = 0.5f + (edge - 0.5f) * done;
+		way = taker == 0 ? -1 : 1;
+	}
+
+	// the marker as drawn eases toward where it goes, a third of the bar in 20 s at most (C&C4's 20 s taking)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::map<DrawableID, CaptureBarShown>::iterator it = s_captureBarShown.find(getID());
+	if (it == s_captureBarShown.end() || now < it->second.frame)
+	{
+		CaptureBarShown fresh = { target, now };
+		it = s_captureBarShown.insert(std::make_pair(getID(), fresh)).first;
+		it->second.position = target;
+		it->second.frame = now;
+	}
+	else
+	{
+		const Real step = (Real)(now - it->second.frame) / (3.0f * 20.0f * LOGICFRAMES_PER_SECOND);
+		Real &shown = it->second.position;
+		if (shown < target)
+			shown = min(target, shown + step);
+		else
+			shown = max(target, shown - step);
+		it->second.frame = now;
+	}
+	const Real position = it->second.position;
+
+	if (!taking && !isSelected() && !(TheInGameUI != nullptr && TheInGameUI->getMousedOverDrawableID() == getID()))
+		return;
+
+	// the images laid out on the background, centred on the health bar
+	const Real scale = TheGlobalData->m_captureBarScale * TheDisplay->getHeight() / 1080.0f;
+	const Real width = s_captureBarImage[0]->getImageWidth() * scale;
+	const Real height = s_captureBarImage[0]->getImageHeight() * scale;
+	const Real left = (healthBarRegion->lo.x + healthBarRegion->hi.x) * 0.5f - width * 0.5f;
+	const Real top = (healthBarRegion->lo.y + healthBarRegion->hi.y) * 0.5f - height * 0.5f;
+	const Real right = left + width;
+	const Real side = sideSize * scale, fill = fillSize * scale;
+	const Int y0 = REAL_TO_INT(top), y1 = REAL_TO_INT(top + height);
+	TheDisplay->drawImage(s_captureBarImage[0], REAL_TO_INT(left), y0, REAL_TO_INT(right), y1);
+	// GDI's fill at the left (its rounded end, then its middle), Nod's at the right
+	TheDisplay->drawImage(s_captureBarImage[5], REAL_TO_INT(left), y0, REAL_TO_INT(left + side), y1);
+	TheDisplay->drawImage(s_captureBarImage[4], REAL_TO_INT(left + side), y0, REAL_TO_INT(left + side + fill), y1);
+	TheDisplay->drawImage(s_captureBarImage[6], REAL_TO_INT(right - side - fill), y0, REAL_TO_INT(right - side), y1);
+	TheDisplay->drawImage(s_captureBarImage[7], REAL_TO_INT(right - side), y0, REAL_TO_INT(right), y1);
+	// the marker, and the arrow beside it the way it moves: overlapping the marker by two pixels of the images, pulsing
+	// once a second between 30% and full (the recording)
+	const Real markerX = left + (trackStart + trackSize * position) * scale;
+	const Real markerWidth = s_captureBarImage[1]->getImageWidth() * scale;
+	const Real markerHeight = s_captureBarImage[1]->getImageHeight() * scale;
+	const Real markerTop = top + (height - markerHeight) * 0.5f;
+	TheDisplay->drawImage(s_captureBarImage[1], REAL_TO_INT(markerX - markerWidth * 0.5f), REAL_TO_INT(markerTop),
+		REAL_TO_INT(markerX + markerWidth * 0.5f), REAL_TO_INT(markerTop + markerHeight));
+	if (way != 0)
+	{
+		const Image *arrow = s_captureBarImage[way < 0 ? 2 : 3];
+		const Real arrowWidth = arrow->getImageWidth() * scale, arrowHeight = arrow->getImageHeight() * scale;
+		const Real arrowTop = top + (height - arrowHeight) * 0.5f;
+		const Real overlap = 2.0f * scale;
+		const Real arrowLeft = way < 0 ? markerX - markerWidth * 0.5f + overlap - arrowWidth : markerX + markerWidth * 0.5f - overlap;
+		const Real phase = (Real)(timeGetTime() % 1000u) / 1000.0f;
+		const Real alpha = 0.65f + 0.35f * WWMath::Cos(phase * 2.0f * WWMATH_PI);
+		const Color tint = GameMakeColor(255, 255, 255, REAL_TO_INT(alpha * 255.0f));
+		TheDisplay->drawImage(arrow, REAL_TO_INT(arrowLeft), REAL_TO_INT(arrowTop), REAL_TO_INT(arrowLeft + arrowWidth),
+			REAL_TO_INT(arrowTop + arrowHeight), tint);
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Draw health bar information for drawable */
 // ------------------------------------------------------------------------------------------------
 void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
@@ -4107,6 +4255,10 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 
 		// if no object, nothing to do
 		if( obj == nullptr )
+			return;
+
+		// Tiberium Project @feature a zone's node shows C&C4's capture bar in place of its health bar, as C&C4's hubs do
+		if( drawsCaptureBars() && TiberiumZoneNodeUpdate::isNode( obj ) )
 			return;
 
 		if( obj->isKindOf( KINDOF_FORCEATTACKABLE ) )

@@ -77,6 +77,9 @@ public:
 	static Bool isNode( const Object *obj );
 	/// a node's taking, for drawing: who is taking it (or bringing it back to nobody's) and how far (0 to 1)
 	static Bool getCapture( const Object *obj, Int *playerIndex, Real *fraction, Bool *decapturing );
+	/// the side a player's node shows (its light, C&C4's capture bar): -1 nobody's, 0 GDI's, 1 Nod's (Zero Hour's China's
+	/// sides are Nod's)
+	static Int getHolderSide( const Player *player );
 
 private:
 

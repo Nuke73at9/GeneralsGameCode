@@ -96,6 +96,9 @@
 #include "GameClient/TiberiumZoneView.h"
 #include "GameLogic/TiberiumStart.h"
 #include "GameLogic/TiberiumZones.h"
+#if RTS_ZEROHOUR
+#include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
+#endif
 #include "GameLogic/PolygonTrigger.h"
 #endif
 #include "GameLogic/Module/BaseConstructionUpdate.h"
@@ -1880,6 +1883,27 @@ void TiberiumTest::update()
 			log( "frame %d: ui: foe %s%s", (int)s_frame, step.arg.c_str(), foe != nullptr ? "" : " (no such object or no other player)" );
 		}
 #endif
+#if RTS_ZEROHOUR
+		else if ( step.action == "rival" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
+		{
+			// Tiberium Project @feature (the test) "rival=k": the k-th spawned object given to the first computer player that is an
+			// enemy of the local player (a match's AI: one that can take a zone's node, which "foe"'s first other player may not)
+			const Int k = atoi( step.arg.c_str() );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			Player *ours = ThePlayerList->getLocalPlayer();
+			Player *rival = nullptr;
+			for ( Int n = 0; n < ThePlayerList->getPlayerCount() && rival == nullptr && obj != nullptr; ++n )
+			{
+				Player *candidate = ThePlayerList->getNthPlayer( n );
+				if ( candidate != nullptr && candidate != ours && candidate->getPlayerType() == PLAYER_COMPUTER && candidate->getDefaultTeam() != nullptr
+					&& candidate->isPlayerActive() && candidate->getRelationship( ours->getDefaultTeam() ) == ENEMIES )
+					rival = candidate;
+			}
+			if ( rival != nullptr )
+				obj->setTeam( rival->getDefaultTeam() );
+			log( "frame %d: ui: rival %s: %s", (int)s_frame, step.arg.c_str(), rival != nullptr ? rival->getSide().str() : "(no such object or no computer enemy)" );
+		}
+#endif
 		else if ( step.action == "evacuate" && TheGameLogic != nullptr )
 		{
 			// Tiberium Project @feature (the test) "evacuate=k": the k-th spawned object (a transport, a building) lets its
@@ -3476,6 +3500,39 @@ void TiberiumTest::update()
 			log( "frame %d: ui: money %s", (int)s_frame, step.arg.c_str() );
 		}
 #if RTS_ZEROHOUR
+#if RTS_ZEROHOUR
+		else if ( step.action == "capture" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "capture=Template": each of that kind that is a zone's node (up to eight): its
+			// holder's side as its capture bar shows it (-1 nobody, 0 GDI's, 1 Nod's), and its taking: by whom (player and side),
+			// how far, and whether it is brought down
+			std::string all;
+			Int n = 0;
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && n < 8; o = o->getNextObject() )
+			{
+				if ( o->isDestroyed() || !TiberiumZoneNodeUpdate::isNode( o ) || o->getTemplate()->getName().compareNoCase( step.arg.c_str() ) != 0 )
+					continue;
+				++n;
+				Int who = -1;
+				Real done = 0.0f;
+				Bool back = FALSE;
+				const Bool taking = TiberiumZoneNodeUpdate::getCapture( o, &who, &done, &back );
+				char one[160];
+				snprintf( one, sizeof( one ), " #%u at %.0f %.0f holder side %d%s", (unsigned)o->getID(), o->getPosition()->x, o->getPosition()->y,
+					(int)TiberiumZoneNodeUpdate::getHolderSide( o->getControllingPlayer() ), taking ? "," : "" );
+				all += one;
+				if ( taking )
+				{
+					snprintf( one, sizeof( one ), " taken by player %d (side %d) %.2f%s", (int)who,
+						(int)TiberiumZoneNodeUpdate::getHolderSide( ThePlayerList != nullptr ? ThePlayerList->getNthPlayer( who ) : nullptr ),
+						done, back ? " down" : "" );
+					all += one;
+				}
+				all += ";";
+			}
+			log( "frame %d: ui: capture %s:%s", (int)s_frame, step.arg.c_str(), n > 0 ? all.c_str() : " none" );
+		}
+#endif
 		else if ( step.action == "objinfo" && TheGameLogic != nullptr )
 		{
 			// Tiberium Project @feature (the test) "objinfo=Template": each of that kind, anyone's (up to eight): whose, its

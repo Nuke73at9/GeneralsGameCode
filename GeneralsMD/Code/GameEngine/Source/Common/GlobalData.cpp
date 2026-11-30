@@ -894,6 +894,8 @@ GlobalData::GlobalData()
 	// lines, where C&C4's settings give StatusIconScale 100%)
 	m_veterancyIconScale = 0.75f;
 	m_statusIconScale = 1.5f;
+	m_captureBarImages.clear();	// C&C4's capture bar: its white rim 166 pixels across at 1440 lines in the 21 Nov GDI recording,
+	m_captureBarScale = 0.75f;		// as in its image
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1253,6 +1255,7 @@ void GlobalData::reset()
 	*     SelectionOutlineColor = R:0 G:255 B:0   ; colours as C&C4's and the look's when left out)
 	*     RankGainText = Yes             ; C&C4's "+1 Rank" over a promoted unit (GUI:GainRank)
 	*     UnderpoweredIcon = C4PowerIcon  ; an Anim2D over a structure out of power (C&C4's PowerIconAnim)
+	*     CaptureBarImages = C4BI_        ; C&C4's capture bar over a zone's node (its images' prefix)
 	*     MaxCameraHeight = 620
 	*     MinCameraHeight = 180
 	*     BuildAreaCursor                ; the base's build areas, drawn while a yard's structure is placed
@@ -1331,6 +1334,8 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "UnderpoweredIcon",		INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_underpoweredIcon ) },
 		{ "VeterancyIconScale",	INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_veterancyIconScale ) },
 		{ "StatusIconScale",		INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_statusIconScale ) },
+		{ "CaptureBarImages",		INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_captureBarImages ) },
+		{ "CaptureBarScale",		INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_captureBarScale ) },
 		{ "MaxCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_maxCameraHeight ) },
 		{ "MinCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minCameraHeight ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },
