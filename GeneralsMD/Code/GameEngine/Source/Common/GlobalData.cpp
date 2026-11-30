@@ -887,6 +887,13 @@ GlobalData::GlobalData()
 	m_hoverSelectOutlineColor = 0;
 	m_hoverAttackOutlineColor = 0;
 	m_selectionOutlineIntensity = 3.0f;	// C&C4's is 2 under its HDR exposure; drawn after our grade, 3 gives the recordings' line (about 200 of 255 at its core)
+	m_rankGainText = FALSE;	// Tiberium Project @feature C&C4's unit marks: off until a mod's TiberiumGameData asks
+	m_underpoweredIcon.clear();
+	// C&C4's sizes as the 21 Nov GDI recording shows them at 2560x1440: a rank icon at its own size (C&C4's VeterancyIconScale
+	// of 75% at 1080 lines), the unpowered mark at twice its own (its ring 105 pixels across, 52 in the image: 150% at 1080
+	// lines, where C&C4's settings give StatusIconScale 100%)
+	m_veterancyIconScale = 0.75f;
+	m_statusIconScale = 1.5f;
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1244,6 +1251,8 @@ void GlobalData::reset()
 	*     TiberiumSidebar = Yes
 	*     SelectionOutline = Yes          ; C&C4's outline on what is selected and under the cursor (its
 	*     SelectionOutlineColor = R:0 G:255 B:0   ; colours as C&C4's and the look's when left out)
+	*     RankGainText = Yes             ; C&C4's "+1 Rank" over a promoted unit (GUI:GainRank)
+	*     UnderpoweredIcon = C4PowerIcon  ; an Anim2D over a structure out of power (C&C4's PowerIconAnim)
 	*     MaxCameraHeight = 620
 	*     MinCameraHeight = 180
 	*     BuildAreaCursor                ; the base's build areas, drawn while a yard's structure is placed
@@ -1318,6 +1327,10 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "HoverSelectOutlineColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_hoverSelectOutlineColor ) },
 		{ "HoverAttackOutlineColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_hoverAttackOutlineColor ) },
 		{ "SelectionOutlineIntensity",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_selectionOutlineIntensity ) },
+		{ "RankGainText",				INI::parseBool,		nullptr,	offsetof( GlobalData, m_rankGainText ) },
+		{ "UnderpoweredIcon",		INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_underpoweredIcon ) },
+		{ "VeterancyIconScale",	INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_veterancyIconScale ) },
+		{ "StatusIconScale",		INI::parsePercentToReal,	nullptr,	offsetof( GlobalData, m_statusIconScale ) },
 		{ "MaxCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_maxCameraHeight ) },
 		{ "MinCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minCameraHeight ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },

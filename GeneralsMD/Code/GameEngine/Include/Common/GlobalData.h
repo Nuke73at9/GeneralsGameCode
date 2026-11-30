@@ -210,6 +210,14 @@ public:
 	Color m_hoverSelectOutlineColor;
 	Color m_hoverAttackOutlineColor;
 	Real m_selectionOutlineIntensity;	///< C&C4's OutlineIntensity (its 2 is drawn before its HDR exposure: 3 here)
+	/// Tiberium Project @feature C&C4's unit marks (its UnitOverlayIconSettings): "+1 Rank" over a promoted unit
+	/// (RankGainText, its GUI:GainRank), the unpowered mark over a structure out of power (UnderpoweredIcon, an Anim2D),
+	/// and the sizes of C&C4's icons (VeterancyIconScale, StatusIconScale: of an image's own size at 1080 lines, as C&C4
+	/// draws them whatever the camera's height; 75% and 150%, as measured on its recordings)
+	Bool m_rankGainText;
+	AsciiString m_underpoweredIcon;
+	Real m_veterancyIconScale;
+	Real m_statusIconScale;
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

@@ -5421,6 +5421,16 @@ void InGameUI::addFloatingText(const UnicodeString& text,const Coord3D *pos, Col
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature a floating text in a font of its own (C&C4's "+1 Rank") */
+//-------------------------------------------------------------------------------------------------
+void InGameUI::addFloatingText(const UnicodeString& text, const Coord3D *pos, Color color, GameFont *font)
+{
+	addFloatingText( text, pos, color );
+	if( font != nullptr && TheGameLogic->getDrawIconUI() && !m_floatingTextList.empty() && m_floatingTextList.front()->m_dString != nullptr )
+		m_floatingTextList.front()->m_dString->setFont( font );
+}
+
+//-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 #if defined(RTS_DEBUG)
 inline Bool isClose(Real a, Real b) { return fabs(a-b) <= 1.0f; }

@@ -281,6 +281,7 @@ const Int MAX_ENABLED_MODULES								= 16;
 /*static*/ const Image*			Drawable::s_fullContainer = nullptr;
 /*static*/ const Image*			Drawable::s_emptyContainer = nullptr;
 /*static*/ Anim2DTemplate**	Drawable::s_animationTemplates = nullptr;
+/*static*/ Anim2DTemplate*	Drawable::s_underpoweredTemplate = nullptr;	// Tiberium Project @feature
 #ifdef DIRTY_CONDITION_FLAGS
 /*static*/ Int							Drawable::s_modelLockCount = 0;
 #endif
@@ -319,6 +320,9 @@ const Int MAX_ENABLED_MODULES								= 16;
 	s_animationTemplates[ICON_ENTHUSIASTIC]			= TheAnim2DCollection->findTemplate(TheDrawableIconNames[ICON_ENTHUSIASTIC]);
 	s_animationTemplates[ICON_ENTHUSIASTIC_SUBLIMINAL]			= TheAnim2DCollection->findTemplate(TheDrawableIconNames[ICON_ENTHUSIASTIC_SUBLIMINAL]);
 	s_animationTemplates[ICON_CARBOMB]			= TheAnim2DCollection->findTemplate(TheDrawableIconNames[ICON_CARBOMB]);
+
+	// Tiberium Project @feature C&C4's unpowered mark, when the mod names one (TiberiumGameData UnderpoweredIcon)
+	s_underpoweredTemplate = TheGlobalData->m_underpoweredIcon.isNotEmpty() ? TheAnim2DCollection->findTemplate(TheGlobalData->m_underpoweredIcon) : nullptr;
 
 	s_staticImagesInited = true;
 
@@ -3842,22 +3846,40 @@ void Drawable::drawDisabled(const IRegion2D* healthBarRegion)
 	//
 	// Disabled Emoticon /Lightning
 	//                   7/
-	if( obj->isDisabledByType( DISABLED_HACKED ) ||
+	const Bool disabledOtherwise = obj->isDisabledByType( DISABLED_HACKED ) ||
 		obj->isDisabledByType( DISABLED_PARALYZED ) ||
 		obj->isDisabledByType( DISABLED_EMP ) ||
-		obj->isDisabledByType( DISABLED_SUBDUED ) ||
+		obj->isDisabledByType( DISABLED_SUBDUED );
+	if( disabledOtherwise ||
 		obj->isDisabledByType( DISABLED_UNDERPOWERED )
 		)
 	{
+		// Tiberium Project @feature C&C4's unpowered mark (TiberiumGameData UnderpoweredIcon: its PowerIconAnim) over what is
+		// out of power and nothing else; Zero Hour's lightning for the rest
+		Anim2DTemplate *iconTemplate = ( !disabledOtherwise && s_underpoweredTemplate != nullptr ) ? s_underpoweredTemplate : s_animationTemplates[ ICON_DISABLED ];
+		if( getIconInfo()->m_icon[ ICON_DISABLED ] != nullptr && getIconInfo()->m_icon[ ICON_DISABLED ]->getAnimTemplate() != iconTemplate )
+			killIcon( ICON_DISABLED );
+
 		// create icon if necessary
 		if( getIconInfo()->m_icon[ ICON_DISABLED ] == nullptr )
 		{
 			getIconInfo()->m_icon[ ICON_DISABLED ] = newInstance(Anim2D)
-			( s_animationTemplates[ ICON_DISABLED ], TheAnim2DCollection );
+			( iconTemplate, TheAnim2DCollection );
 		}
 
+		if( healthBarRegion && iconTemplate == s_underpoweredTemplate )
+		{
+			// as C&C4 draws it: centred on the health bar, at StatusIconScale of its size at 1080 lines whatever the camera's
+			// height
+			const Real scale = TheGlobalData->m_statusIconScale * TheDisplay->getHeight() / 1080.0f;
+			const Int frameWidth = REAL_TO_INT( getIconInfo()->m_icon[ ICON_DISABLED ]->getCurrentFrameWidth() * scale );
+			const Int frameHeight = REAL_TO_INT( getIconInfo()->m_icon[ ICON_DISABLED ]->getCurrentFrameHeight() * scale );
+			const Int centreX = ( healthBarRegion->lo.x + healthBarRegion->hi.x ) / 2;
+			const Int centreY = ( healthBarRegion->lo.y + healthBarRegion->hi.y ) / 2;
+			getIconInfo()->m_icon[ ICON_DISABLED ]->draw( centreX - frameWidth / 2, centreY - frameHeight / 2, frameWidth, frameHeight );
+		}
 		// draw the icon
-		if( healthBarRegion )
+		else if( healthBarRegion )
 		{
 			Int barHeight = healthBarRegion->hi.y - healthBarRegion->lo.y;
 
@@ -4008,6 +4030,27 @@ void Drawable::drawVeterancy( const IRegion2D *healthBarRegion )
 	}
 
 	VeterancyLevel level = obj->getVeterancyLevel();
+
+	// Tiberium Project @feature C&C4's rank icons (the template's VeterancyIcons), drawn as C&C4 draws them: left of the
+	// health bar, hanging from it, at VeterancyIconScale of the image's size at 1080 lines whatever the camera's height
+	// (the 21 Nov GDI recording at 2560x1440: a GDI rank-3 icon of 21x27 drawn 20x27, 2 to 5 pixels left of the bar and
+	// its top about 4 below the bar's)
+	if (obj->getTemplate()->hasVeterancyIcons())
+	{
+		const Image* icon = obj->getTemplate()->getVeterancyIcon(level);
+		if (icon == nullptr || healthBarRegion == nullptr)
+			return;
+		const Real lines = TheDisplay->getHeight() / 1080.0f;
+		const Real scale = TheGlobalData->m_veterancyIconScale * lines;
+		const Int width = REAL_TO_INT(icon->getImageWidth() * scale);
+		const Int height = REAL_TO_INT(icon->getImageHeight() * scale);
+		const Int gap = REAL_TO_INT(3.0f * lines);
+		const Int right = healthBarRegion->lo.x - gap;
+		const Int top = healthBarRegion->lo.y + gap;
+		TheDisplay->drawImage(icon, right - width, top, right, top + height);
+		return;
+	}
+
 	const Image* image = s_veterancyImage[level];
 	if (!image)
 		return;

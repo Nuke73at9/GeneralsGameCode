@@ -45,6 +45,7 @@
 #include "GameClient/View.h"
 
 // FORWARD DECLARATIONS ///////////////////////////////////////////////////////////////////////////
+class GameFont;	// Tiberium Project
 class Drawable;
 class Object;
 class ThingTemplate;
@@ -525,6 +526,8 @@ public:  // ********************************************************************
 
 	// Floating Test Methods
 	virtual void addFloatingText(const UnicodeString& text,const Coord3D * pos, Color color);
+	/// Tiberium Project @feature floating text in a font of its own (C&C4's "+1 Rank": larger and bold)
+	void addFloatingText(const UnicodeString& text, const Coord3D *pos, Color color, GameFont *font);
 
 	// Drawable caption stuff
 	AsciiString	getDrawableCaptionFontName()	{ return m_drawableCaptionFont; }

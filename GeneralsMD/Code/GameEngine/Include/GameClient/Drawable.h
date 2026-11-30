@@ -832,6 +832,7 @@ private:
 	static const Image*			s_fullContainer;
 	static const Image*			s_emptyContainer;
 	static Anim2DTemplate**	s_animationTemplates;
+	static Anim2DTemplate*	s_underpoweredTemplate;	///< Tiberium Project @feature C&C4's unpowered mark (TiberiumGameData UnderpoweredIcon)
 
 #ifdef DIRTY_CONDITION_FLAGS
 	static Int							s_modelLockCount;

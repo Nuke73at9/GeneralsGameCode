@@ -184,6 +184,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 
 	{ "SelectPortrait",					INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_selectedPortraitImageName ) },
 	{ "ButtonImage",						INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_buttonImageName ) },
+	{ "VeterancyIcons",					ThingTemplate::parseVeterancyIcons,	nullptr,		0 },	// Tiberium Project @feature
+	{ "LevelUpFX",							INI::parseFXList,				nullptr,		offsetof( ThingTemplate, m_levelUpFX ) },	// Tiberium Project @feature
 
 	//Code renderer handles these states now.
 	//{ "InventoryImageEnabled",	INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_inventoryImage[ INV_IMAGE_ENABLED ] ) },
@@ -936,6 +938,19 @@ void ThingTemplate::parseCommandPoints( INI* ini, void *instance, void *store, c
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature "VeterancyIcons = Veteran Elite Heroic": C&C4's rank icons, one mapped image a rank (rank 2, 3
+// and 4 of C&C4's UnitOverlayIconSettings), found once the images are in (resolveNames)
+void ThingTemplate::parseVeterancyIcons( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	for( Int level = LEVEL_VETERAN; level < LEVEL_COUNT; ++level )
+	{
+		const char *token = ini->getNextTokenOrNull();
+		self->m_veterancyIconNames[ level ] = ( token != nullptr && stricmp( token, "None" ) != 0 ) ? token : "";
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 Int ThingTemplate::getCommandPoints() const
 {
 #if RTS_ZEROHOUR
@@ -1126,6 +1141,10 @@ ThingTemplate::ThingTemplate() :
 
 	m_selectedPortraitImage = nullptr;
 	m_buttonImage = nullptr;
+	for( Int level = 0; level < LEVEL_COUNT; ++level )
+		m_veterancyIcons[ level ] = nullptr;	// Tiberium Project @feature
+	m_levelUpFX = nullptr;
+	m_hasVeterancyIcons = FALSE;
 
 	m_shadowType = SHADOW_NONE;
 	m_shadowSizeX = 0.0f;
@@ -1411,6 +1430,14 @@ void ThingTemplate::resolveNames()
 			m_buttonImage = TheMappedImageCollection->findImageByName( m_buttonImageName );
 			DEBUG_ASSERTCRASH( m_buttonImage, ("%s is looking for ButtonImage %s but can't find it. Skipping...", getName().str(), m_buttonImageName.str() ) );
 			m_buttonImageName.clear();	// we're done with this, so nuke it
+		}
+		// Tiberium Project @feature C&C4's rank icons (VeterancyIcons)
+		m_hasVeterancyIcons = FALSE;
+		for( Int level = LEVEL_VETERAN; level < LEVEL_COUNT; ++level )
+		{
+			m_veterancyIcons[ level ] = m_veterancyIconNames[ level ].isNotEmpty() ? TheMappedImageCollection->findImageByName( m_veterancyIconNames[ level ] ) : nullptr;
+			if( m_veterancyIcons[ level ] != nullptr )
+				m_hasVeterancyIcons = TRUE;
 		}
 	}
 

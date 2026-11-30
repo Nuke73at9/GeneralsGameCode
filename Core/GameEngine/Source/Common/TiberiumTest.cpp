@@ -1681,6 +1681,21 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: ranks%s", (int)s_frame, ranks.c_str() );
 		}
+#if RTS_ZEROHOUR
+		else if ( step.action == "rankup" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "rankup=k[,levels]": the k-th spawned object gains the experience of that many
+			// ranks (1 when left out), as kills give it (its promotion's marks: C&C4's badge, "+1 Rank" and rank icon)
+			Int k = -1, levels = 1;
+			sscanf( step.arg.c_str(), "%d,%d", &k, &levels );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			ExperienceTracker *xp = obj != nullptr ? obj->getExperienceTracker() : nullptr;
+			const Int before = xp != nullptr ? (Int)obj->getVeterancyLevel() : -1;
+			const Bool gained = xp != nullptr && xp->gainExpForLevel( levels, FALSE );
+			log( "frame %d: ui: rankup %s: %s, rank %d to %d", (int)s_frame, step.arg.c_str(),
+				obj == nullptr ? "none" : ( gained ? "gained" : "not trainable" ), before, xp != nullptr ? (Int)obj->getVeterancyLevel() : -1 );
+		}
+#endif
 		else if ( step.action == "neutral" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getNeutralPlayer() != nullptr )
 		{
 			// Tiberium Project @feature (the test) "neutral=k": the k-th spawned object given to no one (a civilian building, a

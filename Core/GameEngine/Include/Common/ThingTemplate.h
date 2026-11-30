@@ -629,6 +629,13 @@ public:
 	/// own, and with the mod's CommandPointsBySize, a buildable unit's from its kind and size (computeSizeCommandPoints)
 	Int getCommandPoints() const;
 	Int computeSizeCommandPoints() const;	///< Tiberium Project @feature by kind and footprint (TiberiumGameData's tables)
+	/// Tiberium Project @feature C&C4's rank icons (VeterancyIcons = veteran elite heroic, mapped images), drawn as C&C4 draws
+	/// them, left of the health bar, in place of Zero Hour's chevrons (Drawable::drawVeterancy); without any found, Zero Hour's
+	Bool hasVeterancyIcons() const { return m_hasVeterancyIcons; }
+	const Image* getVeterancyIcon( VeterancyLevel level ) const { return ( level > LEVEL_REGULAR && level < LEVEL_COUNT ) ? m_veterancyIcons[ level ] : nullptr; }
+	/// Tiberium Project @feature C&C4's promotion effect (LevelUpFX: its badge, flash and sound), played on every promotion in
+	/// place of Zero Hour's rising star and promotion sound (Object::createVeterancyLevelFX)
+	const FXList* getLevelUpFX() const { return m_levelUpFX; }
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -653,6 +660,7 @@ protected:
 
 	static void parseArmorTemplateSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseCommandPoints( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
+	static void parseVeterancyIcons( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
 	static void parseWeaponTemplateSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parsePrerequisites( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseModuleName(INI* ini, void *instance, void* /*store*/, const void* userData);
@@ -685,6 +693,7 @@ private:
 	AsciiString				m_commandSetString;
 	AsciiString				m_selectedPortraitImageName;
 	AsciiString				m_buttonImageName;
+	AsciiString				m_veterancyIconNames[LEVEL_COUNT];	///< Tiberium Project @feature VeterancyIcons (nothing for regular)
 	AsciiString				m_upgradeCameoUpgradeNames[MAX_UPGRADE_CAMEO_UPGRADES];	///< Use these to find the upgrade images to display on the control bar
 	AsciiString				m_shadowTextureName;					///< name of texture to use for shadow decal
 	AsciiString				m_moduleBeingReplacedName;		///< used only during map.ini loading... name (not tag) of Module being replaced, or empty if not inside ReplaceModule block
@@ -730,6 +739,8 @@ private:
 	const ThingTemplate*	m_reskinnedFrom;									///< non nullptr if we were generated via a reskin
 	const Image *					m_selectedPortraitImage;		/// portrait image when selected (to display in GUI)
 	const Image	*					m_buttonImage;
+	const Image *					m_veterancyIcons[LEVEL_COUNT];	///< Tiberium Project @feature VeterancyIcons, found (resolveNames)
+	const FXList *				m_levelUpFX;								///< Tiberium Project @feature LevelUpFX (none: Zero Hour's star)
 
 	// ---- Real-sized things
 	Real					m_fenceWidth;								///< Fence width for fence type objects.
@@ -765,6 +776,7 @@ private:
 	UnsignedShort		m_commandPoints;							///< Tiberium Project @feature C&C4's command points it takes (0: none)
 	mutable Short		m_sizeCommandPoints;					///< Tiberium Project @feature by size, worked out once (-1: not yet)
 	Bool						m_commandPointsSet;						///< Tiberium Project @feature CommandPoints given (0 included)
+	Bool						m_hasVeterancyIcons;					///< Tiberium Project @feature one or more of VeterancyIcons found
 
 	// ---- Bool-sized things
   Bool          m_maxSimultaneousDeterminedBySuperweaponRestriction; ///< If true, override value in m_maxSimultaneousOfType with value from GameInfo::getSuperweaponRestriction()

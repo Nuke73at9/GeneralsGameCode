@@ -58,6 +58,9 @@
 #include "GameClient/Eva.h"
 #include "GameClient/GameClient.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/GameText.h"
+#include "GameClient/Display.h"
+#include "GameClient/GameFont.h"
 
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
@@ -3345,23 +3348,63 @@ void Object::createVeterancyLevelFX(VeterancyLevel oldLevel, VeterancyLevel newL
 
 	if (TheGameLogic->getDrawIconUI())
 	{
-		if( TheAnim2DCollection && TheGlobalData->m_levelGainAnimationName.isEmpty() == FALSE )
+		// Tiberium Project @feature C&C4's promotion (the template's LevelUpFX: its badge, flash and sound) in place of Zero
+		// Hour's rising star and promotion sound
+		const FXList* levelUpFX = getTemplate()->getLevelUpFX();
+		if (levelUpFX != nullptr)
 		{
-			Anim2DTemplate *animTemplate = TheAnim2DCollection->findTemplate( TheGlobalData->m_levelGainAnimationName );
+			FXList::doFXObj(levelUpFX, this);
+		}
+		else
+		{
+			if( TheAnim2DCollection && TheGlobalData->m_levelGainAnimationName.isEmpty() == FALSE )
+			{
+				Anim2DTemplate *animTemplate = TheAnim2DCollection->findTemplate( TheGlobalData->m_levelGainAnimationName );
 
-			Coord3D pos = *getPosition();
-			pos.add(m_healthBoxOffset);
+				Coord3D pos = *getPosition();
+				pos.add(m_healthBoxOffset);
 
-			TheInGameUI->addWorldAnimation( animTemplate,
-																			&pos,
-																			WORLD_ANIM_FADE_ON_EXPIRE,
-																			TheGlobalData->m_levelGainAnimationDisplayTimeInSeconds,
-																			TheGlobalData->m_levelGainAnimationZRisePerSecond);
+				TheInGameUI->addWorldAnimation( animTemplate,
+																				&pos,
+																				WORLD_ANIM_FADE_ON_EXPIRE,
+																				TheGlobalData->m_levelGainAnimationDisplayTimeInSeconds,
+																				TheGlobalData->m_levelGainAnimationZRisePerSecond);
+			}
+
+			AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_unitPromoted;
+			soundToPlay.setObjectID( getID() );
+			TheAudio->addAudioEvent( &soundToPlay );
 		}
 
-		AudioEventRTS soundToPlay = TheAudio->getMiscAudio()->m_unitPromoted;
-		soundToPlay.setObjectID( getID() );
-		TheAudio->addAudioEvent( &soundToPlay );
+		// Tiberium Project @feature C&C4's "+1 Rank" (TiberiumGameData RankGainText, its text GUI:GainRank) rising from the
+		// promoted unit, in red over an enemy's (the 21 Nov GDI recording, 11:05: about 220, 5, 15), green over one's own and
+		// an ally's (the 18 Nov notes), white over anyone else's
+		if (TheGlobalData->m_rankGainText && TheInGameUI != nullptr && TheGameText != nullptr && newLevel > oldLevel)
+		{
+			Bool exists = FALSE;
+			UnicodeString format = TheGameText->fetch( "GUI:GainRank", &exists );
+			if (exists)
+			{
+				UnicodeString text;
+				text.format( format.str(), (Int)(newLevel - oldLevel) );
+				Color color = GameMakeColor( 255, 255, 255, 255 );
+				const Player* viewer = rts::getObservedOrLocalPlayer();
+				if (viewer != nullptr && getControllingPlayer() != nullptr)
+				{
+					if (viewer == getControllingPlayer() || viewer->getRelationship( getTeam() ) == ALLIES)
+						color = GameMakeColor( 20, 220, 20, 255 );
+					else if (viewer->getRelationship( getTeam() ) == ENEMIES)
+						color = GameMakeColor( 220, 5, 15, 255 );
+				}
+				Coord3D pos;
+				getHealthBoxPosition( pos );
+				// bold, near C&C4's size: its text stands 24 pixels high and 113 wide at 1440 lines (a condensed face); Arial bold
+				// at 15 points a 1080 lines stood 19 high and 105 wide, at 17 about 21 and 119
+				GameFont *font = TheFontLibrary != nullptr && TheDisplay != nullptr
+					? TheFontLibrary->getFont( "Arial", REAL_TO_INT( 17.0f * TheDisplay->getHeight() / 1080.0f ), TRUE ) : nullptr;
+				TheInGameUI->addFloatingText( text, &pos, color, font );
+			}
+		}
 	}
 }
 
