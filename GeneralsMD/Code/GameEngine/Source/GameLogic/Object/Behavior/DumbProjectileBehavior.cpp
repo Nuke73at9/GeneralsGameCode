@@ -500,6 +500,13 @@ Bool DumbProjectileBehavior::calcFlightPath(Bool recalcNumSegments)
 	{
 		Real flightDistance = flightCurve.getApproximateLength();
 		m_flightPathSegments = (Int)WWMath::Ceil( WWMath::Div_FixNaN(flightDistance, m_flightPathSpeed, 1.0f) );
+#if !RETAIL_COMPATIBLE_CRC
+		// Tiberium Project @bugfix a path of one segment is one point, which BezFwdIterator leaves at the map's origin (it
+		// fills points only from two on): a shell faster a frame than its target is far (point-blank, or Kane's Wrath's
+		// Raider at 6800 a second) flew to the map's corner and burst there. Two at least: the muzzle and the target
+		if (m_flightPathSegments < 2)
+			m_flightPathSegments = 2;
+#endif
 	}
 
 	// TheSuperHackers @info The way flight paths are used requires at least two curve points.
