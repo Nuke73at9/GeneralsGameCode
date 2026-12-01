@@ -28,10 +28,21 @@
 // stays for the selected objects' commands, unless the HUD is up (TiberiumHUD: C&C3's column, whose
 // lower part the sidebar then is, and C&C4's selection panel). While a construction yard's structure is placed, the base's
 // build areas (BuildAreaBehavior) are drawn on the ground (TiberiumGameData: BuildAreaCursor).
+//
+// Tiberium Project @feature C&C4's command bar tabs (1 Dec): Units (T), Upgrades (Y), the class tab (U: Structures, or the
+// cog's powers for a side without structures, empty for C&C4's Offense), Orders (I: the selection's commands and stances,
+// Zero Hour's own buttons moved in by the HUD), and the cog fifth (O) for a side with structures and powers both. A build
+// tab shows every producer's items once; a click queues at the least busy producer that can make it now, and the counts
+// are over them all. The arrows on the bottom line, a click on the top left square or the wheel step through the
+// producers; the left column shows the shown one's production (a right click cancels an entry). The bar follows the
+// selection: a factory to its Units tab, a building with upgrades to its Upgrades tab, a builder or a yard to Structures.
+// Without the HUD, the build tabs only (Zero Hour's bar has the rest).
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+class GameMessageTranslator;
+class GameWindow;
 class INI;
 
 class TiberiumSidebar
@@ -45,8 +56,10 @@ public:
 	static Int getWidth();
 	/// test runs: a click at (fx, fy), fractions of the screen; whether the sidebar took it
 	static Bool testClick( Real fx, Real fy, Bool right );
-	/// test runs: a click on a part of the sidebar by what it is: "tab" (0 Base .. 5 Tech), "queue" (the
-	/// current tab's, in order) or "item" (the current queue's); whether the sidebar took it
+	/// test runs: a click on a part of the sidebar by what it is: "tab" (0 Units, 1 Upgrades, 2 Structures, 3 Orders,
+	/// 4 the cog), "key" (a tab by its key's place: T Y U I O), "queue" (the tab's N-th producer shown), "arrow" (0 the
+	/// producer before, 1 after), "portrait" (the top left square), "entry" (the shown producer's production), "item" (the
+	/// tab's), "order" (the Orders tab's commands), "stance", "stancehover", "power" (the cog's); whether it was taken
 	static Bool testClickPart( const char *part, Int index, Bool right );
 	/// test runs: the tab shown and its queues' and items' counts, for the log
 	static void describe( char *buffer, Int size );
@@ -57,4 +70,20 @@ public:
 	static void parseBuildAreaCursor( INI *ini, void *instance, void *store, const void *userData );
 	/// test runs: how many build areas are drawn
 	static Int getBuildAreasDrawn();
+
+	// Tiberium Project @feature C&C4's command bar tabs
+	/// whether the sidebar is up
+	static Bool isUp();
+	/// its window (the HUD moves Zero Hour's buttons into it)
+	static GameWindow *getWindow();
+	/// the screen rectangle of the Orders tab's i-th command (in the HUD's order), of its stance buttons, of the cog's i-th
+	/// power: FALSE while that tab is not shown or its row is scrolled away
+	static Bool getOrderRect( Int i, Int *x, Int *y, Int *w, Int *h );
+	static Bool getStanceRect( Int stance, Int *x, Int *y, Int *w, Int *h );
+	static Bool getPowerRect( Int i, Int *x, Int *y, Int *w, Int *h );
+	/// the cog tab shown (the radar panel's Powers button), and whether it is
+	static void openPowers();
+	static Bool powersOpen();
+	/// the tabs' keys (after the command buttons' hotkeys)
+	static GameMessageTranslator *makeTranslator();
 };

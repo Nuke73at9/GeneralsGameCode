@@ -20,16 +20,20 @@
 // Tiberium Project @feature the HUD in C&C4's layout: Zero Hour's bar along the bottom gives way to
 //   - at the bottom left, C&C4's radar panel (its TacticalHUDCommandModeBar, drawn from its own shapes
 //     and textures): the radar in its square, the menu, idle worker, beacon and general's buttons in
-//     the slots of its column (the zones' in its top square)
+//     the slots of its column (the zones' in its top square); on the column, C&C4's DEPLOY MCV and
+//     DECOMMISSION while they are up (TiberiumStartView)
 //   - at the bottom right, C&C4's build panel (TacticalHUDMainCommandBar): the sidebar (TiberiumSidebar),
 //     with the money, power and support points in its top boxes
 //   - at the bottom in the middle, C&C4's selection panel, in its art (GDI's blue, Nod's red): the
 //     selected unit's portrait, name and kind, its health, shield and rank, what it is; three of its
-//     abilities in the slots at the panel's right and its other commands in a row above the panel
-//     (Zero Hour's own command buttons, moved there, so they and their hotkeys work as they did);
-//     several kinds selected: a picture of each kind and how many (a click keeps only that kind)
+//     abilities in the slots at the panel's right; several kinds selected: a picture of each kind and
+//     how many (a click keeps only that kind)
 //   - under it, C&C4's experience bar as the tier bar (the player's tier: the Tech Up upgrades, and the
-//     one being researched); the support powers' buttons (Zero Hour's shortcut bar) up the left edge
+//     one being researched)
+// Tiberium Project @feature with C&C4's command bar tabs, the selection's other commands and its stances
+// are in the sidebar's Orders tab, and the support powers in its cog tab: Zero Hour's own command buttons
+// (and a side with General's Points, its shortcut bar's buttons) moved into the sidebar's cells, so they
+// and their hotkeys work as they did; the Tiberium factions' powers drawn there by the HUD.
 // Everything is sized by C&C4's units (its screen is 768 of them tall), as C&C4 places them.
 //
 // On with the sidebar, while the C&C4 art for it is there (TiberiumHUD.big: the TibHUD_* images,
@@ -38,6 +42,9 @@
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
+
+class GameWindow;
+class UnicodeString;
 
 class TiberiumHUD
 {
@@ -55,10 +62,35 @@ public:
 	/// C&C4's build panel's top left corner on the screen, and its scale (C&C4's units to the screen's); FALSE when off
 	static Bool getCommandBar( Int *x, Int *y, Real *scale );
 	/// test runs: a click on a part of the HUD by what it is: "button" (0 menu, 1 idle worker, 2 beacon,
-	/// 3 general), "row" or "slot" (the commands above the panel and the abilities in it, in order), "group"
-	/// (several kinds selected: the kinds, in order) or "portrait"; whether something took it
+	/// 3 general), "row" or "slot" (the commands in the sidebar's Orders tab and the abilities in the panel, in
+	/// order), "group" (several kinds selected: the kinds, in order), "portrait", "stance" and "stancehover" (the
+	/// Orders tab's), "power" (the cog tab's), "crawler" (0 DEPLOY MCV, 1 DECOMMISSION); whether something took it
 	static Bool testClickPart( const char *part, Int index, Bool right );
-	static Bool testPressPower( const char *buttonName );	///< (the test) a click on the Powers bar's power with that button
+	static Bool testPressPower( const char *buttonName );	///< (the test) a click on the cog tab's power with that button
 	/// test runs: what the HUD shows, for the log
 	static void describe( char *buffer, Int size );
+
+	// Tiberium Project @feature what the sidebar's Orders and cog tabs show (the HUD keeps the selection's state)
+	/// the selection's commands for the Orders tab (Zero Hour's buttons: the HUD places them in the cells the sidebar gives)
+	static Int getOrderCount();
+	/// the stances the selected units can take between them (a bit a StanceType; 0: no stance buttons)
+	static UnsignedInt getStanceMask();
+	/// a stance button in a cell: its sign, lit when the units are all in it, dimmed when none can take it
+	static void drawStance( Int stance, Int x, Int y, Int w, Int h, Bool hover );
+	/// a stance button pressed: the selected units take the stance
+	static void pressStance( Int stance );
+	/// what a stance button does, for the sidebar's line
+	static void getStanceTip( Int stance, UnicodeString *tip );
+	/// the cog tab's powers: how many, and whether the HUD draws them (a faction without General's Points) or they
+	/// are Zero Hour's shortcut buttons, placed in the cells the sidebar gives
+	static Int getPowerCount();
+	static Bool drawsPowers();
+	/// the i-th power in a cell: its picture, its charge and countdown, its price (drawsPowers)
+	static void drawPower( Int i, Int x, Int y, Int w, Int h, Bool hover );
+	/// the i-th power pressed: aimed, or used at once (drawsPowers)
+	static void clickPower( Int i );
+	/// the i-th power's name and price, for the sidebar's line (drawsPowers)
+	static Bool getPowerLine( Int i, UnicodeString *line );
+	/// Zero Hour's windows the HUD moved into a window that is going away go back to the HUD's keeping first
+	static void releaseWindows( GameWindow *parent );
 };

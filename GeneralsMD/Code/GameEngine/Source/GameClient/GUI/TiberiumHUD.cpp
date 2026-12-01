@@ -32,6 +32,8 @@
 
 #include "GameClient/TiberiumHUD.h"
 #include "GameClient/TiberiumMusic.h"
+#include "GameClient/TiberiumSidebar.h"
+#include "GameClient/TiberiumStartView.h"
 #include "GameClient/TiberiumZoneView.h"
 
 #include "Common/GameUtility.h"
@@ -80,8 +82,7 @@ namespace
 		SLOT_COUNT = 3,		///< C&C4's ability slots
 		BUTTON_COUNT = 5,
 		BUTTON_ZONES = 4,		///< C&C4's zones shown over the world (a game with zones only)
-		MAX_GROUPS = 14,
-		MAX_ROW_LINES = 2
+		MAX_GROUPS = 14
 	};
 
 	/// the column's buttons: Zero Hour's own (their clicks are sent as if on them)
@@ -121,7 +122,6 @@ namespace
 		Int topX, topY, topS;										///< ... and its top square
 		Real s;																	///< the panel's scale (screen pixels to its art's)
 		Int px, py, pw, ph;											///< the panel
-		Int cmdW, cmdH, perRow, rowX;						///< the command buttons above it
 		Int tierX, tierY, tierW, tierH, tierLabelH;	///< the tier bar
 	};
 
@@ -154,7 +154,7 @@ namespace
 	Bool s_on = FALSE;
 	Bool s_hidden = FALSE;
 	GameWindow *s_column = nullptr;		///< the radar, the money and power, the buttons
-	GameWindow *s_panel = nullptr;		///< the selection panel and the command row above it
+	GameWindow *s_panel = nullptr;		///< the selection panel
 	GameWindow *s_tier = nullptr;			///< the tier bar
 	GameWindow *s_hold = nullptr;			///< hidden: the command buttons the HUD does not show
 	GameWindow *s_master = nullptr;		///< Zero Hour's bar
@@ -162,29 +162,27 @@ namespace
 	GameWindow *s_shortcut = nullptr;	///< the support powers' bar
 	ICoord2D s_shortcutAt;
 	std::vector<Moved> s_moved;
-	std::vector<Int> s_row;						///< the command buttons in the row above the panel, by index
+	std::vector<Int> s_row;						///< the command buttons for the sidebar's Orders tab, by index
 	std::vector<Int> s_slots;					///< ... and in the panel's ability slots
 	std::vector<Group> s_groups;
 	Int s_selected = 0;
 	ObjectID s_viewed = INVALID_ID;		///< the one object shown (one selected)
 	Int s_hoverButton = -1;
 	Int s_hoverGroup = -1;
-	// Tiberium Project @feature the stance buttons on the unit card (the user's layout B: four small buttons under the
-	// health bar): the stances the selected units can take between them, the one they are all in (-1: mixed or none),
-	// and where the row was last drawn (in the panel art's units)
+	// Tiberium Project @feature the stance buttons (in the sidebar's Orders tab): the stances the selected units can take
+	// between them, the one they are all in (-1: mixed or none), the one under the mouse (tests: its line)
 	UnsignedInt s_stanceMask = 0;
 	Int s_stanceCommon = -1;
 	Int s_hoverStance = -1;
-	Real s_stanceLeft = 120.0f, s_stanceTop = 74.0f;
 	DisplayString *s_name = nullptr;
 	DisplayString *s_text = nullptr;
 	DisplayString *s_body = nullptr;
 	Int s_fontHeight = 0;
 	std::map<const ThingTemplate *, const CommandButton *> s_buildButtons;
 
-	/// Tiberium Project @feature the Powers bar: a faction without General's Points (the Tiberium factions) has its
-	/// powers (its buildings' or its Support Crawler's: its shortcut command set) up the left edge, each with its
-	/// price and its countdown, and C&C4's support meter beside them
+	/// Tiberium Project @feature the cog tab's powers: a faction without General's Points (the Tiberium factions) has its
+	/// powers (its buildings' or its Support Crawler's: its shortcut command set) drawn by the HUD in the sidebar's cells,
+	/// each with its price and its countdown; a side with them, Zero Hour's shortcut buttons moved there
 	struct PowerEntry
 	{
 		const CommandButton *button;
@@ -194,11 +192,13 @@ namespace
 		UnsignedInt readyFrame;
 		Bool off;								///< its source is switched off (no power, hacked, EMP)
 	};
-	GameWindow *s_powers = nullptr;
 	std::vector<PowerEntry> s_powerList;
 	UnsignedInt s_powerListFrame = 0xFFFFFFFFu;
-	Int s_hoverPower = -1;
-	Bool s_powersHidden = FALSE;		///< the column's Powers button hides the bar
+	Int s_shortcutShown = 0;				///< a side with General's Points: its shortcut buttons up now (in the cog tab)
+
+	/// Tiberium Project @feature C&C4's DEPLOY MCV and DECOMMISSION, on the radar panel's column (TiberiumStartView's)
+	GameWindow *s_crawler = nullptr;
+	Int s_hoverCrawler = -1;
 
 	/// Tiberium Project @feature the jukebox (top right): C&C4's music as it follows the game, the tracks it can
 	/// play now (the theme's calm ones, the fight set's, the winning one), a pick of the player's, the theme
@@ -310,11 +310,6 @@ namespace
 		L->ph = (Int)( ART_H * b );
 		L->px = ( sw - L->pw ) / 2;
 		L->py = L->tierY - L->ph - L->gap;
-		// Zero Hour's command buttons above the panel, their shape kept (50 by 44 on the bar's 800 by 600)
-		L->cmdH = max( 22, (Int)( 36.0f * b ) );
-		L->cmdW = L->cmdH * 50 / 44;
-		L->rowX = L->px + (Int)( 16.0f * b );
-		L->perRow = max( 1, ( L->pw - (Int)( 32.0f * b ) ) / ( L->cmdW + L->gap ) );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -325,15 +320,6 @@ namespace
 		*y = L.py + (Int)( ( 17.0f + 40.0f * i ) * L.s );
 		*w = (Int)( 48.0f * L.s );
 		*h = (Int)( 38.0f * L.s );
-	}
-
-	//-----------------------------------------------------------------------------------------------
-	/** the i-th command button's rectangle in the row above the panel (more wrap upwards) */
-	void rowRect( const HUDLayout &L, Int i, Int *x, Int *y )
-	{
-		const Int line = i / L.perRow, col = i % L.perRow;
-		*x = L.rowX + col * ( L.cmdW + L.gap );
-		*y = L.py - ( L.cmdH + L.gap ) * ( line + 1 );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -537,13 +523,18 @@ namespace
 	//-----------------------------------------------------------------------------------------------
 	/** the column's buttons: whether Zero Hour has them up now */
 	Bool powersWanted();
+	void collectPowers();
 
 	Bool buttonUsable( Int i )
 	{
 		if( i == BUTTON_ZONES )
 			return TiberiumZoneView::isAvailable();
 		if( i == 3 && powersWanted() )
-			return TRUE;	// (Tiberium Project: the Powers bar's button, in the general's place)
+		{
+			// (Tiberium Project: the Powers button, in the general's place: the command bar's cog tab, while there are powers)
+			collectPowers();
+			return !s_powerList.empty();
+		}
 		GameWindow *win = findWindow( BUTTON_WINDOWS[i] );
 		return win != nullptr && !win->winIsHidden() && win->winGetEnabled();
 	}
@@ -561,8 +552,8 @@ namespace
 		}
 		if( i == 3 && powersWanted() )
 		{
-			// Tiberium Project @feature a faction without General's Points: the Powers bar shown or put away
-			s_powersHidden = !s_powersHidden;
+			// Tiberium Project @feature a faction without General's Points: the command bar turns to its cog tab
+			TiberiumSidebar::openPowers();
 			return TRUE;
 		}
 		GameWindow *win = findWindow( BUTTON_WINDOWS[i] );
@@ -698,7 +689,7 @@ namespace
 
 	//-----------------------------------------------------------------------------------------------
 	/** the command buttons Zero Hour shows now, sorted: the abilities to the slots, the commands to the
-		row; the builds (the sidebar's) and anything while the bar shows no commands are held hidden */
+		sidebar's Orders tab; the builds (the sidebar's) and anything while the bar shows no commands are held hidden */
 	void sortCommands()
 	{
 		s_row.clear();
@@ -725,7 +716,7 @@ namespace
 				case GUI_COMMAND_PLAYER_UPGRADE:
 					if( !producer )
 						s_row.push_back( i );
-					break;	// (a producer's: the sidebar's Tech tab)
+					break;	// (a producer's: the sidebar's Upgrades tab)
 				case GUI_COMMAND_SPECIAL_POWER:
 				case GUI_COMMAND_SPECIAL_POWER_CONSTRUCT:
 				case GUI_COMMAND_FIRE_WEAPON:
@@ -858,50 +849,6 @@ namespace
 		}
 	}
 
-	/// where the Powers bar's buttons go: up the left edge from above the radar's panel, two columns when
-	/// one is too tall; the support meter beside them
-	struct PowersLayout
-	{
-		Int x, bottom, size, gap, perCol, cols;
-		Int meterX, meterY, meterW, meterH;
-		Int x0, y0, w, h;			///< its window
-	};
-
-	void powersLayout( const HUDLayout &L, Int count, Bool meter, PowersLayout *P )
-	{
-		P->gap = L.gap;
-		P->size = (Int)( 38.0f * L.b );
-		const Int top = (Int)( 48.0f * L.b );
-		P->bottom = L.ly - L.gap * 3;
-		const Int room = max( 1, P->bottom - top );
-		P->perCol = max( 1, ( room + P->gap ) / ( P->size + P->gap ) );
-		if( count > P->perCol )
-		{
-			// smaller first, then a second column
-			const Int smaller = max( (Int)( 30.0f * L.b ), ( room + P->gap ) / max( 1, count ) - P->gap );
-			P->size = min( P->size, smaller );
-			P->perCol = max( 1, ( room + P->gap ) / ( P->size + P->gap ) );
-		}
-		P->cols = max( 1, ( count + P->perCol - 1 ) / P->perCol );
-		P->x = max( 4, (Int)( 6.0f * L.b ) );
-		P->meterW = meter ? max( 6, (Int)( 11.0f * L.b ) ) : 0;
-		P->meterH = meter ? min( room, (Int)( 190.0f * L.b ) ) : 0;
-		P->meterX = P->x + P->cols * ( P->size + P->gap ) + P->gap;
-		P->meterY = P->bottom - P->meterH;
-		const Int rows = min( max( count, 1 ), P->perCol );
-		P->x0 = 0;
-		P->y0 = min( P->bottom - rows * ( P->size + P->gap ), P->meterY ) - (Int)( 16.0f * L.b );
-		P->w = ( meter ? P->meterX + P->meterW : P->x + P->cols * ( P->size + P->gap ) ) + P->gap * 2;
-		P->h = P->bottom - P->y0 + P->gap;
-	}
-
-	void powerRect( const PowersLayout &P, Int i, Int *x, Int *y )
-	{
-		const Int col = i / P.perCol, row = i % P.perCol;
-		*x = P.x + col * ( P.size + P.gap );
-		*y = P.bottom - ( row + 1 ) * ( P.size + P.gap ) + P.gap;
-	}
-
 	UnicodeString clockText( UnsignedInt frames )
 	{
 		const Int secs = (Int)( ( frames + LOGICFRAMES_PER_SECOND - 1 ) / LOGICFRAMES_PER_SECOND );
@@ -911,146 +858,92 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** the Powers bar: each power's picture, dark over the part still charging with its countdown, its price
-		(red when the player has not got it), lit when it can be used; the support meter with its five ranks */
-	void drawPowers( GameWindow *, WinInstanceData * )
+	/** Tiberium Project @feature a power in one of the cog tab's cells: its picture, dark over the part still charging
+		with its countdown, its price (red when the player has not got it), lit when it can be used */
+	void drawPowerCell( Int i, Int x, Int y, Int w, Int h, Bool hover )
 	{
 		Player *me = localPlayer();
-		if( me == nullptr || TheDisplay == nullptr || s_powersHidden )
+		if( me == nullptr || i < 0 || i >= (Int)s_powerList.size() )
 			return;
 		HUDLayout L;
 		computeLayout( &L );
 		ensureStrings( L );
 		Art a;
 		getArt( &a );
-		collectPowers();
-		const Bool meter = me->hasSupportMeter();
-		PowersLayout P;
-		powersLayout( L, (Int)s_powerList.size(), meter, &P );
+		const PowerEntry &e = s_powerList[i];
 		const UnsignedInt now = TheGameLogic->getFrame();
-		for( size_t i = 0; i < s_powerList.size(); ++i )
+		const Bool ready = e.ready >= 1.0f && !e.off;
+		const Bool afford = me->canAffordSpecialPower( e.power );
+		TheDisplay->drawFillRect( x, y, w, h, GameMakeColor( 2, 8, 14, 200 ) );
+		const Image *img = e.button->getButtonImage();
+		if( img != nullptr )
+			TheDisplay->drawImage( img, x + 1, y + 1, x + w - 1, y + h - 1, ready && afford ? 0xFFFFFFFF : GameMakeColor( 150, 150, 150, 255 ) );
+		if( e.off )
 		{
-			const PowerEntry &e = s_powerList[i];
-			Int x, y;
-			powerRect( P, (Int)i, &x, &y );
-			const Bool ready = e.ready >= 1.0f && !e.off;
-			const Bool afford = me->canAffordSpecialPower( e.power );
-			const Bool hover = (Int)i == s_hoverPower;
-			TheDisplay->drawFillRect( x, y, P.size, P.size, GameMakeColor( 2, 8, 14, 200 ) );
-			const Image *img = e.button->getButtonImage();
-			if( img != nullptr )
-				TheDisplay->drawImage( img, x + 1, y + 1, x + P.size - 1, y + P.size - 1,
-					ready && afford ? 0xFFFFFFFF : GameMakeColor( 150, 150, 150, 255 ) );
-			if( e.off )
-			{
-				// its source is off (a building without power): dark, and said so
-				TheDisplay->drawFillRect( x + 1, y + 1, P.size - 2, P.size - 2, GameMakeColor( 40, 0, 0, 170 ) );
-				const UnicodeString off = plain( "Off" );
-				s_text->setText( off );
-				Int tw = 0, th = 0;
-				s_text->getSize( &tw, &th );
-				drawText( s_text, off, x + ( P.size - tw ) / 2, y + ( P.size - th ) / 2, GameMakeColor( 255, 90, 70, 255 ) );
-			}
-			else if( !ready )
-			{
-				// the part still to charge, dark from the top, and the time left
-				const Int dark = (Int)( ( P.size - 2 ) * ( 1.0f - max( 0.0f, e.ready ) ) );
-				if( dark > 0 )
-					TheDisplay->drawFillRect( x + 1, y + 1, P.size - 2, dark, GameMakeColor( 0, 0, 0, 170 ) );
-				if( e.readyFrame > now )
-				{
-					const UnicodeString clock = clockText( e.readyFrame - now );
-					s_text->setText( clock );
-					Int tw = 0, th = 0;
-					s_text->getSize( &tw, &th );
-					drawText( s_text, clock, x + ( P.size - tw ) / 2, y + ( P.size - th ) / 2, a.text );
-				}
-			}
-			// the price: credits at the bottom, the support points (C&C4's rank) at the top
-			if( e.power->getSupportPoints() > 0 )
-			{
-				UnicodeString pts;
-				pts.format( L"%u", (unsigned)e.power->getSupportPoints() );
-				drawText( s_text, pts, x + 2, y + 1, me->getSupportPoints() >= (Int)e.power->getSupportPoints() ? a.accent : GameMakeColor( 255, 70, 60, 255 ) );
-			}
-			UnicodeString price;
-			if( e.power->getCost() > 0 )
-				price.format( L"$%u", (unsigned)e.power->getCost() );
-			if( !price.isEmpty() )
-			{
-				s_text->setText( price );
-				Int tw = 0, th = 0;
-				s_text->getSize( &tw, &th );
-				const Bool money = me->getMoney()->countMoney() >= e.power->getCost();
-				drawText( s_text, price, x + P.size - tw - 2, y + P.size - th, money ? a.text : GameMakeColor( 255, 70, 60, 255 ) );
-			}
-			const Color edge = hover ? GameMakeColor( 255, 220, 90, 255 ) : ( ready && afford ? a.accent : GameMakeColor( 60, 70, 78, 255 ) );
-			TheDisplay->drawOpenRect( x, y, P.size, P.size, hover ? 2.0f : 1.0f, edge );
-		}
-
-		// C&C4's support meter: its points, a notch a rank (10 points), lit up to what it holds
-		if( meter )
-		{
-			const Int pts = me->getSupportPoints(), most = max( 1, me->getSupportPointsMax() );
-			TheDisplay->drawFillRect( P.meterX, P.meterY, P.meterW, P.meterH, GameMakeColor( 2, 8, 14, 210 ) );
-			const Int fill = (Int)( ( P.meterH - 2 ) * min( 1.0f, (Real)pts / most ) );
-			if( fill > 0 )
-				TheDisplay->drawFillRect( P.meterX + 1, P.meterY + P.meterH - 1 - fill, P.meterW - 2, fill, a.accent );
-			for( Int k = 1; k * 10 < most; ++k )
-			{
-				const Int ny = P.meterY + P.meterH - 1 - (Int)( ( P.meterH - 2 ) * ( 10.0f * k / most ) );
-				TheDisplay->drawFillRect( P.meterX, ny, P.meterW, max( 1, P.gap / 2 ), GameMakeColor( 0, 0, 0, 230 ) );
-			}
-			TheDisplay->drawOpenRect( P.meterX, P.meterY, P.meterW, P.meterH, 1.0f, a.accentDim );
-			UnicodeString label;
-			label.format( L"%d", pts );
-			s_text->setText( label );
+			// its source is off (a building without power): dark, and said so
+			TheDisplay->drawFillRect( x + 1, y + 1, w - 2, h - 2, GameMakeColor( 40, 0, 0, 170 ) );
+			const UnicodeString off = plain( "Off" );
+			s_text->setText( off );
 			Int tw = 0, th = 0;
 			s_text->getSize( &tw, &th );
-			drawText( s_text, label, P.meterX + ( P.meterW - tw ) / 2, P.meterY - th - 1, a.text );
+			drawText( s_text, off, x + ( w - tw ) / 2, y + ( h - th ) / 2, GameMakeColor( 255, 90, 70, 255 ) );
 		}
-
-		// the hovered power: its name, price and cooldown, and what it does, beside the bar
-		if( s_hoverPower >= 0 && s_hoverPower < (Int)s_powerList.size() )
+		else if( !ready )
 		{
-			const PowerEntry &e = s_powerList[s_hoverPower];
-			Int x, y;
-			powerRect( P, s_hoverPower, &x, &y );
-			UnicodeString name = TheGameText->fetch( e.button->getTextLabel() );
-			UnicodeString line;
-			const Int secs = (Int)( e.power->getReloadTime() / LOGICFRAMES_PER_SECOND );
-			if( e.power->getCost() > 0 && e.power->getSupportPoints() > 0 )
-				line.format( L"$%u and %u support points, ready again after %d:%02d", (unsigned)e.power->getCost(),
-					(unsigned)e.power->getSupportPoints(), secs / 60, secs % 60 );
-			else if( e.power->getCost() > 0 )
-				line.format( L"$%u, ready again after %d:%02d", (unsigned)e.power->getCost(), secs / 60, secs % 60 );
-			else
-				line.format( L"Ready again after %d:%02d", secs / 60, secs % 60 );
-			UnicodeString desc = e.button->getDescriptionLabel().isNotEmpty() ? TheGameText->fetch( e.button->getDescriptionLabel() ) : UnicodeString();
-			const Int boxW = (Int)( 260.0f * L.b ), pad = max( 3, (Int)( 5.0f * L.b ) );
-			s_body->setWordWrap( boxW - 2 * pad );
-			Int nw = 0, nh = 0, lw = 0, lh = 0, dw = 0, dh = 0;
-			s_name->setText( name );
-			s_name->getSize( &nw, &nh );
-			s_text->setText( line );
-			s_text->getSize( &lw, &lh );
-			if( !desc.isEmpty() )
+			// the part still to charge, dark from the top, and the time left
+			const Int dark = (Int)( ( h - 2 ) * ( 1.0f - max( 0.0f, e.ready ) ) );
+			if( dark > 0 )
+				TheDisplay->drawFillRect( x + 1, y + 1, w - 2, dark, GameMakeColor( 0, 0, 0, 170 ) );
+			if( e.readyFrame > now )
 			{
-				s_body->setText( desc );
-				s_body->getSize( &dw, &dh );
+				const UnicodeString clock = clockText( e.readyFrame - now );
+				s_text->setText( clock );
+				Int tw = 0, th = 0;
+				s_text->getSize( &tw, &th );
+				drawText( s_text, clock, x + ( w - tw ) / 2, y + ( h - th ) / 2, a.text );
 			}
-			const Int boxH = pad * 3 + nh + lh + dh;
-			const Int bx = P.w + P.gap, by = max( 0, min( y + P.size / 2 - boxH / 2, L.sh - boxH ) );
-			TheDisplay->drawFillRect( bx, by, boxW, boxH, GameMakeColor( 2, 8, 14, 230 ) );
-			TheDisplay->drawOpenRect( bx, by, boxW, boxH, 1.0f, a.accent );
-			drawText( s_name, name, bx + pad, by + pad, a.text );
-			drawText( s_text, line, bx + pad, by + pad + nh, me->canAffordSpecialPower( e.power ) ? a.textDim : GameMakeColor( 255, 70, 60, 255 ) );
-			if( !desc.isEmpty() )
-				drawText( s_body, desc, bx + pad, by + pad * 2 + nh + lh, a.textDim );
-			// Tiberium Project @bugfix the panel wraps its own lines with this string: a wrap left on folded a long
-			// line in two over the next one (a description of three lines at 2560 by 1440)
-			s_body->setWordWrap( 0 );
 		}
+		// the price, C&C4's badge at the top left: its support points, else its credits (both on the sidebar's line)
+		if( e.power->getSupportPoints() > 0 )
+		{
+			UnicodeString pts;
+			pts.format( L"%u", (unsigned)e.power->getSupportPoints() );
+			drawText( s_text, pts, x + 2, y + 1, me->getSupportPoints() >= (Int)e.power->getSupportPoints() ? a.accent : GameMakeColor( 255, 70, 60, 255 ) );
+		}
+		else if( e.power->getCost() > 0 )
+		{
+			UnicodeString price;
+			price.format( L"$%u", (unsigned)e.power->getCost() );
+			s_text->setText( price );
+			Int tw = 0, th = 0;
+			s_text->getSize( &tw, &th );
+			const Bool money = me->getMoney()->countMoney() >= e.power->getCost();
+			drawText( s_text, price, x + 2, y + 1, money ? a.text : GameMakeColor( 255, 70, 60, 255 ) );
+		}
+		if( hover || ( ready && afford ) )
+			TheDisplay->drawOpenRect( x, y, w, h, hover ? 2.0f : 1.0f, hover ? GameMakeColor( 255, 220, 90, 255 ) : a.accent );
+	}
+
+	//-----------------------------------------------------------------------------------------------
+	/** a power's line: its name, price and wait */
+	Bool powerLine( Int i, UnicodeString *line )
+	{
+		if( i < 0 || i >= (Int)s_powerList.size() )
+			return FALSE;
+		const PowerEntry &e = s_powerList[i];
+		*line = TheGameText->fetch( e.button->getTextLabel() );
+		UnicodeString more;
+		const Int secs = (Int)( e.power->getReloadTime() / LOGICFRAMES_PER_SECOND );
+		if( e.power->getCost() > 0 && e.power->getSupportPoints() > 0 )
+			more.format( L"  $%u, %u points, %d:%02d", (unsigned)e.power->getCost(), (unsigned)e.power->getSupportPoints(), secs / 60, secs % 60 );
+		else if( e.power->getSupportPoints() > 0 )
+			more.format( L"  %u points, %d:%02d", (unsigned)e.power->getSupportPoints(), secs / 60, secs % 60 );
+		else if( e.power->getCost() > 0 )
+			more.format( L"  $%u, %d:%02d", (unsigned)e.power->getCost(), secs / 60, secs % 60 );
+		else
+			more.format( L"  %d:%02d", secs / 60, secs % 60 );
+		line->concat( more );
+		return TRUE;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -1081,36 +974,74 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	WindowMsgHandledType inputPowers( GameWindow *, UnsignedInt msg, WindowMsgData mData1, WindowMsgData )
+	/** Tiberium Project @feature C&C4's DEPLOY MCV and DECOMMISSION (TiberiumStartView's) on the radar panel's column:
+		plates stacked on it, above the panel (its slots are too narrow for their names) */
+	Int crawlerButtons( Int *spots )
 	{
-		const Int mx = (Short)( mData1 & 0xFFFF ), my = (Short)( ( mData1 >> 16 ) & 0xFFFF );
-		Player *me = localPlayer();
-		if( me == nullptr || s_powersHidden )
-			return MSG_IGNORED;
+		Int n = 0;
+		if( TiberiumStartView::getButton( TiberiumStartView::SPOT_DEPLOY, nullptr, nullptr, nullptr ) )
+			spots[n++] = TiberiumStartView::SPOT_DEPLOY;
+		if( TiberiumStartView::getButton( TiberiumStartView::SPOT_DECOMMISSION, nullptr, nullptr, nullptr ) )
+			spots[n++] = TiberiumStartView::SPOT_DECOMMISSION;
+		return n;
+	}
+
+	void crawlerRect( const HUDLayout &L, Int count, Int i, Int *x, Int *y, Int *w, Int *h )
+	{
+		*w = (Int)( 170.0f * L.b );
+		*h = (Int)( 24.0f * L.b );
+		*x = L.slotX + L.slotW - *w;
+		*y = L.ly - ( count - i ) * ( *h + L.gap ) - L.gap;
+	}
+
+	void drawCrawler( GameWindow *, WinInstanceData * )
+	{
 		HUDLayout L;
 		computeLayout( &L );
-		PowersLayout P;
-		powersLayout( L, (Int)s_powerList.size(), me->hasSupportMeter(), &P );
-		Int hit = -1;
-		for( Int i = 0; i < (Int)s_powerList.size() && hit < 0; ++i )
+		ensureStrings( L );
+		Art a;
+		getArt( &a );
+		Int spots[2];
+		const Int n = crawlerButtons( spots );
+		for( Int i = 0; i < n; ++i )
 		{
-			Int x, y;
-			powerRect( P, i, &x, &y );
-			if( mx >= x && mx < x + P.size && my >= y && my < y + P.size )
+			UnicodeString label;
+			Bool dim = FALSE, lit = FALSE;
+			TiberiumStartView::getButton( spots[i], &label, &dim, &lit );
+			Int x, y, w, h;
+			crawlerRect( L, n, i, &x, &y, &w, &h );
+			// (a wait counted down still read: the plate up, its name dimmed)
+			drawPlate( a, x, y, w, h, label, TRUE, !dim && i == s_hoverCrawler, lit || ( spots[i] == TiberiumStartView::SPOT_DEPLOY && !dim ) );
+		}
+	}
+
+	WindowMsgHandledType inputCrawler( GameWindow *, UnsignedInt msg, WindowMsgData mData1, WindowMsgData )
+	{
+		const Int mx = (Short)( mData1 & 0xFFFF ), my = (Short)( ( mData1 >> 16 ) & 0xFFFF );
+		HUDLayout L;
+		computeLayout( &L );
+		Int spots[2];
+		const Int n = crawlerButtons( spots );
+		Int hit = -1;
+		for( Int i = 0; i < n && hit < 0; ++i )
+		{
+			Int x, y, w, h;
+			crawlerRect( L, n, i, &x, &y, &w, &h );
+			if( mx >= x && mx < x + w && my >= y && my < y + h )
 				hit = i;
 		}
 		switch( msg )
 		{
 			case GWM_MOUSE_POS:
-				s_hoverPower = hit;
+				s_hoverCrawler = hit;
 				return hit >= 0 ? MSG_HANDLED : MSG_IGNORED;
 			case GWM_MOUSE_LEAVING:
-				s_hoverPower = -1;
-				return MSG_HANDLED;
+				s_hoverCrawler = -1;
+				return MSG_IGNORED;
 			case GWM_LEFT_UP:
 				if( hit < 0 )
 					return MSG_IGNORED;
-				pressPower( hit );
+				TiberiumStartView::pressButton( spots[hit] );
 				return MSG_HANDLED;
 			case GWM_LEFT_DOWN:
 			case GWM_RIGHT_DOWN:
@@ -1165,12 +1096,13 @@ namespace
 			buttonRect( L, i, &x, &y, &w, &h );
 			const Bool usable = buttonUsable( i );
 			// the general's: lit while there is a promotion to spend; the zones': lit while they are shown; the
-			// Powers bar's (in the general's place for a faction without General's Points): lit while it is up
+			// Powers button (in the general's place for a faction without General's Points): lit while the command
+			// bar shows its cog tab
 			Bool lit = i == 3 && me->getSciencePurchasePoints() > 0 && ( ( TheGameLogic->getFrame() / 15 ) & 1 );
 			if( i == BUTTON_ZONES )
 				lit = TiberiumZoneView::isShown();
 			if( i == 3 && powersWanted() )
-				lit = !s_powersHidden;
+				lit = TiberiumSidebar::powersOpen();
 			if( lit )
 				TheDisplay->drawFillRect( x, y, w, h, a.accentDim );
 			if( usable && i == s_hoverButton )
@@ -1187,17 +1119,10 @@ namespace
 	//-----------------------------------------------------------------------------------------------
 	/** the selection panel: C&C4's, with what is selected; the ability slots' frames */
 	//-----------------------------------------------------------------------------------------------
-	/** Tiberium Project @feature the stance buttons' row on the unit card: where it was last drawn */
+	/** Tiberium Project @feature the stance buttons (the sidebar's Orders tab): whether the selection has any */
 	Bool stancesShown()
 	{
 		return s_stanceMask != 0;
-	}
-
-	void stanceRect( const HUDLayout &L, Int i, Int *x, Int *y, Int *size )
-	{
-		*size = (Int)( 24.0f * L.s );
-		*x = L.px + (Int)( ( s_stanceLeft + 28.0f * i ) * L.s );
-		*y = L.py + (Int)( s_stanceTop * L.s );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -1242,53 +1167,33 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** the row of stance buttons, its left top at (left, top) of the panel's art: the units' stance lit, the ones
-		none of them can take dimmed */
-	void drawStances( const HUDLayout &L, const Art &a, Real left, Real top )
+	/** a stance button in one of the Orders tab's cells: the units' stance lit, one none of them can take dimmed */
+	void drawStanceCell( Int i, Int x, Int y, Int w, Int h, Bool hover )
 	{
-		s_stanceLeft = left;
-		s_stanceTop = top;
-		for( Int i = 0; i < STANCE_COUNT; ++i )
-		{
-			Int x, y, size;
-			stanceRect( L, i, &x, &y, &size );
-			const Bool can = ( s_stanceMask & ( 1u << i ) ) != 0;
-			const Bool on = can && s_stanceCommon == i;
-			const Bool hover = can && s_hoverStance == i;
-			TheDisplay->drawFillRect( x, y, size, size, on ? GameMakeColor( 24, 62, 98, 255 ) : GameMakeColor( 6, 18, 32, 235 ) );
-			TheDisplay->drawOpenRect( x, y, size, size, on ? 2.0f : 1.0f, on || hover ? a.text : ( can ? a.accent : a.accentDim ) );
-			const Color sign = !can ? GameMakeColor( 70, 90, 100, 255 )
-				: ( on ? ( i == STANCE_AGGRESSIVE ? GameMakeColor( 255, 130, 100, 255 ) : GameMakeColor( 255, 255, 255, 255 ) ) : GameMakeColor( 150, 205, 230, 255 ) );
-			drawStanceSign( i, x, y, size, sign );
-		}
+		if( i < 0 || i >= STANCE_COUNT )
+			return;
+		Art a;
+		getArt( &a );
+		const Bool can = ( s_stanceMask & ( 1u << i ) ) != 0;
+		const Bool on = can && s_stanceCommon == i;
+		hover = hover && can;
+		TheDisplay->drawFillRect( x, y, w, h, on ? GameMakeColor( 24, 62, 98, 255 ) : GameMakeColor( 6, 18, 32, 235 ) );
+		TheDisplay->drawOpenRect( x, y, w, h, on ? 2.0f : 1.0f, on || hover ? a.text : ( can ? a.accent : a.accentDim ) );
+		const Color sign = !can ? GameMakeColor( 70, 90, 100, 255 )
+			: ( on ? ( i == STANCE_AGGRESSIVE ? GameMakeColor( 255, 130, 100, 255 ) : GameMakeColor( 255, 255, 255, 255 ) ) : GameMakeColor( 150, 205, 230, 255 ) );
+		const Int size = min( w, h );
+		drawStanceSign( i, x + ( w - size ) / 2, y + ( h - size ) / 2, size, sign );
 	}
 
-	//-----------------------------------------------------------------------------------------------
-	/** what the stance button under the mouse does, in a plate over the row (drawn last, over the card's text) */
-	void drawStanceTip( const HUDLayout &L, const Art &a )
+	/// what a stance button does
+	const char *stanceTip( Int i )
 	{
-		if( !stancesShown() || s_hoverStance < 0 || s_hoverStance >= STANCE_COUNT || ( s_stanceMask & ( 1u << s_hoverStance ) ) == 0 )
-			return;
 		static const char *const tips[STANCE_COUNT] = {
 			"Aggressive (Alt+A): attacks what it sees and goes after it",
 			"Guard (Alt+S): attacks what it sees, then returns to its post",
 			"Hold position (Alt+D): attacks what comes in reach, without moving",
 			"Hold fire (Alt+F): attacks only when ordered" };
-		Int x, y, size;
-		stanceRect( L, 0, &x, &y, &size );
-		const Int pad = max( 2, (Int)( 3.0f * L.s ) );
-		const UnicodeString line = plain( tips[s_hoverStance] );
-		s_text->setText( line );
-		const Int tw = s_text->getWidth() + 2 * pad, th = s_text->getFont()->height + 2 * pad;
-		// (under the row; over it where the panel ends below)
-		Int ty = y + size + pad;
-		if( ty + th > L.py + L.ph )
-			ty = y - th - pad;
-		if( x + tw > L.px + L.pw - 2 * pad )
-			x = L.px + L.pw - 2 * pad - tw;
-		TheDisplay->drawFillRect( x, ty, tw, th, GameMakeColor( 4, 12, 22, 240 ) );
-		TheDisplay->drawOpenRect( x, ty, tw, th, 1.0f, a.accentDim );
-		drawText( s_text, line, x + pad, ty + pad, a.text );
+		return i >= 0 && i < STANCE_COUNT ? tips[i] : "";
 	}
 
 	void drawPanel( GameWindow *, WinInstanceData * )
@@ -1313,16 +1218,6 @@ namespace
 				TheDisplay->drawImage( a.slot, x, y, x + w, y + h );
 			TheDisplay->drawOpenRect( x + 1, y + 1, w - 2, h - 2, 1.0f, i < (Int)s_slots.size() ? a.accent : a.accentDim );
 		}
-		// the row's backing: a strip behind Zero Hour's buttons
-		if( !s_row.empty() )
-		{
-			const Int lines = ( (Int)s_row.size() + L.perRow - 1 ) / L.perRow;
-			const Int count = min( (Int)s_row.size(), L.perRow );
-			const Int top = L.py - ( L.cmdH + L.gap ) * lines - L.gap;
-			TheDisplay->drawFillRect( L.rowX - L.gap, top, count * ( L.cmdW + L.gap ) + L.gap, L.py - top, GameMakeColor( 4, 10, 16, 170 ) );
-			TheDisplay->drawOpenRect( L.rowX - L.gap, top, count * ( L.cmdW + L.gap ) + L.gap, L.py - top, 1.0f, a.accentDim );
-		}
-
 		const Int textX = L.px + (Int)( 120.0f * s ), textRight = L.px + (Int)( 400.0f * s );
 		Int px, py, ps;
 		portraitRect( L, &px, &py, &ps );
@@ -1363,13 +1258,6 @@ namespace
 					line = plain( "Shield down" );
 				drawText( s_text, line, labelX, y + ( barH - s_text->getFont()->height ) / 2, up ? a.text : a.textDim );
 				y += (Int)( 18.0f * s );
-			}
-
-			// Tiberium Project @feature the stance buttons, under the bars
-			if( stancesShown() )
-			{
-				drawStances( L, a, 120.0f, (Real)( y - L.py ) / s );
-				y += (Int)( 30.0f * s );
 			}
 
 			// the rank, or the building of it, or what it is building
@@ -1497,9 +1385,6 @@ namespace
 			UnicodeString head;
 			head.format( L"%d selected", s_selected );
 			drawText( s_name, head, L.px + (Int)( 18.0f * s ), L.py + (Int)( 12.0f * s ), a.text );
-			// Tiberium Project @feature the stance buttons, beside the count
-			if( stancesShown() )
-				drawStances( L, a, 150.0f, 7.0f );
 			for( size_t i = 0; i < s_groups.size(); ++i )
 			{
 				Int gx, gy, gs;
@@ -1532,7 +1417,6 @@ namespace
 			drawText( s_name, me->getPlayerDisplayName(), textX, L.py + (Int)( 14.0f * s ), a.text );
 			drawText( s_body, plain( isNod() ? "Brotherhood of Nod" : "Global Defense Initiative" ), textX, L.py + (Int)( 36.0f * s ), a.textDim );
 		}
-		drawStanceTip( L, a );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -1870,17 +1754,6 @@ namespace
 		computeLayout( &L );
 		if( mx < L.px || mx >= L.px + L.pw || my < L.py || my >= L.py + L.ph )
 			return -1;
-		// Tiberium Project @feature the stance buttons: 300 and on
-		if( stancesShown() && ( s_viewed != INVALID_ID || !s_groups.empty() ) )
-		{
-			for( Int i = 0; i < STANCE_COUNT; ++i )
-			{
-				Int x, y, size;
-				stanceRect( L, i, &x, &y, &size );
-				if( mx >= x && mx < x + size && my >= y && my < y + size )
-					return 300 + i;
-			}
-		}
 		if( s_viewed != INVALID_ID )
 		{
 			Int x, y, size;
@@ -1911,16 +1784,6 @@ namespace
 			if( obj != nullptr && TheTacticalView != nullptr )
 				TheTacticalView->lookAt( obj->getPosition() );
 		}
-		else if( hit >= 300 && hit < 300 + STANCE_COUNT )
-		{
-			// Tiberium Project @feature a stance button: the selected units take the stance (by the logic's command,
-			// so it is the same in a network game and in a replay)
-			if( !right && ( s_stanceMask & ( 1u << ( hit - 300 ) ) ) != 0 && TheMessageStream != nullptr )
-			{
-				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_TIBERIUM_SET_STANCE );
-				msg->appendIntegerArgument( hit - 300 );
-			}
-		}
 		else if( hit >= 0 && hit < (Int)s_groups.size() )
 			keepKind( hit, right );
 	}
@@ -1934,11 +1797,9 @@ namespace
 		{
 			case GWM_MOUSE_POS:
 				s_hoverGroup = hit >= 0 && hit < 100 ? hit : -1;
-				s_hoverStance = hit >= 300 && hit < 300 + STANCE_COUNT ? hit - 300 : -1;
 				return hit >= 0 ? MSG_HANDLED : MSG_IGNORED;
 			case GWM_MOUSE_LEAVING:
 				s_hoverGroup = -1;
-				s_hoverStance = -1;
 				return MSG_IGNORED;
 			case GWM_LEFT_UP:
 			case GWM_RIGHT_UP:
@@ -2001,19 +1862,19 @@ namespace
 		Int w = 0, h = 0;
 		tip->winGetSize( &w, &h );
 		Int x, y;
-		if( mouse->pos.x < L.sw / 6 )
+		if( mouse->pos.x >= L.rx )
 		{
-			// the support powers, on the left: beside them
-			x = mouse->pos.x + L.cmdW;
-			y = mouse->pos.y - h / 2;
+			// Tiberium Project @feature the command bar's Orders and cog tabs: above it, at the screen's right
+			x = L.sw - w - L.gap;
+			y = L.ry - h - L.gap;
 		}
 		else
 		{
-			const Int lines = s_row.empty() ? 0 : ( (Int)s_row.size() + L.perRow - 1 ) / L.perRow;
+			// the abilities' slots in the panel: above the panel
 			x = mouse->pos.x - w / 2;
-			y = L.py - ( L.cmdH + L.gap ) * lines - L.gap * 2 - h;
+			y = L.py - L.gap * 2 - h;
 		}
-		x = max( 0, min( x, L.rx - w ) );
+		x = max( 0, min( x, L.sw - w ) );
 		y = max( 0, min( y, L.sh - h ) );
 		Int cx = 0, cy = 0;
 		tip->winGetScreenPosition( &cx, &cy );
@@ -2091,9 +1952,9 @@ void TiberiumHUD::update()
 		s_panel = makeWindow( L.px, 0, L.pw, L.sh, drawPanel, inputPanel );
 		s_tier = makeWindow( L.tierX, L.tierY, L.tierW, L.tierH, drawTier, inputTier );
 		s_hold = TheWindowManager->winCreate( nullptr, WIN_STATUS_HIDDEN, 0, 0, 1, 1, nullptr, nullptr );
-		s_powers = makeWindow( 0, 0, 1, 1, drawPowers, inputPowers );
+		s_crawler = makeWindow( 0, 0, 1, 1, drawCrawler, inputCrawler );
 		s_jukebox = makeWindow( 0, 0, 1, 1, drawJukebox, inputJukebox );
-		if( s_column == nullptr || s_panel == nullptr || s_tier == nullptr || s_hold == nullptr || s_powers == nullptr || s_jukebox == nullptr )
+		if( s_column == nullptr || s_panel == nullptr || s_tier == nullptr || s_hold == nullptr || s_crawler == nullptr || s_jukebox == nullptr )
 		{
 			reset();
 			return;
@@ -2128,9 +1989,23 @@ void TiberiumHUD::update()
 
 	// the screen may have changed size
 	fit( s_column, L.lx, L.ly, L.lw, L.lh );
-	const Int panelTop = L.py - ( L.cmdH + L.gap ) * MAX_ROW_LINES - L.gap * 2;
-	fit( s_panel, L.px, panelTop, L.pw, L.sh - panelTop );
+	fit( s_panel, L.px, L.py, L.pw, L.sh - L.py );
 	fit( s_tier, L.tierX, L.tierY, L.tierW, L.tierH );
+
+	// Tiberium Project @feature DEPLOY MCV and DECOMMISSION on the radar panel's column
+	{
+		Int spots[2];
+		const Int n = crawlerButtons( spots );
+		if( n > 0 )
+		{
+			Int x, y, w, h;
+			crawlerRect( L, n, 0, &x, &y, &w, &h );
+			fit( s_crawler, x, y, w, L.ly - y );
+		}
+		s_crawler->winHide( n == 0 || s_hidden );
+		if( n == 0 )
+			s_hoverCrawler = -1;
+	}
 
 	// the radar, in the column
 	static const NameKeyType radarID = NAMEKEY( "ControlBar.wnd:LeftHUD" );
@@ -2138,9 +2013,10 @@ void TiberiumHUD::update()
 	if( radar != nullptr )
 		place( radar, s_column, L.radarX, L.radarY, L.radarS, L.radarS );
 
-	// the command buttons: the abilities in the slots, the commands in the row, the rest held
+	// the command buttons: the abilities in the slots, the commands in the sidebar's Orders tab, the rest held
 	collectSelection();
 	sortCommands();
+	GameWindow *bar = TiberiumSidebar::getWindow();
 	std::vector<Bool> shown( MAX_COMMANDS_PER_SET, FALSE );
 	for( size_t i = 0; i < s_slots.size(); ++i )
 	{
@@ -2150,18 +2026,20 @@ void TiberiumHUD::update()
 		place( TheControlBar->getCommandWindow( s_slots[i] ), s_panel, x + inset, y + inset, w - 2 * inset, h - 2 * inset );
 		shown[s_slots[i]] = TRUE;
 	}
-	for( size_t i = 0; i < s_row.size() && (Int)i < L.perRow * MAX_ROW_LINES; ++i )
+	for( size_t i = 0; i < s_row.size() && bar != nullptr; ++i )
 	{
-		Int x, y;
-		rowRect( L, (Int)i, &x, &y );
-		place( TheControlBar->getCommandWindow( s_row[i] ), s_panel, x, y, L.cmdW, L.cmdH );
+		// Tiberium Project @feature in their cells, while the command bar shows its Orders tab and the row they are on
+		Int x, y, w, h;
+		if( !TiberiumSidebar::getOrderRect( (Int)i, &x, &y, &w, &h ) )
+			continue;
+		place( TheControlBar->getCommandWindow( s_row[i] ), bar, x, y, w, h );
 		shown[s_row[i]] = TRUE;
 	}
 	for( Int i = 0; i < MAX_COMMANDS_PER_SET; ++i )
 		if( !shown[i] && TheControlBar->getCommandWindow( i ) != nullptr )
 			take( TheControlBar->getCommandWindow( i ), s_hold );
 
-	// the support powers' bar, on the left (after the control bar's own update: it slides it in from the right)
+	// the support powers: the shortcut bar (after the control bar's own update: it slides it in from the right)
 	GameWindow *shortcut = nullptr;
 	const PlayerTemplate *pt = localPlayer()->getPlayerTemplate();
 	if( pt != nullptr && pt->getSpecialPowerShortcutWinName().isNotEmpty() )
@@ -2176,30 +2054,41 @@ void TiberiumHUD::update()
 		if( shortcut != nullptr )
 			shortcut->winGetPosition( &s_shortcutAt.x, &s_shortcutAt.y );
 	}
-	// Tiberium Project @feature a faction without General's Points: the Powers bar in place of Zero Hour's
+	// Tiberium Project @feature a faction without General's Points: its powers drawn in the command bar's cog tab,
+	// the shortcut bar hidden; a side with them: the shortcut bar's buttons moved into the cog tab's cells, the bar
+	// itself below the screen (out of sight, not hidden: the control bar keeps its buttons up to date while it is up)
 	const Bool powers = powersWanted();
+	s_shortcutShown = 0;
 	if( powers )
 	{
 		collectPowers();
-		PowersLayout P;
-		powersLayout( L, (Int)s_powerList.size(), localPlayer()->hasSupportMeter(), &P );
-		fit( s_powers, P.x0, P.y0, P.w, P.h );
 		if( shortcut != nullptr && !shortcut->winIsHidden() )
 			shortcut->winHide( TRUE );
 	}
-	s_powers->winHide( !powers || s_hidden || s_powersHidden || ( s_powerList.empty() && !localPlayer()->hasSupportMeter() ) );
-	if( shortcut != nullptr && !powers )
+	else if( shortcut != nullptr )
 	{
-		Int x = 0, y = 0, w = 0, h = 0;
+		Int x = 0, y = 0;
 		shortcut->winGetPosition( &x, &y );
-		shortcut->winGetSize( &w, &h );
-		const Int left = max( 4, L.sw / 200 );
-		// (up the left edge, above the radar's panel)
-		const Int top = max( L.gap, min( s_shortcutAt.y, L.ly - L.gap * 2 - h ) );
-		if( x != left || y != top )
-			shortcut->winSetPosition( left, top );
-		if( s_hidden && !shortcut->winIsHidden() )
-			shortcut->winHide( TRUE );
+		if( y < L.sh * 2 )
+			shortcut->winSetPosition( x, L.sh * 3 );
+		const Int count = min( (Int)pt->getSpecialPowerShortcutButtonCount(), (Int)MAX_SPECIAL_POWER_SHORTCUTS );
+		AsciiString format = pt->getSpecialPowerShortcutWinName();
+		format.concat( ":ButtonCommand%d" );
+		for( Int i = 0; i < count; ++i )
+		{
+			AsciiString name;
+			name.format( format.str(), i + 1 );
+			GameWindow *win = TheWindowManager->winGetWindowFromId( shortcut, TheNameKeyGenerator->nameToKey( name ) );
+			if( win == nullptr )
+				continue;
+			Int x, y, w, h;
+			if( !win->winIsHidden() && !shortcut->winIsHidden() && bar != nullptr && TiberiumSidebar::getPowerRect( s_shortcutShown, &x, &y, &w, &h ) )
+				place( win, bar, x, y, w, h );
+			else if( win->winGetParent() != shortcut )
+				take( win, s_hold );		// (its hotkey, which asks only whether the button itself is hidden, still works)
+			if( !win->winIsHidden() && !shortcut->winIsHidden() )
+				++s_shortcutShown;
+		}
 	}
 
 	// Tiberium Project @feature the jukebox, while C&C4's music has the game
@@ -2233,17 +2122,21 @@ void TiberiumHUD::reset()
 			TheWindowManager->winDestroy( s_tier );
 		if( s_hold != nullptr )
 			TheWindowManager->winDestroy( s_hold );
-		if( s_powers != nullptr )
-			TheWindowManager->winDestroy( s_powers );
+		if( s_crawler != nullptr )
+			TheWindowManager->winDestroy( s_crawler );
 		if( s_jukebox != nullptr )
 			TheWindowManager->winDestroy( s_jukebox );
 	}
 	s_moved.clear();
-	s_column = s_panel = s_tier = s_hold = s_powers = s_jukebox = nullptr;
+	s_column = s_panel = s_tier = s_hold = s_crawler = s_jukebox = nullptr;
 	s_hoverJukebox = -1;
 	s_powerList.clear();
 	s_powerListFrame = 0xFFFFFFFFu;
-	s_hoverPower = -1;
+	s_shortcutShown = 0;
+	s_hoverCrawler = -1;
+	s_stanceMask = 0;
+	s_stanceCommon = -1;
+	s_hoverStance = -1;
 	s_master = s_shortcut = nullptr;
 	s_on = s_hidden = FALSE;
 	s_row.clear();
@@ -2265,7 +2158,7 @@ void TiberiumHUD::reset()
 //-------------------------------------------------------------------------------------------------
 Bool TiberiumHUD::testPressPower( const char *buttonName )
 {
-	// Tiberium Project @feature (the test) a click on the Powers bar's power with that button, wherever it stands
+	// Tiberium Project @feature (the test) a click on the cog tab's power with that button, wherever it stands
 	if( !powersWanted() || buttonName == nullptr )
 		return FALSE;
 	collectPowers();
@@ -2310,15 +2203,18 @@ Bool TiberiumHUD::testClickPart( const char *part, Int index, Bool right )
 	}
 	if( strcmp( part, "stance" ) == 0 && index >= 0 && index < STANCE_COUNT && stancesShown() && ( s_stanceMask & ( 1u << index ) ) != 0 )
 	{
-		// Tiberium Project @feature a click on the index-th stance button
-		clickPanel( 300 + index, right );
-		return TRUE;
+		// Tiberium Project @feature a click on the index-th stance button (in the command bar's Orders tab)
+		return TiberiumSidebar::testClickPart( "stance", index, right );
 	}
 	if( strcmp( part, "stancehover" ) == 0 )
 	{
-		// (the mouse over the index-th stance button: its plate shows)
-		s_hoverStance = index >= 0 && index < STANCE_COUNT ? index : -1;
-		return TRUE;
+		// (the mouse over the index-th stance button: its line in the command bar)
+		return TiberiumSidebar::testClickPart( "stancehover", index, FALSE );
+	}
+	if( strcmp( part, "crawler" ) == 0 && index < TiberiumStartView::SPOT_CALL )
+	{
+		// Tiberium Project @feature a click on DEPLOY MCV (0) or DECOMMISSION (1) on the radar panel's column
+		return TiberiumStartView::pressButton( index );
 	}
 	if( strcmp( part, "jukebox" ) == 0 && TiberiumMusic::isActive() && index <= 3 )
 	{
@@ -2338,14 +2234,10 @@ Bool TiberiumHUD::testClickPart( const char *part, Int index, Bool right )
 		pressJukebox( index, entries );
 		return TRUE;
 	}
-	if( strcmp( part, "power" ) == 0 && powersWanted() )
+	if( strcmp( part, "power" ) == 0 )
 	{
-		// Tiberium Project @feature a click on the Powers bar's index-th power
-		collectPowers();
-		if( index >= (Int)s_powerList.size() )
-			return FALSE;
-		pressPower( index );
-		return TRUE;
+		// Tiberium Project @feature a click on the cog tab's index-th power
+		return TiberiumSidebar::testClickPart( "power", index, right );
 	}
 	return FALSE;
 }
@@ -2385,7 +2277,7 @@ void TiberiumHUD::describe( char *buffer, Int size )
 	GameWindow *radar = TheWindowManager->winGetWindowFromId( nullptr, radarID );
 	if( radar != nullptr )
 		radar->winGetScreenPosition( &rx, &ry );
-	// (Tiberium Project @feature the Powers bar: how many powers, how many ready, the support meter)
+	// (Tiberium Project @feature the cog tab's powers: how many, how many ready (drawn by the HUD), the support meter)
 	Int powers = 0, readyPowers = 0;
 	if( powersWanted() )
 	{
@@ -2395,15 +2287,18 @@ void TiberiumHUD::describe( char *buffer, Int size )
 			if( s_powerList[i].ready >= 1.0f && !s_powerList[i].off )
 				++readyPowers;
 	}
+	else
+		powers = s_shortcutShown;
 	const Player *me = localPlayer();
-	// (Tiberium Project @feature the stance buttons: which can be pressed, which is lit, where the row is)
-	char stances[96] = "";
+	// (Tiberium Project @feature the stance buttons: which can be pressed, which is lit, where the first is: in the
+	// command bar's Orders tab, or "not shown")
+	char stances[112] = "";
 	if( stancesShown() )
 	{
-		Int sx, sy, ssize;
-		stanceRect( L, 0, &sx, &sy, &ssize );
-		snprintf( stances, sizeof( stances ), "; stances %s%s%s%s lit %d at %d,%d size %d", ( s_stanceMask & 1 ) ? "A" : "-", ( s_stanceMask & 2 ) ? "G" : "-",
-			( s_stanceMask & 4 ) ? "P" : "-", ( s_stanceMask & 8 ) ? "F" : "-", (int)s_stanceCommon, (int)sx, (int)sy, (int)ssize );
+		Int sx = -1, sy = -1, sw = 0, sh = 0;
+		const Bool at = TiberiumSidebar::getStanceRect( 0, &sx, &sy, &sw, &sh );
+		snprintf( stances, sizeof( stances ), "; stances %s%s%s%s lit %d %s %d,%d size %d", ( s_stanceMask & 1 ) ? "A" : "-", ( s_stanceMask & 2 ) ? "G" : "-",
+			( s_stanceMask & 4 ) ? "P" : "-", ( s_stanceMask & 8 ) ? "F" : "-", (int)s_stanceCommon, at ? "at" : "not shown,", (int)sx, (int)sy, (int)sw );
 	}
 	// (Tiberium Project @feature the jukebox: where it is, open or not, its tracks, the one playing)
 	char jukebox[256] = "none";
@@ -2418,16 +2313,120 @@ void TiberiumHUD::describe( char *buffer, Int size )
 		snprintf( jukebox, sizeof( jukebox ), "%s at %d,%d size %dx%d, %d tracks, %d rows, playing %s",
 			s_jukeboxOpen ? "open" : "shut", (int)J.x, (int)J.y, (int)J.w, (int)J.h, (int)entries.size(), (int)J.rows.size(), label.str() );
 	}
-	snprintf( buffer, size, "on%s; selected %d (%d kinds)%s%s%s%s; shield %s; row [%s]; slots [%s]; %s %d (next %d%%); radar at %d,%d; view %d high; powers %d (%d ready)%s, meter %d/%d; jukebox %s",
+	snprintf( buffer, size, "on%s; selected %d (%d kinds)%s%s%s%s; shield %s; orders [%s]; slots [%s]; %s %d (next %d%%); radar at %d,%d; view %d high; powers %d (%d ready)%s, meter %d/%d; jukebox %s",
 		s_hidden ? " (hidden)" : "", (int)s_selected, (int)s_groups.size(), obj != nullptr ? ": " : "",
 		obj != nullptr ? obj->getTemplate()->getName().str() : "", obj != nullptr && obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) ? " (being built)" : "", stances,
 		shield ? ( up ? "up" : "down" ) : "none", row.str(), slots.str(), isTier ? "tier" : "rank", (int)tier, progress >= 0.0f ? (int)( progress * 100.0f ) : 0,
 		(int)rx, (int)ry, TheTacticalView != nullptr ? (int)TheTacticalView->getHeight() : -1, (int)powers, (int)readyPowers,
-		s_powersHidden ? " (put away)" : "", me != nullptr ? (int)me->getSupportPoints() : 0, me != nullptr ? (int)me->getSupportPointsMax() : 0, jukebox );
+		powersWanted() ? " drawn" : " Zero Hour's", me != nullptr ? (int)me->getSupportPoints() : 0, me != nullptr ? (int)me->getSupportPointsMax() : 0, jukebox );
 	// Tiberium Project @feature the tier bar's command points, as drawn
 	AsciiString cp;
 	cp.translate( commandPointText() );
 	const size_t written = strlen( buffer );
 	if( written + 1 < (size_t)size )
 		snprintf( buffer + written, size - written, "; tier bar '%s'", cp.str() );
+	// Tiberium Project @feature DEPLOY MCV and DECOMMISSION on the radar panel's column
+	Int spots[2];
+	const Int crawlers = crawlerButtons( spots );
+	for( Int i = 0; i < crawlers; ++i )
+	{
+		UnicodeString label;
+		Bool dim = FALSE, lit = FALSE;
+		TiberiumStartView::getButton( spots[i], &label, &dim, &lit );
+		AsciiString a;
+		a.translate( label );
+		Int x, y, w, h;
+		crawlerRect( L, crawlers, i, &x, &y, &w, &h );
+		const size_t used = strlen( buffer );
+		if( used + 1 < (size_t)size )
+			snprintf( buffer + used, size - used, "; column %s%s%s at %d,%d", a.str(), dim ? " (dim)" : "", lit ? " (lit)" : "", (int)x, (int)y );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Int TiberiumHUD::getOrderCount()
+{
+	return s_on ? (Int)s_row.size() : 0;
+}
+
+UnsignedInt TiberiumHUD::getStanceMask()
+{
+	return s_on ? s_stanceMask : 0;
+}
+
+void TiberiumHUD::drawStance( Int stance, Int x, Int y, Int w, Int h, Bool hover )
+{
+	if( s_on )
+		drawStanceCell( stance, x, y, w, h, hover );
+}
+
+void TiberiumHUD::pressStance( Int stance )
+{
+	// the selected units take the stance (by the logic's command, so it is the same in a network game and in a replay)
+	if( !s_on || stance < 0 || stance >= STANCE_COUNT || ( s_stanceMask & ( 1u << stance ) ) == 0 || TheMessageStream == nullptr )
+		return;
+	GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_TIBERIUM_SET_STANCE );
+	msg->appendIntegerArgument( stance );
+}
+
+void TiberiumHUD::getStanceTip( Int stance, UnicodeString *tip )
+{
+	s_hoverStance = stance;
+	*tip = plain( stanceTip( stance ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+Int TiberiumHUD::getPowerCount()
+{
+	if( !s_on )
+		return 0;
+	if( powersWanted() )
+	{
+		collectPowers();
+		return (Int)s_powerList.size();
+	}
+	return s_shortcutShown;
+}
+
+Bool TiberiumHUD::drawsPowers()
+{
+	return s_on && powersWanted();
+}
+
+void TiberiumHUD::drawPower( Int i, Int x, Int y, Int w, Int h, Bool hover )
+{
+	if( drawsPowers() )
+		drawPowerCell( i, x, y, w, h, hover );
+}
+
+void TiberiumHUD::clickPower( Int i )
+{
+	if( drawsPowers() )
+		pressPower( i );
+}
+
+Bool TiberiumHUD::getPowerLine( Int i, UnicodeString *line )
+{
+	return drawsPowers() && powerLine( i, line );
+}
+
+//-------------------------------------------------------------------------------------------------
+void TiberiumHUD::releaseWindows( GameWindow *parent )
+{
+	if( parent == nullptr )
+		return;
+	for( size_t i = 0; i < s_moved.size(); ++i )
+	{
+		Moved &m = s_moved[i];
+		if( m.win->winGetParent() != parent )
+			continue;
+		if( s_hold != nullptr )
+			m.win->winSetParent( s_hold );
+		else
+		{
+			m.win->winSetParent( m.parent );
+			m.win->winSetPosition( m.x, m.y );
+			m.win->winSetSize( m.w, m.h );
+		}
+	}
 }

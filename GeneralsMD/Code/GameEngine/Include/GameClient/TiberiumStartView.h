@@ -30,6 +30,8 @@
 //   - after the start, with redeployment: DEPLOY MCV at the top once the Crawler is lost (its wait counted
 //     down), which opens the box and the marker again; with a Crawler power (Tier IV), CALL CRAWLER in the same
 //     way; DECOMMISSION when one of the player's Crawlers alone is selected (a second click within 3 s confirms)
+//   - with the HUD up, DEPLOY MCV and DECOMMISSION go to the radar panel's column, and with the sidebar CALL CRAWLER
+//     to its Units tab and the Crawler power's upgrade (TIER IV) to its Upgrades tab (getButton, pressButton)
 // Drawing and the player's messages only: the logic decides (MSG_TIBERIUM_CRAWLER_PICK, ..._DECOMMISSION).
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -38,6 +40,7 @@
 #include "Lib/BaseType.h"
 
 class GameMessageTranslator;
+class UnicodeString;
 
 class TiberiumStartView
 {
@@ -48,6 +51,21 @@ public:
 	static GameMessageTranslator *makeTranslator();	///< the clicks that put the marker down (before the selection's)
 	static Bool showsZones();		///< the start, or a landing being placed: the zones are drawn
 	static Bool isPlacing();		///< the marker follows the mouse
+
+	/// Tiberium Project @feature the buttons the HUD and the sidebar draw in their own places, not at the top
+	enum
+	{
+		SPOT_DEPLOY,				///< DEPLOY MCV (its wait counted down): the HUD's radar panel
+		SPOT_DECOMMISSION,	///< DECOMMISSION, CONFIRM DECOMMISSION: the HUD's radar panel
+		SPOT_CALL,					///< CALL CRAWLER, the Crawler power's: the sidebar's Units tab
+		SPOT_TIER,					///< the Crawler power's upgrade (TIER IV), its price or progress: the sidebar's Upgrades tab
+		SPOT_COUNT
+	};
+	/// whether that button is up now, its label, whether it is dimmed (it cannot be pressed now), whether it is lit
+	/// (DECOMMISSION waiting for its second click)
+	static Bool getButton( Int spot, UnicodeString *label, Bool *dim, Bool *lit );
+	/// that button pressed, as at the top; whether it was up and could be
+	static Bool pressButton( Int spot );
 
 	// test hooks (TiberiumTest)
 	/// the box's card, then a click at the start + dx,dy (list 1: the Crawler power's)

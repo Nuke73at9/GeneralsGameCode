@@ -29,6 +29,7 @@
 #include <signal.h>
 #include <unistd.h>
 #endif
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2380,7 +2381,8 @@ void TiberiumTest::update()
 		else if ( step.action == "sidebar" )
 		{
 			// a click on the sidebar at fx,fy (fractions of the screen), ",right" for a right click; and what it shows
-			// (or on a part by what it is: "tab,N", "queue,N", "item,N", each with ",right" too)
+			// (or on a part by what it is: "tab,N", "queue,N", "item,N", each with ",right" too; Tiberium Project @feature
+			// C&C4's tabs: "key,N", "arrow,N", "portrait,0", "entry,N", "order,N", "stance,N", "stancehover,N", "power,N")
 			std::vector<std::string> f = split( step.arg.c_str(), ',' );
 			Bool took = FALSE;
 			// (",shift" last: as with shift held)
@@ -2388,7 +2390,7 @@ void TiberiumTest::update()
 			if ( shift )
 				f.pop_back();
 			TiberiumSidebar::setTestShift( shift );
-			if ( f.size() >= 2 && ( f[0] == "tab" || f[0] == "queue" || f[0] == "item" ) )
+			if ( f.size() >= 2 && !f[0].empty() && isalpha( (unsigned char)f[0][0] ) )
 				took = TiberiumSidebar::testClickPart( f[0].c_str(), atoi( f[1].c_str() ), f.size() > 2 && f[2] == "right" );
 			else if ( f.size() >= 2 )
 				took = TiberiumSidebar::testClick( (Real)atof( f[0].c_str() ), (Real)atof( f[1].c_str() ), f.size() > 2 && f[2] == "right" );

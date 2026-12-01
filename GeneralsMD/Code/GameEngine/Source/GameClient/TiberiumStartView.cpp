@@ -23,6 +23,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameClient/TiberiumStartView.h"
+#include "GameClient/TiberiumHUD.h"
+#include "GameClient/TiberiumSidebar.h"
 
 #include "Common/MessageStream.h"
 #include "Common/Player.h"
@@ -426,7 +428,33 @@ namespace
 		Int what;
 		UnicodeString label;
 		Bool dim;
+		Int spot;		///< Tiberium Project @feature where it is drawn: SPOT_TOP, or the HUD's or the sidebar's place for it
 	};
+
+	/// Tiberium Project @feature the buttons the HUD takes from the top: DEPLOY MCV and DECOMMISSION to the radar panel's
+	/// column, CALL CRAWLER to the sidebar's Units tab, the Crawler power's upgrade to its Upgrades tab
+	enum { SPOT_TOP = -1 };
+	Int spotOf( Int what )
+	{
+		switch( what )
+		{
+			case TOP_DEPLOY:				return TiberiumHUD::isOn() ? (Int)TiberiumStartView::SPOT_DEPLOY : SPOT_TOP;
+			case TOP_DECOMMISSION:	return TiberiumHUD::isOn() ? (Int)TiberiumStartView::SPOT_DECOMMISSION : SPOT_TOP;
+			case TOP_POWER:					return TiberiumSidebar::isUp() ? (Int)TiberiumStartView::SPOT_CALL : SPOT_TOP;
+			case TOP_TIER:					return TiberiumSidebar::isUp() ? (Int)TiberiumStartView::SPOT_TIER : SPOT_TOP;
+			default:								return SPOT_TOP;
+		}
+	}
+
+	/// the buttons drawn at the top
+	void onlyTop( std::vector<TopEntry> &entries )
+	{
+		std::vector<TopEntry> top;
+		for( size_t i = 0; i < entries.size(); ++i )
+			if( entries[i].spot == SPOT_TOP )
+				top.push_back( entries[i] );
+		entries.swap( top );
+	}
 
 	void topButtons( std::vector<TopEntry> &out )
 	{
@@ -450,6 +478,7 @@ namespace
 			}
 			else
 				e.label = UnicodeString( L"SELECT YOUR CLASS" );
+			e.spot = SPOT_TOP;
 			out.push_back( e );
 			return;
 		}
@@ -461,6 +490,7 @@ namespace
 			e.what = TOP_CANCEL;
 			e.dim = FALSE;
 			e.label = UnicodeString( L"CANCEL DEPLOY" );
+			e.spot = SPOT_TOP;
 			out.push_back( e );
 		}
 		else if( s_mode == MODE_NONE )
@@ -485,6 +515,7 @@ namespace
 				}
 				else
 					e.label = UnicodeString( name );
+				e.spot = spotOf( e.what );
 				out.push_back( e );
 			}
 		}
@@ -509,6 +540,7 @@ namespace
 			}
 			e.label = tierName();
 			e.label.concat( amount );
+			e.spot = spotOf( e.what );
 			out.push_back( e );
 		}
 		// Tiberium Project @feature its Tier V: lit while it has it (the Crawler power and the control nodes), with the nodes held
@@ -520,6 +552,7 @@ namespace
 			e.what = TOP_TIER_FIVE;
 			e.dim = !five;
 			e.label.format( L"TIER V  %d/%d NODES", min( held, needed ), needed );
+			e.spot = SPOT_TOP;
 			out.push_back( e );
 		}
 		if( selectedCrawler() != nullptr && !TiberiumStart::isDecommissioning( me ) )
@@ -528,6 +561,7 @@ namespace
 			e.what = TOP_DECOMMISSION;
 			e.dim = FALSE;
 			e.label = UnicodeString( frame < s_confirmUntil ? L"CONFIRM DECOMMISSION" : L"DECOMMISSION" );
+			e.spot = spotOf( e.what );
 			out.push_back( e );
 		}
 	}
@@ -588,6 +622,7 @@ namespace
 	{
 		std::vector<TopEntry> buttons;
 		topButtons( buttons );
+		onlyTop( buttons );
 		if( buttons.empty() || TheDisplay == nullptr )
 			return;
 		Int x, y, w, h, bw, gap;
@@ -620,6 +655,7 @@ namespace
 		const Int mx = (Short)( mData1 & 0xFFFF ), my = (Short)( ( mData1 >> 16 ) & 0xFFFF );
 		std::vector<TopEntry> buttons;
 		topButtons( buttons );
+		onlyTop( buttons );
 		Int x, y, w, h, bw, gap;
 		topLayout( (Int)buttons.size(), &x, &y, &w, &h, &bw, &gap );
 		Int hit = -1;
@@ -961,6 +997,7 @@ void TiberiumStartView::update()
 		dropWindow( s_box );
 	std::vector<TopEntry> buttons;
 	topButtons( buttons );
+	onlyTop( buttons );
 	if( !buttons.empty() )
 	{
 		if( s_top == nullptr )
@@ -1115,6 +1152,47 @@ void TiberiumStartView::testDecommission()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool TiberiumStartView::getButton( Int spot, UnicodeString *label, Bool *dim, Bool *lit )
+{
+	if( !s_active )
+		return FALSE;
+	std::vector<TopEntry> buttons;
+	topButtons( buttons );
+	for( size_t i = 0; i < buttons.size(); ++i )
+	{
+		if( buttons[i].spot != spot )
+			continue;
+		if( label != nullptr )
+			*label = buttons[i].label;
+		if( dim != nullptr )
+			*dim = buttons[i].dim;
+		if( lit != nullptr )
+			*lit = buttons[i].what == TOP_DECOMMISSION && now() < s_confirmUntil;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumStartView::pressButton( Int spot )
+{
+	if( !s_active )
+		return FALSE;
+	std::vector<TopEntry> buttons;
+	topButtons( buttons );
+	for( size_t i = 0; i < buttons.size(); ++i )
+	{
+		if( buttons[i].spot != spot )
+			continue;
+		if( buttons[i].dim )
+			return FALSE;
+		pressTop( buttons[i].what );
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void TiberiumStartView::describe( char *buffer, Int size )
 {
 	Player *me = localPlayer();
@@ -1129,6 +1207,9 @@ void TiberiumStartView::describe( char *buffer, Int size )
 		AsciiString a;
 		a.translate( buttons[i].label );
 		top += a.str();
+		static const char *const spots[TiberiumStartView::SPOT_COUNT] = { " [column]", " [column]", " [units tab]", " [upgrades tab]" };
+		if( buttons[i].spot >= 0 && buttons[i].spot < TiberiumStartView::SPOT_COUNT )
+			top += spots[buttons[i].spot];
 		top += buttons[i].dim ? " (dim); " : "; ";
 	}
 	snprintf( buffer, size, "entry %d, start pending %d (class box from %u, arrivals %u), mode %d%s, class %d, chosen %d, spot %s %.0f %.0f "
