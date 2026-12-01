@@ -445,6 +445,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_decalOpacity = 0;
 
 	m_explicitOpacity = 1.0f;
+	m_drawsDisabledLook = FALSE;	// Tiberium Project
 	m_stealthOpacity = 1.0f;
 	m_effectiveStealthOpacity = 1.0f;
 	m_terrainDecalType = TERRAIN_DECAL_NONE;
@@ -3907,7 +3908,13 @@ void Drawable::drawDisabled(const IRegion2D* healthBarRegion)
 		obj->isDisabledByType( DISABLED_PARALYZED ) ||
 		obj->isDisabledByType( DISABLED_EMP ) ||
 		obj->isDisabledByType( DISABLED_SUBDUED );
-	if( disabledOtherwise ||
+	// Tiberium Project @tweak none over an object whose model shows it disabled itself (C&C4's disabled look: the 21 Nov
+	// recordings show no mark over decommissioned units or structures in stasis)
+	if( disabledOtherwise && drawsDisabledLook() && !obj->isDisabledByType( DISABLED_UNDERPOWERED ) )
+	{
+		killIcon( ICON_DISABLED );
+	}
+	else if( disabledOtherwise ||
 		obj->isDisabledByType( DISABLED_UNDERPOWERED )
 		)
 	{

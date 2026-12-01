@@ -548,6 +548,10 @@ public:
 	// note that this is not the 'get' inverse of setDrawableOpacity, since stealthing can also affect the effective opacity!
 	Real getEffectiveOpacity() const { return m_explicitOpacity * m_effectiveStealthOpacity; }		///< get alpha/opacity value used to override defaults when drawing.
 	Real getExplicitOpacity() const { return m_explicitOpacity; }	///< Tiberium Project: setDrawableOpacity's, without stealth
+	/// Tiberium Project @feature whether its model shows it disabled itself (C&C4's disabled look, W3DModelDraw BuffLooks): then
+	/// Zero Hour's lightning over a disabled object is not drawn (C&C4 has none). Set by the draw each frame; not saved
+	void setDrawsDisabledLook( Bool on ) { m_drawsDisabledLook = on; }
+	Bool drawsDisabledLook() const { return m_drawsDisabledLook; }
 	void setEffectiveOpacity( Real pulseFactor, Real explicitOpacity = -1.0f );
 
 	// this is for the add'l pass fx which operates completely independently of the stealth opacity effects. Draw() does the fading every frame.
@@ -691,6 +695,7 @@ private:
 	TerrainDecalType m_terrainDecalType; ///<current decal in use by m_terrainDecal
 
 	Real m_explicitOpacity;			///< opacity level. 1.0f == Solid/Opaque.
+	Bool m_drawsDisabledLook;		///< Tiberium Project: see drawsDisabledLook
 	Real m_stealthOpacity;			///< <<minimum>> opacity due to stealth. pulse is between opaque and this
 	Real m_effectiveStealthOpacity;			///< opacity actually used to render with, after the pulse and stuff.
 

@@ -1481,7 +1481,7 @@ protected:
 		if( m_veterancyLevel > LEVEL_REGULAR && obj->getExperienceTracker() != nullptr && obj->getExperienceTracker()->isTrainable() )
 			obj->getExperienceTracker()->setMinVeterancyLevel( (VeterancyLevel)m_veterancyLevel, FALSE );
 		if( m_createFX != nullptr )
-			FXList::doFXObj( m_createFX, obj );
+			FXList::doFXNewObj( m_createFX, obj );	// (it was made this frame: see FXList::doFXNewObj)
 		// (held still, taking no orders, while it stands up: SAGE's StartingBusyTime with DisabledWhileBusy, C&C4's
 		// SetBusyState; and its condition for a while: SAGE's TempModelCondition, the vehicle raised from its husk
 		// standing up, the husk falling in)

@@ -2758,7 +2758,9 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 		// Tiberium Project @feature and C&C4's disabled look (its ShaderOverride_EMP) while it is EMP'd (a Crawler being
 		// decommissioned too), subdued, being sold, or paralyzed (C&C4's stasis field), as the 21 Nov recordings show
 		// decommissioned units and structures in stasis: dark, their house-coloured panels glowing
-		m_renderObject->Set_Disabled_Look(obj != nullptr && (target[0] > 0.0f || obj->isDisabledByType(DISABLED_PARALYZED)));
+		const Bool disabledLook = obj != nullptr && (target[0] > 0.0f || obj->isDisabledByType(DISABLED_PARALYZED));
+		m_renderObject->Set_Disabled_Look(disabledLook);
+		getDrawable()->setDrawsDisabledLook(disabledLook);	// (Zero Hour's lightning not over it)
 	}
 #endif
 

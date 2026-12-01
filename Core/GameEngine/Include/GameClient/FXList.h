@@ -175,6 +175,13 @@ public:
 
 	}
 
+	/// Tiberium Project @bugfix as doFXObj, for an object made this frame (an OCL's CreateFX): see doFXNewObj below
+	inline static void doFXNewObj(const FXList* fx, const Object* primary, const Object* secondary = nullptr)
+	{
+		if (fx)
+			fx->doFXNewObj(primary, secondary);
+	}
+
 
 
 protected:
@@ -191,6 +198,13 @@ protected:
 		Note that primary and/or secondary can be null, so you must check for this.
 	*/
 	void doFXObj(const Object* primary, const Object* secondary = nullptr) const;
+
+	/**
+		Tiberium Project @bugfix doFXObj for an object made this frame: its partition cells are only filled at the
+		partition's next update, so till then doFXObj takes it for shrouded and plays nothing (C&C4's effects played as
+		an object is made: Vein Detonation's cracks and cloud). Whether it is seen is judged by the cell it stands on
+	*/
+	void doFXNewObj(const Object* primary, const Object* secondary = nullptr) const;
 
 private:
 

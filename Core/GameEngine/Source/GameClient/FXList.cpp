@@ -1218,6 +1218,22 @@ void FXList::doFXObj(const Object* primary, const Object* secondary) const
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @bugfix see FXList.h
+void FXList::doFXNewObj(const Object* primary, const Object* secondary) const
+{
+	if (primary == nullptr)
+		return;
+
+	const Int playerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
+	if (!primary->isKindOf(KINDOF_ALWAYS_VISIBLE) && ThePartitionManager != nullptr
+		&& ThePartitionManager->getShroudStatusForPlayer(playerIndex, primary->getPosition()) != CELLSHROUD_CLEAR)
+		return;	// (where it stands is fogged or shrouded)
+
+	for (FXNuggetList::const_iterator it = m_nuggets.begin(); it != m_nuggets.end(); ++it)
+		(*it)->doFXObj(primary, secondary);
+}
+
 
 
 //-------------------------------------------------------------------------------------------------

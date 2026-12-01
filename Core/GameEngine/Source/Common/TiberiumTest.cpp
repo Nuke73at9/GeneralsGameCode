@@ -3667,6 +3667,11 @@ void TiberiumTest::update()
 				// (turned on whoever is nearest: Kane's Wrath's hallucinogen)
 				if ( o->testStatus( OBJECT_STATUS_DISSIDENT ) )
 					strlcat( hit, ", dissident", sizeof( hit ) );
+				// (disabled: an EMP's, a paralysis: C&C4's stasis field)
+				if ( o->isDisabledByType( DISABLED_EMP ) )
+					strlcat( hit, ", EMP'd", sizeof( hit ) );
+				if ( o->isDisabledByType( DISABLED_PARALYZED ) )
+					strlcat( hit, ", paralyzed", sizeof( hit ) );
 				// (unseen, or seen through it: Kane's Wrath's stealth)
 				if ( o->testStatus( OBJECT_STATUS_STEALTHED ) )
 					strlcat( hit, o->testStatus( OBJECT_STATUS_DETECTED ) ? ", stealthed (detected)" : ", stealthed", sizeof( hit ) );
