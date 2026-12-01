@@ -387,6 +387,8 @@ public:  // ********************************************************************
 	virtual void message( AsciiString stringManagerLabel, ... );///< display a message to the user
 	virtual void toggleMessages() { m_messagesOn = 1 - m_messagesOn; }	///< toggle messages on/off
 	virtual Bool isMessagesOn() { return m_messagesOn; }	///< are the display messages on
+	/// Tiberium Project @feature (the test) the text of the n-th newest message shown to the user (0 the newest)
+	UnicodeString getMessageText( Int n ) const { return n >= 0 && n < MAX_UI_MESSAGES ? m_uiMessages[ n ].fullText : UnicodeString(); }
 	void freeMessageResources();				///< free resources for the ui messages
 	void freeCustomUiResources();				///< free resources for custom ui elements
 	Color getMessageColor(Bool altColor) { return (altColor)?m_messageColor2:m_messageColor1; }

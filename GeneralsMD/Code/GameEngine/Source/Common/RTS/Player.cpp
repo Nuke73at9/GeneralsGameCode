@@ -4135,6 +4135,25 @@ Bool Player::isInCurrentSelection(const Object *obj) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature its current selection holds structures only, and at least one (several structures selected
+	together: C&C4's box of structures, with its command bar) */
+//-------------------------------------------------------------------------------------------------
+Bool Player::currentSelectionHoldsOnlyStructures()
+{
+	if (m_currentSelection == nullptr)
+		return FALSE;
+	const VecObjectPtr& all = m_currentSelection->getAllObjects();
+	if (all.empty())
+		return FALSE;
+	for (VecObjectPtr::const_iterator it = all.begin(); it != all.end(); ++it)
+	{
+		if (*it == nullptr || !(*it)->isKindOf(KINDOF_STRUCTURE))
+			return FALSE;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** addTypeOfProductionCostChange adds a production change to the typeof list */
 //-------------------------------------------------------------------------------------------------
 void Player::addKindOfProductionCostChange(	KindOfMaskType kindOf, Real percent )

@@ -2128,11 +2128,14 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** Tiberium Project @feature the tabs' keys (T, Y, U, I, O: C&C4's tabs in their places), after the command buttons' own
-		hotkeys (a selected factory's button with that key keeps it) */
+	/** Tiberium Project @feature the tabs' keys (T, Y, U, I, O: C&C4's tabs in their places) and W (the selection's kinds on
+		screen, again within a second across the map: C&C3's and C&C4's key), after the command buttons' own hotkeys (a
+		selected factory's button with that key keeps it) */
 	class TiberiumSidebarTranslator : public GameMessageTranslator
 	{
 	public:
+		TiberiumSidebarTranslator() : m_lastMatchMs( 0 ) {}
+
 		virtual GameMessageDisposition translateGameMessage( const GameMessage *msg ) override
 		{
 			if( msg->getType() != GameMessage::MSG_RAW_KEY_UP || s_window == nullptr || s_window->winIsHidden() )
@@ -2144,7 +2147,40 @@ namespace
 			for( Int slot = 0; slot < MAX_TAB_SLOTS; ++slot )
 				if( key == keys[slot] )
 					return chooseSlot( slot ) ? DESTROY_MESSAGE : KEEP_MESSAGE;
+			if( key == KEY_W && TheInGameUI != nullptr )
+			{
+				// (Zero Hour's own messages: "Selected across screen.", "Selected across map.", or that nothing is selected)
+				const UnsignedInt now = timeGetTime();
+				const Bool acrossMap = m_lastMatchMs != 0 && now - m_lastMatchMs <= MATCH_AGAIN_MS;
+				m_lastMatchMs = now;
+				if( acrossMap )
+					TheInGameUI->selectMatchingAcrossMap();
+				else
+					TheInGameUI->selectMatchingAcrossScreen();
+				return DESTROY_MESSAGE;
+			}
 			return KEEP_MESSAGE;
+		}
+
+	private:
+		enum { MATCH_AGAIN_MS = 1000 };
+		UnsignedInt m_lastMatchMs;	///< when W was last let go
+	};
+
+	//-----------------------------------------------------------------------------------------------
+	/** Tiberium Project @feature W's press, before Zero Hour's key map: its English map gives W to Select All Aircraft as
+		it is pressed; under C&C4's command bar W is C&C4's (on its release, above) */
+	class TiberiumSidebarKeyGuard : public GameMessageTranslator
+	{
+	public:
+		virtual GameMessageDisposition translateGameMessage( const GameMessage *msg ) override
+		{
+			if( msg->getType() != GameMessage::MSG_RAW_KEY_DOWN || msg->getArgument( 0 )->integer != KEY_W
+				|| s_window == nullptr || s_window->winIsHidden() )
+				return KEEP_MESSAGE;
+			if( ( msg->getArgument( 1 )->integer & ( KEY_STATE_CONTROL | KEY_STATE_SHIFT | KEY_STATE_ALT ) ) != 0 )
+				return KEEP_MESSAGE;
+			return DESTROY_MESSAGE;
 		}
 	};
 }
@@ -2222,6 +2258,11 @@ Bool TiberiumSidebar::powersOpen()
 GameMessageTranslator *TiberiumSidebar::makeTranslator()
 {
 	return MSGNEW( "GameClientSubsystem" ) TiberiumSidebarTranslator;
+}
+
+GameMessageTranslator *TiberiumSidebar::makeKeyGuard()
+{
+	return MSGNEW( "GameClientSubsystem" ) TiberiumSidebarKeyGuard;
 }
 
 //-------------------------------------------------------------------------------------------------

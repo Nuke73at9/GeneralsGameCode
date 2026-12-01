@@ -79,6 +79,15 @@ static Bool isSpawnPlacing()
 #endif
 }
 
+#if RTS_ZEROHOUR
+//-----------------------------------------------------------------------------
+// Tiberium Project @feature C&C4's selection in the world, with its command bar (TheGlobalData->m_tiberiumSidebar): a double
+// click on a kind selects it on screen, and again within a second across the map
+enum { MATCH_AGAIN_MS = 1000 };
+static const ThingTemplate *s_lastMatchKind = nullptr;	///< the kind last double clicked (only compared, never read)
+static UnsignedInt s_lastMatchMs = 0;
+#endif
+
 //-----------------------------------------------------------------------------
 static Bool currentlyLookingForSelection( )
 {
@@ -647,6 +656,20 @@ GameMessageDisposition SelectionTranslator::onMouseLeftDoubleClick(MAYBE_UNUSED 
 	if (pickedObj == nullptr || !pickedObj->isLocallyControlled())
 		return KEEP_MESSAGE;
 
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature with C&C4's command bar, a double click on the kind double clicked within the last second
+	// selects it across the map (a triple click does it too: its third click is a double click again); Alt and a double
+	// click still does at once
+	if (TheGlobalData->m_tiberiumSidebar)
+	{
+		const UnsignedInt now = timeGetTime();
+		if (s_lastMatchKind == pickedObj->getTemplate() && now - s_lastMatchMs <= MATCH_AGAIN_MS)
+			selectAcrossMap = TRUE;
+		s_lastMatchKind = pickedObj->getTemplate();
+		s_lastMatchMs = now;
+	}
+#endif
+
 	// Ok. The logic is a little bit weird here. What we need to do is deselect everything
 	// except for this one picked thing. Store off the old selection, pick the single clicked thing.
 	// Then if
@@ -835,6 +858,16 @@ GameMessageDisposition SelectionTranslator::onMouseLeftClick(MAYBE_UNUSED const 
 			}
 		}
 
+#if RTS_ZEROHOUR
+		// Tiberium Project @feature with C&C4's command bar, a box holding none of the player's units selects the player's
+		// structures in it (Zero Hour's box picks a structure only alone); with a unit of the player's in it, it still
+		// selects the units only. As a click on a structure, it starts a new selection.
+		if ( !si.selectMineBuildings && !isPoint && si.newCountMineBuildings == si.newCountMine && TheGlobalData->m_tiberiumSidebar )
+		{
+			addToGroup = FALSE;
+			si.selectMineBuildings = TRUE;
+		}
+#endif
 	}
 	else if (si.newCountEnemies > 0 && si.newCountCivilians > 0 && si.newCountFriends > 0)
 	{

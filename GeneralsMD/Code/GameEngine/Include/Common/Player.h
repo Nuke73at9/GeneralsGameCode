@@ -656,6 +656,9 @@ public:
 	/// Tiberium Project @feature the object is in its current selection (a C&C3 squad selected through another of its soldiers)
 	Bool isInCurrentSelection(const Object *obj) const;
 
+	/// Tiberium Project @feature its current selection holds structures only (and something): C&C4's box of structures
+	Bool currentSelectionHoldsOnlyStructures();
+
 	// return the requested hotkey squad
 	Squad *getHotkeySquad(Int squadNumber);
 

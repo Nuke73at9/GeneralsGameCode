@@ -84,6 +84,8 @@ public:
 	/// the cog tab shown (the radar panel's Powers button), and whether it is
 	static void openPowers();
 	static Bool powersOpen();
-	/// the tabs' keys (after the command buttons' hotkeys)
+	/// the tabs' keys and W, C&C4's matching selection (after the command buttons' hotkeys)
 	static GameMessageTranslator *makeTranslator();
+	/// W's press kept from Zero Hour's key map (its Select All Aircraft) while the command bar is up
+	static GameMessageTranslator *makeKeyGuard();
 };

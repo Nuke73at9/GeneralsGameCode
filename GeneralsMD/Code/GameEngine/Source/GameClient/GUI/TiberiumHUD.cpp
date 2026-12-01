@@ -1523,7 +1523,10 @@ namespace
 			// the lit kind's card lit, its portrait and name at the left (its abilities in the slots: the control bar shows
 			// its commands); more than a page of kinds, the page arrows
 			UnicodeString head;
-			head.format( L"%d selected, %d kinds", s_selected, (Int)s_groups.size() );
+			if( s_groups.size() == 1 )
+				head.format( L"%d selected", s_selected );
+			else
+				head.format( L"%d selected, %d kinds", s_selected, (Int)s_groups.size() );
 			drawText( s_name, head, L.px + (Int)( 18.0f * s ), L.py + (Int)( 11.0f * s ), a.text );
 			if( s_groups.size() > 1 )
 			{

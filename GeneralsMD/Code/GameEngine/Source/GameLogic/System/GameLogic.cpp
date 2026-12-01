@@ -3071,6 +3071,22 @@ Bool GameLogic::isIntroMoviePlaying()
 }
 
 // ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature each player of the mask has a current selection of structures only (and at least one) */
+// ------------------------------------------------------------------------------------------------
+static Bool selectionHoldsOnlyStructures( PlayerMaskType playerMask )
+{
+	Bool any = FALSE;
+	for( PlayerMaskType mask = playerMask; mask; )
+	{
+		Player *player = ThePlayerList->getEachPlayerFromMask( mask );
+		if( player == nullptr || !player->currentSelectionHoldsOnlyStructures() )
+			return FALSE;
+		any = TRUE;
+	}
+	return any;
+}
+
+// ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
 void GameLogic::selectObject(Object *obj, Bool createNewSelection, PlayerMaskType playerMask, Bool affectClient)
 {
@@ -3096,7 +3112,11 @@ void GameLogic::selectObject(Object *obj, Bool createNewSelection, PlayerMaskTyp
 		}
 	}
 
-	if (!obj->isMassSelectable() && !createNewSelection)
+	// Tiberium Project @feature with C&C4's command bar (the mod's data, the same for every player), several of a player's
+	// structures make a selection together, as C&C4's box selects them (SelectionXlat); a structure still joins no units
+	const Bool structureWithStructures = TheGlobalData->m_tiberiumSidebar && obj->isSelectable() && obj->isKindOf( KINDOF_STRUCTURE )
+		&& !createNewSelection && selectionHoldsOnlyStructures( playerMask );
+	if (!obj->isMassSelectable() && !createNewSelection && !structureWithStructures)
 	{
 		DEBUG_LOG(("GameLogic::selectObject() - Object attempted to be added to selection, but isn't mass-selectable."));
 		return;

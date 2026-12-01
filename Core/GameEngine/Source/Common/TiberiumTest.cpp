@@ -2015,8 +2015,13 @@ void TiberiumTest::update()
 				}
 #endif
 			}
-			log( "frame %d: ui: selection: shown%s; ordered%s", (int)s_frame, shown.empty() ? " none" : shown.c_str(),
-				held.empty() ? " none" : held.c_str() );
+			// (and, in Zero Hour, the newest message shown to the player: "Selected across screen.")
+			AsciiString said;
+#if RTS_ZEROHOUR
+			said.translate( TheInGameUI->getMessageText( 0 ) );
+#endif
+			log( "frame %d: ui: selection: shown%s; ordered%s; message \"%s\"", (int)s_frame, shown.empty() ? " none" : shown.c_str(),
+				held.empty() ? " none" : held.c_str(), said.str() );
 		}
 		else if ( step.action == "repair" && TheGameLogic != nullptr )
 		{
@@ -3567,12 +3572,19 @@ void TiberiumTest::update()
 			up->appendIntegerArgument( 0 );
 			log( "frame %d: ui: right click at %d,%d", (int)s_frame, (int)at.x, (int)at.y );
 		}
-		else if ( step.action == "clickon" && TheMessageStream != nullptr && TheTacticalView != nullptr && TheGameLogic != nullptr )
+		else if ( ( step.action == "clickon" || step.action == "dclickon" ) && TheMessageStream != nullptr && TheTacticalView != nullptr && TheGameLogic != nullptr )
 		{
 			// Tiberium Project @feature (the test) "clickon=Template": a player's left click on the first of that kind, anyone's,
-			// at its middle (the selection's order on it: an engineer sent into a husk or a building, with its voice)
+			// at its middle (the selection's order on it: an engineer sent into a husk or a building, with its voice);
+			// "clickon=#k": on the k-th spawned object; "dclickon=...": a double click there, as the mouse sends it (a click,
+			// then a double click's press and release)
 			const Object *on = nullptr;
-			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && on == nullptr; o = o->getNextObject() )
+			if ( step.arg.size() > 1 && step.arg[0] == '#' )
+			{
+				const Int k = atoi( step.arg.c_str() + 1 );
+				on = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			}
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && on == nullptr && step.arg[0] != '#'; o = o->getNextObject() )
 			{
 				if ( !o->isEffectivelyDead() && !o->isDestroyed() && o->getTemplate()->getName().compareNoCase( step.arg.c_str() ) == 0 )
 					on = o;
@@ -3602,12 +3614,66 @@ void TiberiumTest::update()
 				up->appendPixelArgument( at );
 				up->appendIntegerArgument( 0 );
 				up->appendIntegerArgument( 0 );
+				if ( step.action == "dclickon" )
+				{
+					GameMessage *twice = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK );
+					twice->appendPixelArgument( at );
+					twice->appendIntegerArgument( 0 );
+					twice->appendIntegerArgument( 0 );
+					GameMessage *up2 = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP );
+					up2->appendPixelArgument( at );
+					up2->appendIntegerArgument( 0 );
+					up2->appendIntegerArgument( 0 );
+				}
 			}
 			// (and what a click there picks, and whether it is masked: what the order is given on)
 			Drawable *hit = on != nullptr ? TheTacticalView->pickDrawable( &at, FALSE, PICK_TYPE_SELECTABLE ) : nullptr;
-			log( "frame %d: ui: click on %s at %d,%d%s: picks %s%s", (int)s_frame, step.arg.c_str(), (int)at.x, (int)at.y,
+			log( "frame %d: ui: %s on %s at %d,%d%s: picks %s%s", (int)s_frame, step.action == "dclickon" ? "double click" : "click",
+				step.arg.c_str(), (int)at.x, (int)at.y,
 				on != nullptr ? "" : " (none)", hit != nullptr && hit->getObject() != nullptr ? hit->getObject()->getTemplate()->getName().str() : "nothing",
 				on != nullptr && on->getStatusBits().test( OBJECT_STATUS_MASKED ) ? ", masked" : "" );
+		}
+		else if ( step.action == "boxon" && TheMessageStream != nullptr && TheTacticalView != nullptr && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test) "boxon=k,j": a player's box (a left drag) about the k-th to the j-th spawned
+			// objects, 24 pixels past where they stand on screen each way, as the mouse sends it: pressed at one corner, let go
+			// at the other (the translators make the box's click of them)
+			Int k = -1, j = -1;
+			sscanf( step.arg.c_str(), "%d,%d", &k, &j );
+			ICoord2D lo, hi;
+			lo.x = lo.y = hi.x = hi.y = 0;
+			Int n = 0;
+			for ( Int i = k; i >= 0 && i <= j && i < (Int)s_spawned.size(); ++i )
+			{
+				const Object *o = TheGameLogic->findObjectByID( s_spawned[i] );
+				ICoord2D at;
+				if ( o == nullptr || !TheTacticalView->worldToScreen( o->getPosition(), &at ) )
+					continue;
+				lo.x = n == 0 || at.x < lo.x ? at.x : lo.x;
+				lo.y = n == 0 || at.y < lo.y ? at.y : lo.y;
+				hi.x = n == 0 || at.x > hi.x ? at.x : hi.x;
+				hi.y = n == 0 || at.y > hi.y ? at.y : hi.y;
+				++n;
+			}
+			if ( n > 0 )
+			{
+				lo.x -= 24;
+				lo.y -= 24;
+				hi.x += 24;
+				hi.y += 24;
+				if ( TheMouse != nullptr )
+					TheMouse->setPosition( hi.x, hi.y );
+				GameMessage *down = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN );
+				down->appendPixelArgument( lo );
+				down->appendIntegerArgument( 0 );
+				down->appendIntegerArgument( 0 );
+				GameMessage *up = TheMessageStream->appendMessage( GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_UP );
+				up->appendPixelArgument( hi );
+				up->appendIntegerArgument( 0 );
+				up->appendIntegerArgument( 0 );
+			}
+			log( "frame %d: ui: box about spawned %d to %d: %d,%d to %d,%d (%d on screen)", (int)s_frame, (int)k, (int)j,
+				(int)lo.x, (int)lo.y, (int)hi.x, (int)hi.y, (int)n );
 		}
 #endif
 		else if ( step.action == "sell" )
