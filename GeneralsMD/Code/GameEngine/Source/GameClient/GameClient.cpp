@@ -34,6 +34,7 @@
 #include "Common/TiberiumTest.h"	// Tiberium Project
 #include "GameClient/TiberiumStartView.h"	// Tiberium Project
 #include "GameClient/TiberiumSidebar.h"	// Tiberium Project
+#include "GameClient/TiberiumHUD.h"	// Tiberium Project
 #include "GameClient/GameClient.h"
 #include "GameClient/FXList.h"	// Tiberium Project (the dynamic decals)
 
@@ -302,6 +303,8 @@ void GameClient::init()
 
 		// since we only allocate one of each, don't bother pooling 'em
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") WindowTranslator,     10 );
+		// Tiberium Project @feature the HUD's Tab (the selection panel's lit kind), before the key map's Diplomacy
+		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( TiberiumHUD::makeTranslator(), 15 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") MetaEventTranslator,	20 );
 		m_translators[ m_numTranslators++ ] =	TheMessageStream->attachTranslator( MSGNEW("GameClientSubsystem") HotKeyTranslator,	25 );
 		// Tiberium Project @feature C&C4's command bar tabs: their keys, after the command buttons' hotkeys

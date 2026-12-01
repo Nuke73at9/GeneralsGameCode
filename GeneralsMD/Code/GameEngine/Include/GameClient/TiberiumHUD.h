@@ -26,8 +26,11 @@
 //     with the money, power and support points in its top boxes
 //   - at the bottom in the middle, C&C4's selection panel, in its art (GDI's blue, Nod's red): the
 //     selected unit's portrait, name and kind, its health, shield and rank, what it is; three of its
-//     abilities in the slots at the panel's right; several kinds selected: a picture of each kind and
-//     how many (a click keeps only that kind)
+//     abilities in the slots at the panel's right; several kinds selected: a card for each kind, how many
+//     and their health (a click keeps only that kind, Ctrl and a click drops it, Shift and a click drops
+//     one of it), one kind lit (Tab and Shift+Tab step it), its portrait shown and the control bar showing
+//     its commands and abilities; one of the player's structures: its production with a bar, and its own
+//     Rally, Sell and Power buttons along its card's foot
 //   - under it, C&C4's experience bar as the tier bar (the player's tier: the Tech Up upgrades, and the
 //     one being researched)
 // Tiberium Project @feature with C&C4's command bar tabs, the selection's other commands and its stances
@@ -43,6 +46,9 @@
 
 #pragma once
 
+#include "Common/GameType.h"
+
+class GameMessageTranslator;
 class GameWindow;
 class UnicodeString;
 
@@ -93,4 +99,9 @@ public:
 	static Bool getPowerLine( Int i, UnicodeString *line );
 	/// Zero Hour's windows the HUD moved into a window that is going away go back to the HUD's keeping first
 	static void releaseWindows( GameWindow *parent );
+	/// Tiberium Project @feature several kinds selected: the lit kind's first drawable, which the control bar evaluates its
+	/// commands for (as for an angry mob's nexus); else none
+	static DrawableID getActiveDrawable();
+	/// Tab and Shift+Tab: the lit kind (before Zero Hour's key map)
+	static GameMessageTranslator *makeTranslator();
 };

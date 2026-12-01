@@ -1791,6 +1791,16 @@ void InGameUI::triggerDoubleClickAttackMoveGuardHint()
 //-------------------------------------------------------------------------------------------------
 
 
+//-------------------------------------------------------------------------------------------------
+DrawableID InGameUI::getSoloNexusSelectedDrawableID()
+{
+	if( m_soloNexusSelectedDrawableID != INVALID_DRAWABLE_ID )
+		return m_soloNexusSelectedDrawableID;
+	// Tiberium Project @feature with the HUD, several kinds selected: the control bar shows the lit kind's commands and
+	// abilities (its first's), as it shows an angry mob's nexus's (none without the HUD)
+	return TiberiumHUD::getActiveDrawable();
+}
+
 void InGameUI::evaluateSoloNexus( Drawable *newlyAddedDrawable )
 {
 

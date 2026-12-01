@@ -53,12 +53,15 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GadgetPushButton.h"
+#include "GameClient/GameClient.h"
 #include "GameClient/GameFont.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Image.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/KeyDefs.h"
+#include "GameClient/Keyboard.h"
 #include "GameClient/Mouse.h"
 #include "GameClient/View.h"
 #include "GameLogic/GameLogic.h"
@@ -82,7 +85,10 @@ namespace
 		SLOT_COUNT = 3,		///< C&C4's ability slots
 		BUTTON_COUNT = 5,
 		BUTTON_ZONES = 4,		///< C&C4's zones shown over the world (a game with zones only)
-		MAX_GROUPS = 14
+		MAX_GROUPS = 24,
+		GROUPS_PER_LINE = 6,	///< Tiberium Project @feature the selection panel's cards: six a line, two lines a page
+		GROUPS_PER_PAGE = 12,
+		MAX_STRUCTURE_BUTTONS = 4	///< ... a structure's own buttons on its card (Rally, Repair, Sell, Power)
 	};
 
 	/// the column's buttons: Zero Hour's own (their clicks are sent as if on them)
@@ -169,6 +175,13 @@ namespace
 	ObjectID s_viewed = INVALID_ID;		///< the one object shown (one selected)
 	Int s_hoverButton = -1;
 	Int s_hoverGroup = -1;
+	/// Tiberium Project @feature the selection panel (the user's design, 1/12): the lit kind of several (its abilities and
+	/// portrait shown, Tab for the next), the page of cards shown, and a structure's own buttons on its card (Zero Hour's
+	/// command windows by index, their labels)
+	const ThingTemplate *s_activeKind = nullptr;
+	Int s_groupPage = 0;
+	Bool s_tabDown = FALSE;
+	std::vector<Int> s_structureButtons;
 	// Tiberium Project @feature the stance buttons (in the sidebar's Orders tab): the stances the selected units can take
 	// between them, the one they are all in (-1: mixed or none), the one under the mouse (tests: its line)
 	UnsignedInt s_stanceMask = 0;
@@ -331,13 +344,34 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** a kind's tile (several kinds selected) */
-	void groupRect( const HUDLayout &L, Int i, Int *x, Int *y, Int *size )
+	/** a kind's card (several kinds selected), by its place on the page: right of the lit kind's portrait */
+	void groupRect( const HUDLayout &L, Int slot, Int *x, Int *y, Int *size )
 	{
-		const Int perLine = 7;
-		*size = (Int)( 50.0f * L.s );
-		*x = L.px + (Int)( ( 16.0f + 54.0f * ( i % perLine ) ) * L.s );
-		*y = L.py + (Int)( ( 32.0f + 54.0f * ( i / perLine ) ) * L.s );
+		*size = (Int)( 42.0f * L.s );
+		*x = L.px + (Int)( ( 120.0f + 46.0f * ( slot % GROUPS_PER_LINE ) ) * L.s );
+		*y = L.py + (Int)( ( 34.0f + 46.0f * ( slot / GROUPS_PER_LINE ) ) * L.s );
+	}
+
+	/// Tiberium Project @feature the cards' page arrows, at the header's right (0 the page before, 1 the next)
+	void pageRect( const HUDLayout &L, Int next, Int *x, Int *y, Int *size )
+	{
+		*size = (Int)( 16.0f * L.s );
+		*x = L.px + (Int)( ( next ? 382.0f : 330.0f ) * L.s );
+		*y = L.py + (Int)( 12.0f * L.s );
+	}
+
+	/// Tiberium Project @feature a structure's own buttons on its card, along its foot
+	void structureButtonRect( const HUDLayout &L, Int i, Int *x, Int *y, Int *w, Int *h )
+	{
+		*w = (Int)( 60.0f * L.s );
+		*h = (Int)( 20.0f * L.s );
+		*x = L.px + (Int)( ( 120.0f + 64.0f * i ) * L.s );
+		*y = L.py + (Int)( 116.0f * L.s );
+	}
+
+	Int groupPages()
+	{
+		return max( 1, ( (Int)s_groups.size() + GROUPS_PER_PAGE - 1 ) / GROUPS_PER_PAGE );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -621,7 +655,7 @@ namespace
 		for( DrawableList::const_iterator it = selected->begin(); it != selected->end(); ++it )
 		{
 			const Object *obj = ( *it )->getObject();
-			if( obj == nullptr || obj->isEffectivelyDead() )
+			if( obj == nullptr || obj->isEffectivelyDead() || obj->isKindOf( KINDOF_IGNORED_IN_GUI ) )
 				continue;
 			++s_selected;
 			// (Tiberium Project: the stances of the player's own selected units)
@@ -658,21 +692,75 @@ namespace
 		}
 		if( s_selected != 1 )
 			s_viewed = INVALID_ID;
+		// Tiberium Project @feature the lit kind: kept while it is selected, else the first; its page shown
+		Int active = -1;
+		for( size_t i = 0; i < s_groups.size() && active < 0; ++i )
+			if( s_groups[i].kind == s_activeKind )
+				active = (Int)i;
+		if( s_groups.size() < 2 )
+			active = -1;
+		else if( active < 0 )
+		{
+			// (first lit: the first kind that is not a structure, as a mixed selection's commands are the units')
+			active = 0;
+			for( Int i = (Int)s_groups.size() - 1; i >= 0; --i )
+				if( !s_groups[i].kind->isKindOf( KINDOF_STRUCTURE ) )
+					active = i;
+		}
+		const ThingTemplate *kind = active >= 0 ? s_groups[active].kind : nullptr;
+		if( kind != s_activeKind )
+		{
+			s_activeKind = kind;
+			if( active >= 0 )
+				s_groupPage = active / GROUPS_PER_PAGE;
+			// (the control bar shows the lit kind's commands: TiberiumHUD::getActiveDrawable)
+			if( TheControlBar != nullptr )
+				TheControlBar->markUIDirty();
+		}
+		s_groupPage = max( 0, min( s_groupPage, groupPages() - 1 ) );
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** a click on a kind's tile: only that kind stays selected (a right click: all but it) */
-	void keepKind( Int g, Bool drop )
+	/** Tiberium Project @feature the lit kind stepped (Tab, Shift+Tab): the control bar turns to its commands */
+	void stepActive( Int by )
+	{
+		if( s_groups.size() < 2 )
+			return;
+		Int active = 0;
+		for( size_t i = 0; i < s_groups.size(); ++i )
+			if( s_groups[i].kind == s_activeKind )
+				active = (Int)i;
+		const Int n = (Int)s_groups.size();
+		active = ( ( active + by ) % n + n ) % n;
+		s_activeKind = s_groups[active].kind;
+		s_groupPage = active / GROUPS_PER_PAGE;
+		if( TheControlBar != nullptr )
+			TheControlBar->markUIDirty();
+	}
+
+	//-----------------------------------------------------------------------------------------------
+	/** a click on a kind's card: only that kind stays selected (Ctrl and a click, or a right click: all but it;
+		Tiberium Project @feature Shift and a click: one of that kind fewer, its last) */
+	void keepKind( Int g, Bool drop, Bool dropOne = FALSE )
 	{
 		if( g < 0 || g >= (Int)s_groups.size() )
 			return;
 		const ThingTemplate *kind = s_groups[g].kind;
 		std::vector<Drawable *> keep;
 		const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+		Drawable *last = nullptr;
 		for( DrawableList::const_iterator it = selected->begin(); it != selected->end(); ++it )
 		{
 			const Object *obj = ( *it )->getObject();
-			if( obj != nullptr && ( obj->getTemplate() == kind ) != drop )
+			if( obj != nullptr && obj->getTemplate() == kind )
+				last = *it;
+		}
+		for( DrawableList::const_iterator it = selected->begin(); it != selected->end(); ++it )
+		{
+			const Object *obj = ( *it )->getObject();
+			if( obj == nullptr )
+				continue;
+			if( dropOne ? *it != last : ( obj->getTemplate() == kind ) != drop )
 				keep.push_back( *it );
 		}
 		if( keep.empty() )
@@ -694,6 +782,7 @@ namespace
 	{
 		s_row.clear();
 		s_slots.clear();
+		s_structureButtons.clear();
 		static const NameKeyType commandWindowID = NAMEKEY( "ControlBar.wnd:CommandWindow" );
 		GameWindow *commands = TheWindowManager->winGetWindowFromId( nullptr, commandWindowID );
 		if( commands == nullptr || commands->winIsHidden() )
@@ -740,6 +829,39 @@ namespace
 		s_row.insert( s_row.end(), extra.begin(), extra.end() );
 		if( (Int)s_row.size() > MAX_COMMANDS_PER_SET )
 			s_row.resize( MAX_COMMANDS_PER_SET );
+		// Tiberium Project @feature one of the player's structures: its own buttons on its card too (Rally, Sell, Power), in
+		// that order (they stay in the Orders tab: the card's press them)
+		if( viewed != nullptr && viewed->isKindOf( KINDOF_STRUCTURE ) && viewed->getControllingPlayer() == localPlayer() )
+		{
+			static const GUICommandType order[3] = { GUI_COMMAND_SET_RALLY_POINT, GUI_COMMAND_SELL, GUI_COMMAND_TOGGLE_OVERCHARGE };
+			for( Int k = 0; k < 3; ++k )
+			{
+				for( size_t i = 0; i < s_row.size() && (Int)s_structureButtons.size() < MAX_STRUCTURE_BUTTONS; ++i )
+				{
+					const CommandButton *b = (const CommandButton *)GadgetButtonGetData( TheControlBar->getCommandWindow( s_row[i] ) );
+					if( b != nullptr && b->getCommandType() == order[k] )
+						s_structureButtons.push_back( s_row[i] );
+				}
+			}
+		}
+	}
+
+	/// a structure's button on its card: its name
+	UnicodeString structureButtonLabel( Int window )
+	{
+		const CommandButton *b = (const CommandButton *)GadgetButtonGetData( TheControlBar->getCommandWindow( window ) );
+		const GUICommandType type = b != nullptr ? b->getCommandType() : GUI_COMMAND_NONE;
+		return plain( type == GUI_COMMAND_SET_RALLY_POINT ? "Rally" : ( type == GUI_COMMAND_SELL ? "Sell" : "Power" ) );
+	}
+
+	/// a structure's button on its card pressed: its Zero Hour button, as if it were clicked
+	void pressStructureButton( Int k )
+	{
+		if( k < 0 || k >= (Int)s_structureButtons.size() )
+			return;
+		GameWindow *win = TheControlBar->getCommandWindow( s_structureButtons[k] );
+		if( win != nullptr && win->winGetEnabled() )
+			TheWindowManager->winSendSystemMsg( win->winGetOwner(), GBM_SELECTED, (WindowMsgData)win, 0 );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -1302,6 +1424,12 @@ namespace
 					}
 					drawText( s_text, line, x, y, a.textDim );
 					rankLine = TRUE;
+					// Tiberium Project @feature how far on, a bar under the line
+					const Int barY = y + s_text->getFont()->height + 1, barH = max( 3, (Int)( 4.0f * s ) ), barW = (Int)( 200.0f * s );
+					TheDisplay->drawFillRect( x, barY, barW, barH, GameMakeColor( 0, 0, 0, 200 ) );
+					TheDisplay->drawFillRect( x, barY, (Int)( barW * min( 100.0f, max( 0.0f, e->getPercentComplete() ) ) / 100.0f ), barH,
+						GameMakeColor( 255, 214, 90, 255 ) );
+					y += barH + 2;
 				}
 			}
 			if( rankLine )
@@ -1314,7 +1442,8 @@ namespace
 				const UnicodeString text = TheGameText->fetch( b->getDescriptionLabel() );
 				s_body->setWordWrap( 0 );	// (its own lines: the string must not fold them again)
 				const Int lineH = s_body->getFont() != nullptr ? s_body->getFont()->height + 1 : 12;
-				const Int bottom = L.py + (Int)( 138.0f * s );
+				// (above a structure's own buttons, when it has any)
+				const Int bottom = L.py + (Int)( ( s_structureButtons.empty() ? 138.0f : 112.0f ) * s );
 				const Int width = textRight - textX;
 				UnicodeString lineText, word;
 				const WideChar *c = text.str();
@@ -1378,34 +1507,92 @@ namespace
 					y += lineH;
 				}
 			}
+			// Tiberium Project @feature a structure's own buttons along the card's foot
+			for( size_t k = 0; k < s_structureButtons.size(); ++k )
+			{
+				Int bx, by, bw, bh;
+				structureButtonRect( L, (Int)k, &bx, &by, &bw, &bh );
+				GameWindow *win = TheControlBar->getCommandWindow( s_structureButtons[k] );
+				const Bool usable = win != nullptr && win->winGetEnabled();
+				drawPlate( a, bx, by, bw, bh, structureButtonLabel( s_structureButtons[k] ), usable, usable && s_hoverGroup == 120 + (Int)k, FALSE );
+			}
 		}
 		else if( !s_groups.empty() )
 		{
-			// several selected: each kind's picture and how many
+			// several selected: a card each kind, its picture, how many and their health together; Tiberium Project @feature
+			// the lit kind's card lit, its portrait and name at the left (its abilities in the slots: the control bar shows
+			// its commands); more than a page of kinds, the page arrows
 			UnicodeString head;
-			head.format( L"%d selected", s_selected );
-			drawText( s_name, head, L.px + (Int)( 18.0f * s ), L.py + (Int)( 12.0f * s ), a.text );
+			head.format( L"%d selected, %d kinds", s_selected, (Int)s_groups.size() );
+			drawText( s_name, head, L.px + (Int)( 18.0f * s ), L.py + (Int)( 11.0f * s ), a.text );
+			if( s_groups.size() > 1 )
+			{
+				const UnicodeString tab = plain( "Tab: next kind" );
+				s_text->setText( tab );
+				drawText( s_text, tab, L.px + (Int)( 228.0f * s ), L.py + (Int)( 14.0f * s ), GameMakeColor( 255, 214, 90, 255 ) );
+			}
+			if( groupPages() > 1 )
+			{
+				for( Int next = 0; next < 2; ++next )
+				{
+					Int ax, ay, as;
+					pageRect( L, next, &ax, &ay, &as );
+					const Int cx = ax + as / 2, cy = ay + as / 2, r = as / 3;
+					for( Int k = 0; k < r; ++k )
+					{
+						const Int xx = next ? cx - r / 2 + k : cx + r / 2 - k;
+						TheDisplay->drawLine( xx, cy - ( r - k ), xx, cy + ( r - k ), 1.0f, s_hoverGroup == 110 + next ? a.text : a.accent );
+					}
+				}
+				UnicodeString pg;
+				pg.format( L"%d/%d", s_groupPage + 1, groupPages() );
+				s_text->setText( pg );
+				drawText( s_text, pg, L.px + (Int)( 350.0f * s ), L.py + (Int)( 14.0f * s ), a.text );
+			}
+			// the lit kind's portrait and name
+			const Group *lit = nullptr;
 			for( size_t i = 0; i < s_groups.size(); ++i )
+				if( s_groups[i].kind == s_activeKind )
+					lit = &s_groups[i];
+			if( lit == nullptr )
+				lit = &s_groups[0];
+			const Image *litPortrait = portraitOf( lit->kind );
+			TheDisplay->drawFillRect( px, py, ps, ps, GameMakeColor( 2, 8, 14, 200 ) );
+			if( litPortrait != nullptr )
+				TheDisplay->drawImage( litPortrait, px + 2, py + 2, px + ps - 2, py + ps - 2 );
+			TheDisplay->drawOpenRect( px, py, ps, ps, 1.0f, a.accent );
+			UnicodeString litName = nameOf( lit->kind );
+			s_text->setText( litName );
+			while( s_text->getWidth() > ps && litName.getLength() > 1 )
+			{
+				litName.removeLastChar();
+				s_text->setText( litName );
+			}
+			drawText( s_text, litName, px, py + ps + (Int)( 2.0f * s ), GameMakeColor( 255, 214, 90, 255 ) );
+			const Int first = s_groupPage * GROUPS_PER_PAGE;
+			for( Int i = first; i < (Int)s_groups.size() && i < first + GROUPS_PER_PAGE; ++i )
 			{
 				Int gx, gy, gs;
-				groupRect( L, (Int)i, &gx, &gy, &gs );
+				groupRect( L, i - first, &gx, &gy, &gs );
 				const Group &g = s_groups[i];
+				const Bool on = &g == lit && s_groups.size() > 1;
 				const Image *portrait = portraitOf( g.kind );
-				TheDisplay->drawFillRect( gx, gy, gs, gs, GameMakeColor( 2, 8, 14, 200 ) );
+				TheDisplay->drawFillRect( gx, gy, gs, gs, on ? GameMakeColor( 60, 48, 8, 230 ) : GameMakeColor( 2, 8, 14, 200 ) );
 				if( portrait != nullptr )
 					TheDisplay->drawImage( portrait, gx + 1, gy + 1, gx + gs - 1, gy + gs - 1 );
 				const Real frac = g.count > 0 ? g.health / g.count : 0.0f;
-				const Int hb = max( 2, gs / 14 );
+				const Int hb = max( 2, gs / 12 );
 				TheDisplay->drawFillRect( gx + 1, gy + gs - hb - 1, gs - 2, hb, GameMakeColor( 0, 0, 0, 200 ) );
 				TheDisplay->drawFillRect( gx + 1, gy + gs - hb - 1, (Int)( ( gs - 2 ) * frac ), hb,
 					frac > 0.5f ? GameMakeColor( 80, 220, 110, 255 ) : ( frac > 0.25f ? GameMakeColor( 240, 200, 60, 255 ) : GameMakeColor( 230, 60, 50, 255 ) ) );
-				TheDisplay->drawOpenRect( gx, gy, gs, gs, (Int)i == s_hoverGroup ? 2.0f : 1.0f, (Int)i == s_hoverGroup ? a.text : a.accent );
+				const Color edge = on ? GameMakeColor( 255, 214, 90, 255 ) : ( i == s_hoverGroup ? a.text : a.accent );
+				TheDisplay->drawOpenRect( gx, gy, gs, gs, on || i == s_hoverGroup ? 2.0f : 1.0f, edge );
 				if( g.count > 1 )
 				{
+					// (how many, at its top left as C&C4's cards have it)
 					UnicodeString n;
 					n.format( L"%d", g.count );
-					s_text->setText( n );
-					drawText( s_text, n, gx + gs - s_text->getWidth() - 3, gy + 2, a.text );
+					drawText( s_text, n, gx + 3, gy + 1, a.text );
 				}
 			}
 		}
@@ -1747,7 +1934,8 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** what of the panel is at a point: a kind's tile (0..), the portrait (100), the panel (200), else -1 */
+	/** what of the panel is at a point: a kind's card (0..), the portrait (100), Tiberium Project @feature the cards' page
+		arrows (110, 111), a structure's own buttons (120..), the panel (200), else -1 */
 	Int panelHit( Int mx, Int my )
 	{
 		HUDLayout L;
@@ -1756,6 +1944,13 @@ namespace
 			return -1;
 		if( s_viewed != INVALID_ID )
 		{
+			for( size_t k = 0; k < s_structureButtons.size(); ++k )
+			{
+				Int x, y, w, h;
+				structureButtonRect( L, (Int)k, &x, &y, &w, &h );
+				if( mx >= x && mx < x + w && my >= y && my < y + h )
+					return 120 + (Int)k;
+			}
 			Int x, y, size;
 			portraitRect( L, &x, &y, &size );
 			if( mx >= x && mx < x + size && my >= y && my < y + size )
@@ -1763,19 +1958,27 @@ namespace
 		}
 		else
 		{
-			for( size_t i = 0; i < s_groups.size(); ++i )
+			const Int first = s_groupPage * GROUPS_PER_PAGE;
+			for( Int i = first; i < (Int)s_groups.size() && i < first + GROUPS_PER_PAGE; ++i )
 			{
 				Int x, y, size;
-				groupRect( L, (Int)i, &x, &y, &size );
+				groupRect( L, i - first, &x, &y, &size );
 				if( mx >= x && mx < x + size && my >= y && my < y + size )
-					return (Int)i;
+					return i;
+			}
+			for( Int next = 0; next < 2 && groupPages() > 1; ++next )
+			{
+				Int x, y, size;
+				pageRect( L, next, &x, &y, &size );
+				if( mx >= x && mx < x + size && my >= y && my < y + size )
+					return 110 + next;
 			}
 		}
 		return 200;
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	void clickPanel( Int hit, Bool right )
+	void clickPanel( Int hit, Bool right, Bool ctrl = FALSE, Bool shift = FALSE )
 	{
 		if( hit == 100 )
 		{
@@ -1784,8 +1987,23 @@ namespace
 			if( obj != nullptr && TheTacticalView != nullptr )
 				TheTacticalView->lookAt( obj->getPosition() );
 		}
+		else if( hit == 110 || hit == 111 )
+		{
+			// Tiberium Project @feature the cards' pages
+			const Int n = groupPages();
+			s_groupPage = ( s_groupPage + ( hit == 111 ? 1 : -1 ) + n ) % n;
+		}
+		else if( hit >= 120 && hit < 120 + MAX_STRUCTURE_BUTTONS )
+		{
+			if( !right )
+				pressStructureButton( hit - 120 );
+		}
 		else if( hit >= 0 && hit < (Int)s_groups.size() )
-			keepKind( hit, right );
+		{
+			// Tiberium Project @feature a click: only that kind; Ctrl and a click (or a right click): all but that kind; Shift
+			// and a click: one of that kind fewer
+			keepKind( hit, right || ctrl, shift && !right && !ctrl );
+		}
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -1805,7 +2023,7 @@ namespace
 			case GWM_RIGHT_UP:
 				if( hit < 0 )
 					return MSG_IGNORED;
-				clickPanel( hit, msg == GWM_RIGHT_UP );
+				clickPanel( hit, msg == GWM_RIGHT_UP, TheKeyboard != nullptr && TheKeyboard->isCtrl(), TheKeyboard != nullptr && TheKeyboard->isShift() );
 				return MSG_HANDLED;
 			case GWM_LEFT_DOWN:
 			case GWM_RIGHT_DOWN:
@@ -1895,6 +2113,34 @@ namespace
 			return FALSE;
 		return TheMappedImageCollection->findImageByName( "TibHUD_PanelGDI" ) != nullptr;
 	}
+
+	//-----------------------------------------------------------------------------------------------
+	/** Tiberium Project @feature Tab and Shift+Tab step the lit kind of several selected, before Zero Hour's key map (Tab is
+		its Diplomacy, which keeps it with one kind or none selected) */
+	class TiberiumHUDTranslator : public GameMessageTranslator
+	{
+	public:
+		virtual GameMessageDisposition translateGameMessage( const GameMessage *msg ) override
+		{
+			const GameMessage::Type t = msg->getType();
+			if( ( t != GameMessage::MSG_RAW_KEY_DOWN && t != GameMessage::MSG_RAW_KEY_UP ) || msg->getArgument( 0 )->integer != KEY_TAB )
+				return KEEP_MESSAGE;
+			const Int state = msg->getArgument( 1 )->integer;
+			if( t == GameMessage::MSG_RAW_KEY_UP )
+			{
+				// (the release of a Tab taken here goes too)
+				const Bool taken = s_tabDown;
+				s_tabDown = FALSE;
+				return taken ? DESTROY_MESSAGE : KEEP_MESSAGE;
+			}
+			if( !s_on || s_hidden || s_groups.size() < 2 || ( state & ( KEY_STATE_CONTROL | KEY_STATE_ALT ) ) != 0 )
+				return KEEP_MESSAGE;
+			if( ( state & KEY_STATE_AUTOREPEAT ) == 0 )
+				stepActive( ( state & KEY_STATE_SHIFT ) != 0 ? -1 : 1 );
+			s_tabDown = TRUE;
+			return DESTROY_MESSAGE;
+		}
+	};
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2196,6 +2442,29 @@ Bool TiberiumHUD::testClickPart( const char *part, Int index, Bool right )
 		clickPanel( index, right );
 		return TRUE;
 	}
+	if( ( strcmp( part, "groupctrl" ) == 0 || strcmp( part, "groupshift" ) == 0 ) && index < (Int)s_groups.size() )
+	{
+		// Tiberium Project @feature Ctrl and a click on a card (all but that kind), Shift and a click (one of it fewer)
+		clickPanel( index, FALSE, part[5] == 'c', part[5] == 's' );
+		return TRUE;
+	}
+	if( strcmp( part, "tab" ) == 0 && s_groups.size() > 1 )
+	{
+		// Tiberium Project @feature Tab (0) and Shift+Tab (1): the lit kind steps
+		stepActive( index == 1 ? -1 : 1 );
+		return TRUE;
+	}
+	if( strcmp( part, "page" ) == 0 && groupPages() > 1 )
+	{
+		clickPanel( index == 0 ? 110 : 111, FALSE );
+		return TRUE;
+	}
+	if( strcmp( part, "sbutton" ) == 0 && index < (Int)s_structureButtons.size() )
+	{
+		// Tiberium Project @feature a structure's own button on its card
+		clickPanel( 120 + index, right );
+		return TRUE;
+	}
 	if( strcmp( part, "portrait" ) == 0 && s_viewed != INVALID_ID )
 	{
 		clickPanel( 100, right );
@@ -2325,6 +2594,24 @@ void TiberiumHUD::describe( char *buffer, Int size )
 	const size_t written = strlen( buffer );
 	if( written + 1 < (size_t)size )
 		snprintf( buffer + written, size - written, "; tier bar '%s'", cp.str() );
+	// Tiberium Project @feature the lit kind of several, the cards' page, a structure's own buttons
+	{
+		AsciiString sb;
+		for( size_t k = 0; k < s_structureButtons.size(); ++k )
+		{
+			AsciiString b;
+			b.translate( structureButtonLabel( s_structureButtons[k] ) );
+			sb.concat( k == 0 ? "" : " " );
+			sb.concat( b );
+		}
+		Drawable *activeDraw = TheGameClient != nullptr ? TheGameClient->findDrawableByID( TiberiumHUD::getActiveDrawable() ) : nullptr;
+		const size_t used = strlen( buffer );
+		if( used + 1 < (size_t)size )
+			snprintf( buffer + used, size - used, "; lit %s (bar for %s), page %d/%d; card buttons [%s]",
+				s_activeKind != nullptr ? s_activeKind->getName().str() : "none",
+				activeDraw != nullptr && activeDraw->getObject() != nullptr ? activeDraw->getObject()->getTemplate()->getName().str() : "the selection",
+				(int)s_groupPage + 1, (int)groupPages(), sb.str() );
+	}
 	// Tiberium Project @feature DEPLOY MCV and DECOMMISSION on the radar panel's column
 	Int spots[2];
 	const Int crawlers = crawlerButtons( spots );
@@ -2341,6 +2628,42 @@ void TiberiumHUD::describe( char *buffer, Int size )
 		if( used + 1 < (size_t)size )
 			snprintf( buffer + used, size - used, "; column %s%s%s at %d,%d", a.str(), dim ? " (dim)" : "", lit ? " (lit)" : "", (int)x, (int)y );
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+DrawableID TiberiumHUD::getActiveDrawable()
+{
+	// Tiberium Project @feature several kinds selected: the lit kind's first, read from the selection as it is now (the
+	// control bar asks before the HUD's update has seen a new selection)
+	if( !s_on || TheInGameUI == nullptr || TheInGameUI->getSelectCount() < 2 )
+		return INVALID_DRAWABLE_ID;
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	const ThingTemplate *firstKind = nullptr;
+	Drawable *first = nullptr, *lit = nullptr;
+	Bool mixed = FALSE;
+	for( DrawableList::const_iterator it = selected->begin(); it != selected->end(); ++it )
+	{
+		const Object *obj = ( *it )->getObject();
+		if( obj == nullptr || obj->isEffectivelyDead() || obj->isKindOf( KINDOF_IGNORED_IN_GUI ) )
+			continue;
+		if( first == nullptr )
+		{
+			first = *it;
+			firstKind = obj->getTemplate();
+		}
+		else if( obj->getTemplate() != firstKind )
+			mixed = TRUE;
+		if( lit == nullptr && obj->getTemplate() == s_activeKind )
+			lit = *it;
+	}
+	if( !mixed || first == nullptr || first->getObject()->getControllingPlayer() != localPlayer() )
+		return INVALID_DRAWABLE_ID;
+	return ( lit != nullptr ? lit : first )->getID();
+}
+
+GameMessageTranslator *TiberiumHUD::makeTranslator()
+{
+	return MSGNEW( "GameClientSubsystem" ) TiberiumHUDTranslator;
 }
 
 //-------------------------------------------------------------------------------------------------

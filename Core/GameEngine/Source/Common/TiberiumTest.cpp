@@ -2931,6 +2931,31 @@ void TiberiumTest::update()
 			log( "frame %d: ui: settings %s%s: %s", (int)s_frame, step.arg.c_str(), step.arg.empty() ? "" : ( took ? " (taken)" : " (missed)" ), what );
 		}
 #endif
+		else if ( step.action == "rawkey" && TheMessageStream != nullptr )
+		{
+			// Tiberium Project @feature (the test) "rawkey=NAME[,shift|ctrl|alt]": a key pressed and let go, as the keyboard puts
+			// it on the message stream (TAB, T, Y, U, I, O, W), so every translator sees it in turn
+			std::vector<std::string> f = split( step.arg.c_str(), ',' );
+			static const struct { const char *name; Int key; } keys[] = { { "TAB", KEY_TAB }, { "T", KEY_T }, { "Y", KEY_Y },
+				{ "U", KEY_U }, { "I", KEY_I }, { "O", KEY_O }, { "W", KEY_W } };
+			Int key = -1;
+			for ( size_t k = 0; k < sizeof( keys ) / sizeof( keys[0] ) && !f.empty(); ++k )
+				if ( f[0] == keys[k].name )
+					key = keys[k].key;
+			Int mods = 0;
+			for ( size_t k = 1; k < f.size(); ++k )
+				mods |= f[k] == "shift" ? KEY_STATE_LSHIFT : ( f[k] == "ctrl" ? KEY_STATE_LCONTROL : ( f[k] == "alt" ? KEY_STATE_LALT : 0 ) );
+			if ( key >= 0 )
+			{
+				GameMessage *down = TheMessageStream->appendMessage( GameMessage::MSG_RAW_KEY_DOWN );
+				down->appendIntegerArgument( key );
+				down->appendIntegerArgument( KEY_STATE_DOWN | mods );
+				GameMessage *up = TheMessageStream->appendMessage( GameMessage::MSG_RAW_KEY_UP );
+				up->appendIntegerArgument( key );
+				up->appendIntegerArgument( KEY_STATE_UP | mods );
+			}
+			log( "frame %d: ui: raw key %s%s", (int)s_frame, step.arg.c_str(), key >= 0 ? " sent" : " (unknown)" );
+		}
 		else if ( step.action == "stancekey" && TheMessageStream != nullptr )
 		{
 			// "stancekey=N": the N-th stance's hotkey, as the key map sends it (0 aggressive, 1 guard, 2 hold position,
