@@ -1374,13 +1374,13 @@ namespace
 			if( st.held )
 			{
 				// Tiberium Project @feature on hold (C&C3's label): a click lets it go on, shift and a right click cancels it all
+				// (the cell's plain face: the bold one is too wide for a cell at some sizes)
 				UnicodeString hold;
 				hold.translate( AsciiString( "HOLD" ) );
-				hold = fitted( s_small, hold, L.cellW - 4 );
-				s_small->setText( hold );
-				const Int lh = s_small->getFont()->height;
+				s_info->setText( hold );
+				const Int lh = s_info->getFont()->height;
 				TheDisplay->drawFillRect( ix + 1, iy + ( L.cellH - lh ) / 2 - 1, L.cellW - 2, lh + 2, GameMakeColor( 0, 0, 0, 170 ) );
-				drawText( s_small, hold, ix + ( L.cellW - s_small->getWidth() ) / 2, iy + ( L.cellH - lh ) / 2, GameMakeColor( 255, 200, 80, 255 ) );
+				drawText( s_info, hold, ix + max( 1, ( L.cellW - s_info->getWidth() ) / 2 ), iy + ( L.cellH - lh ) / 2, GameMakeColor( 255, 200, 80, 255 ) );
 			}
 		}
 		if( styled )
