@@ -4298,7 +4298,7 @@ Bool W3DModelDraw::clientOnly_getRenderObjInfo(Coord3D* pos, Real* boundingSpher
 #if RTS_ZEROHOUR
 //-------------------------------------------------------------------------------------------------
 // Tiberium Project @feature the animation playing now and its frame (client only: sounds on frames)
-Bool W3DModelDraw::clientOnly_getAnimationFrame(AsciiString* name, Real* frame) const
+Bool W3DModelDraw::clientOnly_getAnimationFrame(AsciiString* name, Real* frame, Bool* backwards, Int* frameCount) const
 {
 	if (m_renderObject == nullptr || m_renderObject->Class_ID() != RenderObjClass::CLASSID_HLOD)
 		return false;
@@ -4310,6 +4310,11 @@ Bool W3DModelDraw::clientOnly_getAnimationFrame(AsciiString* name, Real* frame) 
 	*name = anim->Get_Name();
 	name->toUpper();
 	*frame = framenum;
+	// (Tiberium Project 4/12: which way it plays, and how long it is)
+	if (backwards != nullptr)
+		*backwards = mode == RenderObjClass::ANIM_MODE_ONCE_BACKWARDS || mode == RenderObjClass::ANIM_MODE_LOOP_BACKWARDS;
+	if (frameCount != nullptr)
+		*frameCount = numFrames;
 	return true;
 }
 #endif

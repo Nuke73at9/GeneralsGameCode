@@ -170,8 +170,9 @@ public:
 	virtual void clientOnly_placeModelAt(const Matrix3D* transformMtx) { }
 
 	/// Tiberium Project @feature the animation playing now (its name, upper case) and its frame, for
-	/// sounds on frames; client only, like the above
-	virtual Bool clientOnly_getAnimationFrame(AsciiString* name, Real* frame) const { return FALSE; }
+	/// sounds on frames; client only, like the above. Tiberium Project @feature (4/12) whether it plays backwards, and
+	/// its count of frames (each may be null)
+	virtual Bool clientOnly_getAnimationFrame(AsciiString* name, Real* frame, Bool* backwards = nullptr, Int* frameCount = nullptr) const { return FALSE; }
 
 	// (gth) C&C3 adding these accessors to render object properties
 	virtual Bool clientOnly_getRenderObjBoundBox(OBBoxClass * boundbox) const = 0;

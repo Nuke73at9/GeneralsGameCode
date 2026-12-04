@@ -457,7 +457,7 @@ public:
 	virtual void clientOnly_placeModelAt(const Matrix3D* transformMtx) override;	///< Tiberium Project
 #endif
 #if RTS_ZEROHOUR
-	virtual Bool clientOnly_getAnimationFrame(AsciiString* name, Real* frame) const override;	///< Tiberium Project
+	virtual Bool clientOnly_getAnimationFrame(AsciiString* name, Real* frame, Bool* backwards = nullptr, Int* frameCount = nullptr) const override;	///< Tiberium Project
 #endif
 	virtual Bool clientOnly_getRenderObjBoundBox(OBBoxClass * boundbox) const override;
 	virtual Bool clientOnly_getRenderObjBoneTransform(const AsciiString & boneName,Matrix3D * set_tm) const override;
