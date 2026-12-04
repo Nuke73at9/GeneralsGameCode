@@ -1738,6 +1738,23 @@ void TiberiumTest::update()
 				obj->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
 			log( "frame %d: ui: neutral %s%s", (int)s_frame, step.arg.c_str(), obj != nullptr ? "" : " (no such object)" );
 		}
+		else if ( step.action == "power" && ThePlayerList != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "power": each match player's power, what its power plants give and its
+			// structures take, and whether it has enough (its powered structures shut down when not)
+			for ( Int n = 0; n < ThePlayerList->getPlayerCount(); ++n )
+			{
+				Player *p = ThePlayerList->getNthPlayer( n );
+				if ( p == nullptr || p == ThePlayerList->getNeutralPlayer() || p->getPlayerTemplate() == nullptr )
+					continue;
+				const Energy *e = p->getEnergy();
+				if ( e->getProduction() == 0 && e->getConsumption() == 0 && p != ThePlayerList->getLocalPlayer() )
+					continue;
+				log( "frame %d: ui: power: player %d%s gives %d, takes %d, %s", (int)s_frame, (int)p->getPlayerIndex(),
+					p == ThePlayerList->getLocalPlayer() ? " (local)" : "", (int)e->getProduction(), (int)e->getConsumption(),
+					e->hasSufficientPower() ? "enough" : "short" );
+			}
+		}
 		else if ( step.action == "attitude" && TheGameLogic != nullptr )
 		{
 			// Tiberium Project @feature (the test, 4/12) "attitude=k,NAME": the k-th spawned object's attitude, as a map script sets
@@ -3847,6 +3864,9 @@ void TiberiumTest::update()
 					strlcat( hit, ", EMP'd", sizeof( hit ) );
 				if ( o->isDisabledByType( DISABLED_PARALYZED ) )
 					strlcat( hit, ", paralyzed", sizeof( hit ) );
+				// (Tiberium Project 4/12: shut down for want of power, its player short)
+				if ( o->isDisabledByType( DISABLED_UNDERPOWERED ) )
+					strlcat( hit, ", underpowered", sizeof( hit ) );
 				// (unseen, or seen through it: Kane's Wrath's stealth)
 				if ( o->testStatus( OBJECT_STATUS_STEALTHED ) )
 					strlcat( hit, o->testStatus( OBJECT_STATUS_DETECTED ) ? ", stealthed (detected)" : ", stealthed", sizeof( hit ) );

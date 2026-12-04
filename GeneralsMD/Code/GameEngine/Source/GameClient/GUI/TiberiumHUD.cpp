@@ -72,6 +72,7 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/ShieldSphereUpdate.h"
 #include "Common/AbramGameRules.h"	// Tiberium Project: the army cap
+#include "Common/Energy.h"	// Tiberium Project: the tier bar's power
 #include "GameLogic/Module/SpecialPowerModule.h"
 
 #include <ctype.h>
@@ -1629,6 +1630,23 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
+	/** Tiberium Project @feature (4/12, backlog 11.05: conventional power, 09.07) the tier bar's power: what the player's
+		structures take of what its power plants give, for a player with either; short of power (its powered structures
+		shut down), said so */
+	UnicodeString powerText( Bool *low )
+	{
+		UnicodeString text;
+		*low = FALSE;
+		const Player *me = localPlayer();
+		const Energy *energy = me != nullptr ? me->getEnergy() : nullptr;
+		if( energy == nullptr || ( energy->getProduction() == 0 && energy->getConsumption() == 0 ) )
+			return text;
+		*low = !energy->hasSufficientPower();
+		text.format( *low ? L"   Power %d / %d, low" : L"   Power %d / %d", (Int)energy->getConsumption(), (Int)energy->getProduction() );
+		return text;
+	}
+
+	//-----------------------------------------------------------------------------------------------
 	/** the tier bar: the tier, and the next being researched */
 	void drawTier( GameWindow *, WinInstanceData * )
 	{
@@ -1671,7 +1689,19 @@ namespace
 		s_text->setText( label );
 		Int lw = 0, lh = 0;
 		s_text->getSize( &lw, &lh );
-		drawText( s_text, label, L.tierX + ( L.tierW - lw ) / 2, L.tierY + ( L.tierH - lh ) / 2, a.text );
+		// Tiberium Project @feature (4/12) the power after it, red when short; the two centred together
+		Bool low = FALSE;
+		const UnicodeString power = powerText( &low );
+		Int pw = 0, ph = 0;
+		if( !power.isEmpty() )
+		{
+			s_text->setText( power );
+			s_text->getSize( &pw, &ph );
+		}
+		const Int lx = L.tierX + ( L.tierW - lw - pw ) / 2;
+		drawText( s_text, label, lx, L.tierY + ( L.tierH - lh ) / 2, a.text );
+		if( !power.isEmpty() )
+			drawText( s_text, power, lx + lw, L.tierY + ( L.tierH - ph ) / 2, low ? GameMakeColor( 255, 70, 60, 255 ) : a.text );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -2591,9 +2621,12 @@ void TiberiumHUD::describe( char *buffer, Int size )
 		shield ? ( up ? "up" : "down" ) : "none", row.str(), slots.str(), isTier ? "tier" : "rank", (int)tier, progress >= 0.0f ? (int)( progress * 100.0f ) : 0,
 		(int)rx, (int)ry, TheTacticalView != nullptr ? (int)TheTacticalView->getHeight() : -1, (int)powers, (int)readyPowers,
 		powersWanted() ? " drawn" : " Zero Hour's", me != nullptr ? (int)me->getSupportPoints() : 0, me != nullptr ? (int)me->getSupportPointsMax() : 0, jukebox );
-	// Tiberium Project @feature the tier bar's command points, as drawn
+	// Tiberium Project @feature the tier bar's command points and power, as drawn
 	AsciiString cp;
-	cp.translate( commandPointText() );
+	Bool lowPower = FALSE;
+	UnicodeString counters = commandPointText();
+	counters.concat( powerText( &lowPower ) );
+	cp.translate( counters );
 	const size_t written = strlen( buffer );
 	if( written + 1 < (size_t)size )
 		snprintf( buffer + written, size - written, "; tier bar '%s'", cp.str() );
