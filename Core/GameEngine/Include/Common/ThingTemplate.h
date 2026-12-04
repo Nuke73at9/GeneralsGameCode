@@ -598,6 +598,7 @@ public:
 	/// get us the table to parse the fields for thing templates
 	const FieldParse* getFieldParse() const { return s_objectFieldParseTable; }
 	const FieldParse* getReskinFieldParse() const { return s_objectReskinFieldParseTable; }
+	static const FieldParse* getExtendFieldParse();	///< Tiberium Project: an ObjectExtend block's (AddModule only)
 
 	Bool isBuildFacility() const { return m_isBuildFacility; }
 	Real getPlacementViewAngle() const { return m_placementViewAngle; }

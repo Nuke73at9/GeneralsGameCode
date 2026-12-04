@@ -66,6 +66,7 @@
 #include "GameLogic/Module/StealthUpdate.h"
 #include "GameLogic/Module/StickyBombUpdate.h"
 #include "GameLogic/Module/StoredResourceUpdate.h"	// Tiberium Project
+#include "GameLogic/Module/SquadUpdate.h"	// Tiberium Project: a squad's reinforcement
 #include "GameLogic/Module/BattlePlanUpdate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
@@ -578,6 +579,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 
 	m_groupNumber = nullptr;
 	m_captionDisplayString = nullptr;
+	m_squadDisplayString = nullptr;	// Tiberium Project
 	m_drawableInfo.m_drawable = this;
 	m_drawableInfo.m_ghostObject = nullptr;
 
@@ -619,6 +621,11 @@ Drawable::~Drawable()
 	if ( m_captionDisplayString )
 		TheDisplayStringManager->freeDisplayString( m_captionDisplayString );
 	m_captionDisplayString = nullptr;
+
+	// Tiberium Project
+	if ( m_squadDisplayString )
+		TheDisplayStringManager->freeDisplayString( m_squadDisplayString );
+	m_squadDisplayString = nullptr;
 
 	m_groupNumber = nullptr;
 
@@ -3082,7 +3089,12 @@ void Drawable::drawIconUI()
 			return;
 		drawHealing( healthBarRegion );//call so dead things can kill their healing icons
 		drawBombed( healthBarRegion );
-		drawStoredResource( healthBarRegion, drawAmmoBars( healthBarRegion ) );	// Tiberium Project
+		{
+			// Tiberium Project: the bars under the health bar, one under the other
+			const Int ammoBars = drawAmmoBars( healthBarRegion );
+			drawStoredResource( healthBarRegion, ammoBars );
+			drawSquadReinforce( healthBarRegion, ammoBars );
+		}
 
 
 		//Disabled for multiplay!
@@ -4508,6 +4520,86 @@ void Drawable::drawHealthBar(const IRegion2D* healthBarRegion)
 															color );
 	}
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature a squad's reinforcement (03.01), on its player's own squad with its health bar shown,
+// while it is short of soldiers: its strength ("4/6") right of the health bar, amber (white once full is no longer
+// the case for it: grey when it is never reinforced); while a structure reinforces it, a bar under the health bar
+// (and any bars under that) fills as the next soldier comes, green while it runs, amber while something holds it,
+// and what holds it is named after the strength. The unit card and the tooltips are to show the same (11.25, 11.26).
+//-------------------------------------------------------------------------------------------------
+void Drawable::drawSquadReinforce( const IRegion2D* healthBarRegion, Int barsAbove )
+{
+	const Object *obj = getObject();
+	const SquadUpdate *su = SquadUpdate::getSquadUpdate( obj );
+	if( su == nullptr || healthBarRegion == nullptr || !TheGlobalData->m_showObjectHealth || !obj->isLocallyControlled()
+		|| TheDisplayStringManager == nullptr )
+		return;
+	const Int alive = su->getStrength();
+	const Int capacity = su->getCapacity();
+	const SquadReinforceStatus status = su->getReinforceStatus();
+	if( alive <= 0 || capacity <= 0 || alive >= capacity )
+		return;
+
+	// what holds it up, named after its strength
+	const WideChar *why = nullptr;
+	const char *label = nullptr;
+	switch( status )
+	{
+		case REINFORCE_WORKING:				label = "TIBERIUM:SquadReinforcing";		why = L"Reinforcing";		break;
+		case REINFORCE_SLOWED_POWER:	label = "TIBERIUM:SquadSlowedPower";		why = L"Low power";			break;
+		case REINFORCE_HELD_COMBAT:		label = "TIBERIUM:SquadHeldCombat";			why = L"In combat";			break;
+		case REINFORCE_HELD_ENEMY:		label = "TIBERIUM:SquadHeldEnemy";			why = L"Enemy near";		break;
+		case REINFORCE_HELD_POWER:		label = "TIBERIUM:SquadHeldPower";			why = L"Structure unpowered";	break;
+		case REINFORCE_HELD_DISABLED:	label = "TIBERIUM:SquadHeldDisabled";		why = L"Structure disabled";	break;
+		case REINFORCE_HELD_TECH:			label = "TIBERIUM:SquadHeldTech";				why = L"Needs upgrade";	break;
+		case REINFORCE_HELD_FUNDS:		label = "TIBERIUM:SquadHeldFunds";			why = L"Insufficient funds";	break;
+		case REINFORCE_HELD_BUSY:			label = "TIBERIUM:SquadHeldBusy";				why = L"Waiting";				break;
+		default: break;
+	}
+	UnicodeString text;
+	text.format( L"%d/%d", alive, capacity );
+	if( why != nullptr && TheGameText != nullptr )
+	{
+		text.concat( L"  " );
+		text.concat( TheGameText->fetchOrSubstitute( label, why ) );
+	}
+	if( m_squadDisplayString == nullptr )
+	{
+		m_squadDisplayString = TheDisplayStringManager->newDisplayString();
+		if( m_squadDisplayString == nullptr )
+			return;
+		m_squadDisplayString->setFont( ResolveDrawableCaptionFont() );
+		m_squadShownText.clear();
+	}
+	if( text.compare( m_squadShownText ) != 0 )
+	{
+		m_squadDisplayString->setText( text );
+		m_squadShownText = text;
+	}
+
+	const Real width = healthBarRegion->hi.x - healthBarRegion->lo.x;
+	const Real height = max( 3, healthBarRegion->hi.y - healthBarRegion->lo.y );
+	const Bool held = ( status >= REINFORCE_HELD_COMBAT && status <= REINFORCE_HELD_BUSY ) || status == REINFORCE_SLOWED_POWER;
+	const Color amber = GameMakeColor( 240, 184, 57, 255 );
+	const Color textColor = status == REINFORCE_NEVER ? GameMakeColor( 160, 160, 160, 255 )
+		: status == REINFORCE_WORKING ? GameMakeColor( 120, 230, 110, 255 ) : amber;
+	Int textWidth = 0, textHeight = 0;
+	m_squadDisplayString->getSize( &textWidth, &textHeight );
+	const Int textY = REAL_TO_INT( healthBarRegion->lo.y + height * 0.5f ) - textHeight / 2;
+	m_squadDisplayString->draw( REAL_TO_INT( healthBarRegion->hi.x ) + 4, textY, textColor, GameMakeColor( 0, 0, 0, 255 ) );
+
+	// the next soldier's progress, while a structure holds it
+	if( status != REINFORCE_WORKING && status != REINFORCE_SLOWED_POWER && !held )
+		return;
+	const Real x = healthBarRegion->lo.x;
+	const Real y = healthBarRegion->lo.y + ( height + 1.0f ) * ( 1 + barsAbove );
+	const Real progress = su->getReinforceProgress();
+	TheDisplay->drawFillRect( x + 1, y + 1, width - 2, height - 2, GameMakeColor( 0, 0, 0, 140 ) );
+	TheDisplay->drawFillRect( x + 1, y + 1, ( width - 2 ) * progress, height - 2,
+		held ? amber : GameMakeColor( 90, 210, 80, 255 ) );
+	TheDisplay->drawOpenRect( x, y, width, height, 1.0f, GameMakeColor( 16, 16, 16, 255 ) );
 }
 
 //-------------------------------------------------------------------------------------------------

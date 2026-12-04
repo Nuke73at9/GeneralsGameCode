@@ -766,6 +766,20 @@ void ThingTemplate::parsePerUnitSounds( INI* ini, void *instance, void *store, c
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature an ObjectExtend block (ThingFactory::parseObjectExtension): modules added to an object
+	* defined before it, as a map's override adds them */
+//-------------------------------------------------------------------------------------------------
+const FieldParse* ThingTemplate::getExtendFieldParse()
+{
+	static const FieldParse extendFieldParse[] =
+	{
+		{ "AddModule", ThingTemplate::parseAddModule, nullptr, 0 },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	return extendFieldParse;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Parse modules to add to the existing set of modules. */
 //-------------------------------------------------------------------------------------------------
 void ThingTemplate::parseAddModule(INI *ini, void *instance, void *store, const void *userData)

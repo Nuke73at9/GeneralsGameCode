@@ -757,6 +757,8 @@ private:
 	Real								m_lastConstructDisplayed;						///< last construct percent used to make the string
 	DisplayString*			m_constructDisplayString;  ///< string to display construction % complete
 	DisplayString*			m_captionDisplayString;		///< string to display caption
+	DisplayString*			m_squadDisplayString;			///< Tiberium Project: a squad's strength and what holds its reinforcement up
+	UnicodeString				m_squadShownText;					///< Tiberium Project: what m_squadDisplayString holds
 	DisplayString*			m_groupNumber;						///< string to display the group number of this drawable
 
 	UnsignedInt					m_expirationDate;		///< if nonzero, Drawable should destroy itself at this frame
@@ -822,6 +824,7 @@ private:
 	void drawHealthBar( const IRegion2D* healthBarRegion );					///< draw heath bar
 	void drawStoredResource( const IRegion2D* healthBarRegion, Int barsAbove );	///< Tiberium Project: draw a charge bar under it (and under barsAbove more)
 	Int drawAmmoBars( const IRegion2D* healthBarRegion );				///< Tiberium Project: C&C4's ammunition bars under it; how many were drawn
+	void drawSquadReinforce( const IRegion2D* healthBarRegion, Int barsAbove );	///< Tiberium Project: a squad's strength and reinforcement
 	void drawHealing( const IRegion2D* healthBarRegion );						///< draw icons
 	void drawEnthusiastic( const IRegion2D* healthBarRegin );				///< draw icons
 #ifdef ALLOW_DEMORALIZE

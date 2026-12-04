@@ -802,6 +802,48 @@ void SpawnBehavior::onSpawnDeath( ObjectID deadSpawn, DamageInfo *damageInfo )
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature a squad's reinforcement (SquadReinforceUpdate): one of its dead made again now, as
+// its own spawning makes them (by budding beside the others, for a squad), never past its number; the replacement
+// time that death queued is used up with it, so that a SpawnReplaceDelay cannot make one more later. Null when it
+// is dead, full, or has no way out for one just now.
+//-------------------------------------------------------------------------------------------------
+Object *SpawnBehavior::spawnReplacementNow()
+{
+	const SpawnBehaviorModuleData *md = getSpawnBehaviorModuleData();
+	if( getObject()->isEffectivelyDead() || (Int)m_spawnIDs.size() >= md->m_spawnNumberData )
+		return nullptr;
+	// the kind it is short of, when it makes more than one kind (the mix its SpawnNumber makes of its list)
+	const std::vector<AsciiString> &names = md->m_spawnTemplateNameData;
+	if( names.size() > 1 )
+	{
+		for( std::vector<AsciiString>::const_iterator it = names.begin(); it != names.end(); ++it )
+		{
+			Int expected = 0;
+			for( Int i = 0; i < md->m_spawnNumberData; ++i )
+				if( names[i % names.size()] == *it )
+					++expected;
+			Int alive = 0;
+			for( objectIDListIterator s = m_spawnIDs.begin(); s != m_spawnIDs.end(); ++s )
+			{
+				const Object *o = TheGameLogic->findObjectByID( *s );
+				if( o != nullptr && o->getTemplate()->getName() == *it )
+					++alive;
+			}
+			if( alive < expected )
+			{
+				m_templateNameIterator = it;
+				break;
+			}
+		}
+	}
+	if( !createSpawn() )
+		return nullptr;
+	if( !m_replacementTimes.empty() )
+		m_replacementTimes.pop_front();
+	return m_spawnIDs.empty() ? nullptr : TheGameLogic->findObjectByID( m_spawnIDs.back() );
+}
+
+//-------------------------------------------------------------------------------------------------
 void SpawnBehavior::stopSpawning()
 {
 	m_active = FALSE;

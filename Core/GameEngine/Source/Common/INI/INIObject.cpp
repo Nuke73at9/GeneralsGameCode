@@ -58,4 +58,14 @@ void INI::parseObjectReskinDefinition( INI* ini )
 	ThingFactory::parseObjectDefinition(ini, name, reskinFrom);
 }
 
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature "ObjectExtend <name>": AddModule blocks for an object defined before it (a mod's
+	* behaviour on the game's own objects, without defining them again) */
+//-------------------------------------------------------------------------------------------------
+void INI::parseObjectExtendDefinition( INI* ini )
+{
+	AsciiString name = ini->getNextToken();
+	ThingFactory::parseObjectExtension(ini, name);
+}
+
 

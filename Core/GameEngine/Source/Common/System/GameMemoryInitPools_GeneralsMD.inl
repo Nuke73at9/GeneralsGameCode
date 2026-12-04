@@ -209,6 +209,7 @@ static PoolSizeRec PoolSizes[] =
 	{ "AttributeModifierUpgrade", 1024, 128 },
 	{ "FXListUpgrade", 1024, 128 },
 	{ "SquadUpdate", 256, 64 },	// Tiberium Project @feature C&C3's squads
+	{ "SquadReinforceUpdate", 64, 32 },	// Tiberium Project @feature squad reinforcement
 	{ "SquadMemberUpdate", 1024, 256 },
 	{ "OrderAbilityUpdate", 128, 32 },
 	{ "AssembleStructureUpdate", 128, 32 },

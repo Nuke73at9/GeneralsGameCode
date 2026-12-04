@@ -99,6 +99,8 @@
 #include "GameLogic/TiberiumZones.h"
 #if RTS_ZEROHOUR
 #include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
+#include "GameLogic/Module/SquadUpdate.h"
+#include "GameLogic/Module/SquadReinforceUpdate.h"
 #endif
 #include "GameLogic/PolygonTrigger.h"
 #endif
@@ -2021,6 +2023,122 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: squad of %d", (int)s_frame, (int)n );
 		}
+#if RTS_ZEROHOUR
+		else if ( ( step.action == "squadrank" || step.action == "squadupgrade" ) && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "squadrank=k,level": the k-th spawned squad's first soldier made that
+			// rank (the squad takes the highest of its soldiers'); "squadupgrade=k,Upgrade[,give]": how many of its soldiers
+			// have that object upgrade (with give: given to each first)
+			char name[128] = "";
+			char give[16] = "";
+			Int k = -1, level = 0;
+			if ( step.action == "squadrank" )
+				sscanf( step.arg.c_str(), "%d,%d", &k, &level );
+			else
+				sscanf( step.arg.c_str(), "%d,%127[^,],%15s", &k, name, give );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			SquadUpdate *su = SquadUpdate::getSquadUpdate( obj );
+			std::vector<Object *> soldiers;
+			if ( su != nullptr )
+				su->getSoldiers( soldiers );
+			if ( step.action == "squadrank" )
+			{
+				if ( !soldiers.empty() && soldiers[0]->getExperienceTracker() != nullptr )
+					soldiers[0]->getExperienceTracker()->setVeterancyLevel( (VeterancyLevel)level, FALSE );
+				log( "frame %d: ui: squadrank %s%s", (int)s_frame, step.arg.c_str(), soldiers.empty() ? " (no soldier)" : "" );
+			}
+			else
+			{
+				const UpgradeTemplate *up = TheUpgradeCenter != nullptr ? TheUpgradeCenter->findUpgrade( AsciiString( name ) ) : nullptr;
+				Int have = 0;
+				for ( size_t i = 0; i < soldiers.size() && up != nullptr; ++i )
+				{
+					if ( strcmp( give, "give" ) == 0 && !soldiers[i]->hasUpgrade( up ) )
+						soldiers[i]->giveUpgrade( up );
+					if ( soldiers[i]->hasUpgrade( up ) )
+						++have;
+				}
+				log( "frame %d: ui: squadupgrade %s: %d of %d soldiers%s", (int)s_frame, step.arg.c_str(), (int)have,
+					(int)soldiers.size(), up != nullptr ? "" : " (no such upgrade)" );
+			}
+		}
+		else if ( ( step.action == "squads" || step.action == "squadkill" || step.action == "squadhurt" ) && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "squads": every squad: its player, strength, reinforcement (what holds
+			// it, the next soldier's progress, the structure that has it) and its player's money; "squadkill=k,n": n of the
+			// k-th spawned object's squad's soldiers killed (the k-th a squad or one of its soldiers), the last places first;
+			// "squadhurt=k,amount": its first soldier hurt that much (by nobody)
+			if ( step.action == "squadhurt" )
+			{
+				Int k = -1;
+				Real amount = 0.0f;
+				char all[8] = "";
+				sscanf( step.arg.c_str(), "%d,%f,%7s", &k, &amount, all );
+				Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+				Object *squad = SquadUpdate::getSquadUpdate( obj ) != nullptr ? obj : SquadUpdate::getSquadOf( obj );
+				SquadUpdate *su = SquadUpdate::getSquadUpdate( squad );
+				std::vector<Object *> soldiers;
+				if ( su != nullptr )
+					su->getSoldiers( soldiers );
+				// (",all": every soldier of it)
+				for ( size_t i = 0; i < soldiers.size() && ( i == 0 || strcmp( all, "all" ) == 0 ); ++i )
+				{
+					DamageInfo damage;
+					damage.in.m_amount = amount;
+					damage.in.m_damageType = DAMAGE_EXPLOSION;
+					damage.in.m_deathType = DEATH_NORMAL;
+					damage.in.m_sourceID = INVALID_ID;
+					soldiers[i]->attemptDamage( &damage );
+				}
+				log( "frame %d: ui: squadhurt %s%s", (int)s_frame, step.arg.c_str(), soldiers.empty() ? " (no soldier)" : "" );
+			}
+			else if ( step.action == "squadkill" )
+			{
+				Int k = -1, n = 0;
+				sscanf( step.arg.c_str(), "%d,%d", &k, &n );
+				Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+				Object *squad = SquadUpdate::getSquadUpdate( obj ) != nullptr ? obj : SquadUpdate::getSquadOf( obj );
+				SquadUpdate *su = SquadUpdate::getSquadUpdate( squad );
+				Int killed = 0;
+				if ( su != nullptr )
+				{
+					std::vector<Object *> soldiers;
+					su->getSoldiers( soldiers );
+					for ( Int i = (Int)soldiers.size() - 1; i >= 0 && killed < n; --i, ++killed )
+						soldiers[i]->kill();
+				}
+				log( "frame %d: ui: squadkill %s: %d killed", (int)s_frame, step.arg.c_str(), (int)killed );
+			}
+			else
+			{
+				for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
+				{
+					const SquadUpdate *su = SquadUpdate::getSquadUpdate( o );
+					if ( su == nullptr || o->isEffectivelyDead() )
+						continue;
+					const ObjectID by = su->getReinforcer();
+					const Object *at = by != INVALID_ID ? TheGameLogic->findObjectByID( by ) : nullptr;
+					const Player *p = o->getControllingPlayer();
+					// (its soldiers' ranks, the lowest and the highest, and where it stands)
+					std::vector<Object *> soldiers;
+					su->getSoldiers( soldiers );
+					Int lo = 9, hi = -1;
+					for ( size_t i = 0; i < soldiers.size(); ++i )
+					{
+						lo = min( lo, (Int)soldiers[i]->getVeterancyLevel() );
+						hi = max( hi, (Int)soldiers[i]->getVeterancyLevel() );
+					}
+					log( "frame %d: ui: squad %u %s of %d: %d/%d %s %d%% by %s %u, cost %d, vet %d (soldiers %d-%d, %d out), at %d %d, money %u", (int)s_frame,
+						(unsigned)o->getID(), o->getTemplate()->getName().str(), p != nullptr ? (int)p->getPlayerIndex() : -1,
+						(int)su->getStrength(), (int)su->getCapacity(), SquadUpdate::getReinforceStatusName( su->getReinforceStatus() ),
+						REAL_TO_INT( su->getReinforceProgress() * 100.0f ), at != nullptr ? at->getTemplate()->getName().str() : "-",
+						(unsigned)by, (int)su->getReinforceCost( p ), (int)o->getVeterancyLevel(), lo, hi, (int)soldiers.size(),
+						REAL_TO_INT( o->getPosition()->x ), REAL_TO_INT( o->getPosition()->y ),
+						p != nullptr ? (unsigned)p->getMoney()->countMoney() : 0u );
+				}
+			}
+		}
+#endif
 		else if ( step.action == "foe" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{
 			// Tiberium Project @feature (the test) "foe=k": the k-th spawned object given to another player, enemies of the local
@@ -2046,6 +2164,26 @@ void TiberiumTest::update()
 		}
 #endif
 #if RTS_ZEROHOUR
+		else if ( step.action == "ally" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "ally=k": the k-th spawned object given to the first computer player
+			// allied with the local player both ways (-testTeams)
+			const Int k = atoi( step.arg.c_str() );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			Player *ours = ThePlayerList->getLocalPlayer();
+			Player *ally = nullptr;
+			for ( Int n = 0; n < ThePlayerList->getPlayerCount() && ally == nullptr && obj != nullptr; ++n )
+			{
+				Player *candidate = ThePlayerList->getNthPlayer( n );
+				if ( candidate != nullptr && candidate != ours && candidate->getPlayerType() == PLAYER_COMPUTER && candidate->getDefaultTeam() != nullptr
+					&& candidate->isPlayerActive() && candidate->getRelationship( ours->getDefaultTeam() ) == ALLIES
+					&& ours->getRelationship( candidate->getDefaultTeam() ) == ALLIES )
+					ally = candidate;
+			}
+			if ( ally != nullptr )
+				obj->setTeam( ally->getDefaultTeam() );
+			log( "frame %d: ui: ally %s: %s", (int)s_frame, step.arg.c_str(), ally != nullptr ? ally->getSide().str() : "(no such object or no computer ally)" );
+		}
 		else if ( step.action == "rival" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{
 			// Tiberium Project @feature (the test) "rival=k": the k-th spawned object given to the first computer player that is an
@@ -4058,6 +4196,14 @@ void TiberiumTest::update()
 				ThePlayerList->getLocalPlayer()->iterateObjects( Each::each, &each );
 				log( "frame %d: ui: %s at%s", (int)s_frame, countName.c_str(), each.text.c_str() );
 			}
+		}
+		else if ( step.action == "spend" && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "spend=N": that much of the local player's money taken (all: "spend=all")
+			Money *money = ThePlayerList->getLocalPlayer()->getMoney();
+			const UnsignedInt n = step.arg == "all" ? money->countMoney() : (UnsignedInt)atoi( step.arg.c_str() );
+			money->withdraw( n, FALSE );
+			log( "frame %d: ui: spend %s, left %u", (int)s_frame, step.arg.c_str(), (unsigned)money->countMoney() );
 		}
 		else if ( step.action == "cash" && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{

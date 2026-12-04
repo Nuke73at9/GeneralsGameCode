@@ -440,6 +440,30 @@ AsciiString TheThingTemplateBeingParsedName;
 #endif
 }
 
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature "ObjectExtend <name> ... End": AddModule blocks for an object defined before it (in the
+// game's own data or a file loaded earlier: a subfolder's files load after the folder's own), as a map's override
+// adds them, so that a mod gives the game's own objects a behaviour without defining them again. An object that is
+// not there (or an ObjectExtend in a map's override) is reported and its block read and dropped, the rest loading on
+//-------------------------------------------------------------------------------------------------
+/*static*/ void ThingFactory::parseObjectExtension( INI* ini, const AsciiString& name )
+{
+	ThingTemplate *thingTemplate = ini->getLoadType() != INI_LOAD_CREATE_OVERRIDES
+		? TheThingFactory->findTemplateInternal( name, FALSE ) : nullptr;
+	if( thingTemplate == nullptr )
+	{
+		fprintf( stderr, "[Tiberium] ObjectExtend %s (line %d in '%s'): %s; its modules are dropped\n", name.str(),
+			ini->getLineNum(), ini->getFilename().str(), ini->getLoadType() == INI_LOAD_CREATE_OVERRIDES
+				? "not taken in a map's override" : "no such object loaded before it" );
+		fflush( stderr );
+		ThingTemplate *dropped = newInstance(ThingTemplate);
+		ini->initFromINI( dropped, ThingTemplate::getExtendFieldParse() );
+		deleteInstance( dropped );
+		return;
+	}
+	ini->initFromINI( thingTemplate, ThingTemplate::getExtendFieldParse() );
+}
+
 //#define CHECK_THING_NAMES
 #ifdef CHECK_THING_NAMES
 

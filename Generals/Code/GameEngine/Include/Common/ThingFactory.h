@@ -91,6 +91,7 @@ public:
 	Drawable *newDrawable(const ThingTemplate *tmplate, DrawableStatusBits statusBits = DRAWABLE_STATUS_DEFAULT );
 
 	static void parseObjectDefinition( INI* ini, const AsciiString& name, const AsciiString& reskinFrom );
+	static void parseObjectExtension( INI* ini, const AsciiString& name );	///< Tiberium Project: ObjectExtend
 
 private:
 

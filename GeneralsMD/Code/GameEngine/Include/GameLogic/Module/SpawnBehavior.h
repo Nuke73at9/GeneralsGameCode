@@ -126,6 +126,8 @@ public:
 	virtual void revealSlaves() = 0;
 	virtual Bool doSlavesHaveFreedom() const = 0;
 	virtual Int getSlaveCount() const = 0;
+	virtual Int getSpawnCapacity() const = 0;					///< Tiberium Project: how many it keeps (SpawnNumber)
+	virtual Object *spawnReplacementNow() = 0;				///< Tiberium Project: one of its dead made again at once (a squad's reinforcement)
 };
 
 // ------------------------------------------------------------------------------------------------
@@ -183,6 +185,8 @@ public:
 	virtual void revealSlaves() override;
 	virtual Bool doSlavesHaveFreedom() const override { return getSpawnBehaviorModuleData()->m_slavesHaveFreeWill; }
 	virtual Int getSlaveCount() const override { return m_spawnCount; }
+	virtual Int getSpawnCapacity() const override { return getSpawnBehaviorModuleData()->m_spawnNumberData; }	///< Tiberium Project
+	virtual Object *spawnReplacementNow() override;	///< Tiberium Project
 
 	// **********************************************************************************************
 	// our own methods

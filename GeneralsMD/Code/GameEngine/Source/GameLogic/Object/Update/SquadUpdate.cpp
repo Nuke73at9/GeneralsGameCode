@@ -30,7 +30,12 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
+#include "Common/Player.h"
+#include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SquadMemberUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
@@ -85,6 +90,13 @@ SquadUpdate::SquadUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateM
 	m_targetForced = FALSE;
 	m_targetSource = CMD_FROM_AI;
 	m_ownCommand = FALSE;
+	m_rfBy = INVALID_ID;
+	m_rfTouched = 0;
+	m_rfProgress = 0;
+	m_rfNeed = 0;
+	m_rfStatus = REINFORCE_FULL;
+	m_rfStatusFrame = 0;
+	m_rfBegun = FALSE;
 	// (the squads spread their looks over the frames by their IDs)
 	setWakeFrame( getObject(), UPDATE_SLEEP( 1 + ( (UnsignedInt)getObject()->getID() % LOOK_EVERY ) ) );
 }
@@ -226,6 +238,155 @@ void SquadUpdate::getSoldiers( std::vector<Object *> &out ) const
 		if( m != nullptr && !m->isEffectivelyDead() && m->getContainedBy() == nullptr )
 			out.push_back( m );
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature reinforcement (03.01): the squad's side of it (SquadReinforceUpdate runs it)
+//-------------------------------------------------------------------------------------------------
+Int SquadUpdate::getCapacity() const
+{
+	const SpawnBehaviorInterface *spawn = getObject()->getSpawnBehaviorInterface();
+	const Int number = spawn != nullptr ? spawn->getSpawnCapacity() : 0;
+	const Int wanted = getSquadUpdateModuleData()->m_reinforceMaxSize;
+	return wanted > 0 && wanted < number ? wanted : number;
+}
+
+//-------------------------------------------------------------------------------------------------
+// (a leader that joined it, BannerCarrierUpdate's, is one of its soldiers but not of its number: not counted here)
+Int SquadUpdate::getStrength() const
+{
+	const SpawnBehaviorInterface *spawn = getObject()->getSpawnBehaviorInterface();
+	if( spawn == nullptr )
+		return getMemberCount();
+	const Int made = spawn->getSlaveCount();
+	return made > 0 ? made : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int SquadUpdate::getReinforceCost( const Player *payer ) const
+{
+	const SquadUpdateModuleData *d = getSquadUpdateModuleData();
+	const Int percent = d->m_reinforceCostPercent > 0 ? d->m_reinforceCostPercent : 0;
+	if( d->m_reinforceCost >= 0 )
+		return ( d->m_reinforceCost * percent + 50 ) / 100;
+	// its share of the squad's price (the player's own price for it: what a discount makes it), in whole credits
+	const SpawnBehaviorInterface *spawn = getObject()->getSpawnBehaviorInterface();
+	const Int size = spawn != nullptr ? spawn->getSpawnCapacity() : 0;
+	if( size <= 0 )
+		return 0;
+	const Int price = getObject()->getTemplate()->calcCostToBuild( payer );
+	return price > 0 ? ( price * percent + 50 * size ) / ( 100 * size ) : 0;
+}
+
+//-------------------------------------------------------------------------------------------------
+UnsignedInt SquadUpdate::getReinforceTime( UnsignedInt structureTime ) const
+{
+	const UnsignedInt own = getSquadUpdateModuleData()->m_reinforceTime;
+	const UnsignedInt t = own > 0 ? own : structureTime;
+	return t > 0 ? t : 1;
+}
+
+//-------------------------------------------------------------------------------------------------
+SquadReinforceStatus SquadUpdate::getReinforceStatus() const
+{
+	if( getStrength() >= getCapacity() )
+		return REINFORCE_FULL;
+	if( !isReinforceable() )
+		return REINFORCE_NEVER;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( m_rfStatusFrame <= now && now - m_rfStatusFrame <= squadReinforceLook() )
+		return (SquadReinforceStatus)m_rfStatus;
+	return REINFORCE_AWAY;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real SquadUpdate::getReinforceProgress() const
+{
+	if( getReinforcer() == INVALID_ID || m_rfNeed == 0 )
+		return 0.0f;
+	return m_rfProgress >= m_rfNeed ? 1.0f : (Real)m_rfProgress / (Real)m_rfNeed;
+}
+
+//-------------------------------------------------------------------------------------------------
+ObjectID SquadUpdate::getReinforcer() const
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	return m_rfBy != INVALID_ID && m_rfTouched <= now && now - m_rfTouched <= squadReinforceLook() ? m_rfBy : INVALID_ID;
+}
+
+//-------------------------------------------------------------------------------------------------
+const char *SquadUpdate::getReinforceStatusName( SquadReinforceStatus s )
+{
+	static const char *const names[] =
+	{
+		"full", "away", "never", "working", "slowed", "combat", "enemy", "power", "disabled", "tech", "funds", "busy", "inside"
+	};
+	static_assert( sizeof( names ) / sizeof( names[0] ) == REINFORCE_STATUS_COUNT, "a name for each status" );
+	return s >= 0 && s < REINFORCE_STATUS_COUNT ? names[s] : "?";
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SquadUpdate::isInCombat( UnsignedInt window ) const
+{
+	if( window == 0 )
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for( size_t k = 0; k < m_members.size(); ++k )
+	{
+		const Object *m = m_members[k] != INVALID_ID ? TheGameLogic->findObjectByID( m_members[k] ) : nullptr;
+		if( m == nullptr || m->isEffectivelyDead() )
+			continue;
+		if( m->testStatus( OBJECT_STATUS_IS_FIRING_WEAPON ) )
+			return TRUE;
+		const UnsignedInt shot = m->getLastShotFiredFrame();
+		if( shot != 0 && shot <= now && now - shot < window )
+			return TRUE;
+		const BodyModuleInterface *body = m->getBodyModule();
+		const UnsignedInt *hurt = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+		if( hurt != nullptr && *hurt != 0 && *hurt <= now && now - *hurt < window )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Object *SquadUpdate::reinforceOne()
+{
+	Object *me = getObject();
+	SpawnBehaviorInterface *spawn = me->getSpawnBehaviorInterface();
+	if( spawn == nullptr || me->isEffectivelyDead() || getStrength() >= getCapacity() )
+		return nullptr;
+	// a soldier of its own the new one takes after, the first by place
+	Object *donor = nullptr;
+	for( size_t k = 0; k < m_members.size() && donor == nullptr; ++k )
+	{
+		Object *m = m_members[k] != INVALID_ID ? TheGameLogic->findObjectByID( m_members[k] ) : nullptr;
+		if( m != nullptr && !m->isEffectivelyDead() )
+			donor = m;
+	}
+	Object *soldier = spawn->spawnReplacementNow();
+	if( soldier == nullptr )
+		return nullptr;
+	// the squad's rank, without a promotion's show (the squad's spawning would give it, with one)
+	ExperienceTracker *xp = soldier->getExperienceTracker();
+	const ExperienceTracker *squadXp = me->getExperienceTracker();
+	if( xp != nullptr && squadXp != nullptr && xp->getVeterancyLevel() < squadXp->getVeterancyLevel() )
+		xp->setVeterancyLevel( squadXp->getVeterancyLevel(), FALSE );
+	// the upgrades its comrades have, and their powers' timers (a new soldier brings no power back early)
+	if( donor != nullptr && donor != soldier )
+	{
+		soldier->giveUpgradeMask( donor->getObjectCompletedUpgradeMask() );
+		for( BehaviorModule **b = donor->getBehaviorModules(); *b != nullptr; ++b )
+		{
+			SpecialPowerModuleInterface *sp = ( *b )->getSpecialPower();
+			if( sp == nullptr )
+				continue;
+			SpecialPowerModuleInterface *mine = soldier->getSpecialPowerModule( sp->getSpecialPowerTemplate() );
+			if( mine != nullptr )
+				mine->setReadyFrame( sp->getReadyFrame() );
+		}
+	}
+	return soldier;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -485,10 +646,11 @@ void SquadUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 // Version Info:
 // 1: Initial version
+// 2: Tiberium Project @feature reinforcement: the structure reinforcing it, its progress and status
 //-------------------------------------------------------------------------------------------------
 void SquadUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -505,6 +667,17 @@ void SquadUpdate::xfer( Xfer *xfer )
 	xfer->xferObjectID( &m_targetSquad );
 	xfer->xferBool( &m_targetForced );
 	xfer->xferInt( &m_targetSource );
+	// Tiberium Project @feature reinforcement
+	if( version >= 2 )
+	{
+		xfer->xferObjectID( &m_rfBy );
+		xfer->xferUnsignedInt( &m_rfTouched );
+		xfer->xferUnsignedInt( &m_rfProgress );
+		xfer->xferUnsignedInt( &m_rfNeed );
+		xfer->xferInt( &m_rfStatus );
+		xfer->xferUnsignedInt( &m_rfStatusFrame );
+		xfer->xferBool( &m_rfBegun );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
