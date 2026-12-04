@@ -1758,10 +1758,11 @@ void TiberiumTest::update()
 				obj->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
 			log( "frame %d: ui: neutral %s%s", (int)s_frame, step.arg.c_str(), obj != nullptr ? "" : " (no such object)" );
 		}
-		else if ( step.action == "power" && ThePlayerList != nullptr )
+		else if ( step.action == "power" && step.arg.empty() && ThePlayerList != nullptr )
 		{
 			// Tiberium Project @feature (the test, 4/12) "power": each match player's power, what its power plants give and its
-			// structures take, and whether it has enough (its powered structures shut down when not)
+			// structures take, and whether it has enough (its powered structures shut down when not). Tiberium Project
+			// @bugfix (the test, 4/12) with no argument only: "power=Button,..." is the selection's special power, below
 			for ( Int n = 0; n < ThePlayerList->getPlayerCount(); ++n )
 			{
 				Player *p = ThePlayerList->getNthPlayer( n );
