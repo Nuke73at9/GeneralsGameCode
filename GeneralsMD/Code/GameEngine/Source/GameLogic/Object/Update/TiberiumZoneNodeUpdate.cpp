@@ -271,6 +271,10 @@ Bool TiberiumZoneNodeUpdate::getForwardZone( Int k, Coord3D *pos, Real *radius, 
 void TiberiumZoneNodeUpdate::onCapture( Player * /*oldOwner*/, Player * /*newOwner*/ )
 {
 	// (its own taking shows the holder too; this is for every other change of holder: the look was left as it was)
+	// Tiberium Project @bugfix (4/12 evening) and a taking under way starts over: a holder a script set, say, does not
+	// find another's taking half done towards its own loss
+	m_progress = 0;
+	m_capturer = -1;
 	showHolder();
 }
 
@@ -282,6 +286,17 @@ UpdateSleepTime TiberiumZoneNodeUpdate::update()
 	if( me->isEffectivelyDead() )
 		return UPDATE_SLEEP_FOREVER;
 	Player *holder = me->getControllingPlayer();
+	// Tiberium Project @bugfix (4/12 evening) its holder out of the match (defeated, or left): back to nobody's at once.
+	// Zero Hour gives a defeated player's tech buildings to nobody (Team::killTeam); a node, which cannot die, stayed the
+	// dead player's, and its zone with it, until another side stood by it for its 30 s
+	if( holder != nullptr && ThePlayerList != nullptr && holder != ThePlayerList->getNeutralPlayer() && holder->isPlayableSide()
+		&& !holder->isPlayerActive() )
+	{
+		if( d->m_loseFX != nullptr )
+			FXList::doFXObj( d->m_loseFX, me );
+		me->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
+		return UPDATE_SLEEP( CHECK_EVERY );
+	}
 	const Bool held = isPlayable( holder );
 
 	// who stands near: one side, or both (contested), or nobody
@@ -337,6 +352,9 @@ UpdateSleepTime TiberiumZoneNodeUpdate::update()
 				m_capturer = -1;
 			return UPDATE_SLEEP( CHECK_EVERY );
 		}
+		// Tiberium Project @bugfix (4/12 evening) an ally of the one taking it, there without it, takes it on where it was
+		// (it went to the one who began it, gone or not)
+		m_capturer = side->getPlayerIndex();
 	}
 	if( m_capturer < 0 )
 		m_capturer = side->getPlayerIndex();

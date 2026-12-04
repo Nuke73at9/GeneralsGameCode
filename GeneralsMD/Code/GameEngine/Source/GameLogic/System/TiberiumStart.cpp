@@ -1074,7 +1074,13 @@ Bool TiberiumStart::isSpotAllowed( const Player *player, const Coord3D *spot, co
 			const Player *p = ThePlayerList->getNthPlayer( i );
 			friendly = p != nullptr && ( owners & p->getPlayerMask() ) != 0 && isFriend( player, p );
 		}
-		// Tiberium Project @feature (4/12, 09.08) or a held Uplink Tower's deploy zone, its own or an ally's
+		// Tiberium Project @feature (4/12, 09.08) or a held Uplink Tower's deploy zone, its own or an ally's; not where
+		// that is another side's zone (4/12 evening: a tower by an enemy's base is no way to land in it)
+		if( !friendly && TiberiumZoneNodeUpdate::isInForwardZone( player, spot, FALSE ) && TiberiumZones::isHostileAt( player, spot ) )
+		{
+			*reason = "in another side's zone";
+			return FALSE;
+		}
 		if( !friendly && !TiberiumZoneNodeUpdate::isInForwardZone( player, spot, FALSE ) )
 		{
 			*reason = "not in a zone of its own or its allies'";

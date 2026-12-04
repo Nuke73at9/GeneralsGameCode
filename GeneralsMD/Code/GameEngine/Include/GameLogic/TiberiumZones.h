@@ -63,6 +63,9 @@ public:
 	static PlayerMaskType getOwners( Int zone );	///< who may build there (a start zone: its players)
 	static const Coord3D *getCenter( Int zone );
 	static Bool isOwnedBy( Int zone, const Player *player );
+	/// Tiberium Project @feature (4/12 evening, 09.08) whether the zone there is held by a player not allied with this one
+	/// both ways (a forward zone, an Uplink Tower's, opens no ground in it)
+	static Bool isHostileAt( const Player *player, const Coord3D *pos );
 
 	/// whether 'player' may put 'build' at 'pos' (TRUE for what the zones do not restrict)
 	static Bool mayBuild( const Player *player, const ThingTemplate *build, const Coord3D *pos );

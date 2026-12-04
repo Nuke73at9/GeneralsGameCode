@@ -743,6 +743,26 @@ Bool TiberiumZones::isOwnedBy( Int zone, const Player *player )
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool TiberiumZones::isHostileAt( const Player *player, const Coord3D *pos )
+{
+	if( s_mode == ABRAM_ZONES_OFF || player == nullptr || pos == nullptr || ThePlayerList == nullptr )
+		return FALSE;
+	const Int zone = zoneAt( pos );
+	if( zone < 0 )
+		return FALSE;
+	const PlayerMaskType owners = getOwners( zone );
+	for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
+	{
+		const Player *p = ThePlayerList->getNthPlayer( i );
+		if( p == nullptr || p == player || ( owners & p->getPlayerMask() ) == 0 )
+			continue;
+		if( player->getRelationship( p->getDefaultTeam() ) != ALLIES || p->getRelationship( player->getDefaultTeam() ) != ALLIES )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool TiberiumZones::isClaimer( const ThingTemplate *build )
 {
 	if( build == nullptr || !build->isKindOf( KINDOF_STRUCTURE ) )
@@ -762,8 +782,9 @@ Bool TiberiumZones::mayBuild( const Player *player, const ThingTemplate *build, 
 	if( build == nullptr || !build->isKindOf( KINDOF_STRUCTURE ) || !isPlayablePlayer( player ) )
 		return TRUE;
 	// Tiberium Project @feature (4/12, 09.08) near a node of its own or an ally's that lets them build there (C&C4's
-	// Uplink Tower, its projected buildability), wherever that is
-	if( TiberiumZoneNodeUpdate::isInForwardZone( player, pos, TRUE ) )
+	// Uplink Tower, its projected buildability), but not in another side's zone (4/12 evening: a tower by an enemy's
+	// base is no way to build in it)
+	if( TiberiumZoneNodeUpdate::isInForwardZone( player, pos, TRUE ) && !isHostileAt( player, pos ) )
 		return TRUE;
 	const Int zone = zoneAt( pos );
 	if( zone < 0 )
