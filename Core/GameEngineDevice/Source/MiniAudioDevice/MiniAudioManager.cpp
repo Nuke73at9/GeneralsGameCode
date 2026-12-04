@@ -1124,7 +1124,12 @@ AudioEventRTS *MiniAudioManager::findLowestPrioritySound(AudioEventRTS *event)
 	AudioEventRTS *lowestPriorityEvent = NULL;
 	AudioPriority lowestPriority = AP_LOWEST;
 
+	// Tiberium Project @bugfix (4/12) a sample only gives way to one of its own kind (3D for a positional sound, else 2D),
+	// as Miles kept them in lists of their own: the music and the speech are streams and never give way. Taken from the
+	// whole list, a big battle's sounds stopped the music every few seconds (it started its loop again each time)
+	const PlayingAudioType kind = event->isPositionalAudio() ? PAT_3DSample : PAT_Sample;
 	for (auto it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
+		if ((*it)->m_type != kind) continue;
 		AudioEventRTS *itEvent = (*it)->m_audioEventRTS.Peek();
 		if (!itEvent) continue;
 		const AudioEventInfo *itInfo = itEvent->getAudioEventInfo();
@@ -1147,7 +1152,10 @@ Bool MiniAudioManager::isPlayingLowerPriority(AudioEventRTS *event) const
 	AudioPriority priority = event->getAudioEventInfo()->m_priority;
 	if (priority == AP_LOWEST) return false;
 
+	// Tiberium Project @bugfix (4/12) only a sample of the event's own kind (findLowestPrioritySound)
+	const PlayingAudioType kind = event->isPositionalAudio() ? PAT_3DSample : PAT_Sample;
 	for (auto it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
+		if ((*it)->m_type != kind) continue;
 		if (!(*it)->m_audioEventRTS) continue;
 		const AudioEventInfo *info = (*it)->m_audioEventRTS->getAudioEventInfo();
 		if (info && info->m_priority < priority) {

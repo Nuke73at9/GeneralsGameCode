@@ -546,6 +546,10 @@ void TiberiumTest::setMenu( const char *layout ) { if ( layout != nullptr && *la
 Bool TiberiumTest::isActive() { return s_active; }
 
 //-------------------------------------------------------------------------------------------------
+namespace { Bool s_logSounds = FALSE; }
+Bool TiberiumTest::logsSounds() { return s_active && s_logSounds; }
+
+//-------------------------------------------------------------------------------------------------
 void TiberiumTest::exitStage( const char *stage )
 {
 	if ( !s_active || stage == nullptr )
@@ -2747,15 +2751,64 @@ void TiberiumTest::update()
 					break;
 				}
 		}
-		else if ( step.action == "killcrawler" && TheGameLogic != nullptr && ThePlayerList != nullptr )
+		else if ( step.action == "soundlog" )
 		{
-			// the local player's Crawler destroyed (a test, not a player's command: not with -testCRC)
-			Player *me = ThePlayerList->getLocalPlayer();
+			// Tiberium Project @feature (the test, 4/12) "soundlog=1|0": each sound event asked for, logged (or not)
+			s_logSounds = atoi( step.arg.c_str() ) != 0;
+			log( "frame %d: ui: sound log %s", (int)s_frame, s_logSounds ? "on" : "off" );
+		}
+		else if ( step.action == "wipe" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "wipe=foe": every object of the first computer enemy (else the first
+			// other active player) destroyed, so a match reaches its end (the music's: backlog 17.08)
+			Player *ours = ThePlayerList->getLocalPlayer();
+			Player *whose = nullptr;
+			for ( Int pass = 0; pass < 2 && whose == nullptr; ++pass )
+				for ( Int n = 0; n < ThePlayerList->getPlayerCount() && whose == nullptr; ++n )
+				{
+					Player *candidate = ThePlayerList->getNthPlayer( n );
+					if ( candidate == nullptr || candidate == ours || candidate == ThePlayerList->getNeutralPlayer()
+						|| candidate->getDefaultTeam() == nullptr || !candidate->isPlayerActive() )
+						continue;
+					if ( pass == 0 && ( candidate->getPlayerType() != PLAYER_COMPUTER
+						|| candidate->getRelationship( ours->getDefaultTeam() ) != ENEMIES ) )
+						continue;
+					whose = candidate;
+				}
 			Int killed = 0;
-			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
-				if ( o->getControllingPlayer() == me && TiberiumStart::isCrawler( o ) )
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && whose != nullptr; o = o->getNextObject() )
+				if ( o->getControllingPlayer() == whose && !o->isEffectivelyDead() )
 				{
 					o->kill();
+					++killed;
+				}
+			log( "frame %d: ui: wipe %s: player %d, %d objects destroyed", (int)s_frame, step.arg.c_str(),
+				whose != nullptr ? (int)whose->getPlayerIndex() : -1, (int)killed );
+		}
+		else if ( step.action == "killcrawler" && TheGameLogic != nullptr && ThePlayerList != nullptr )
+		{
+			// the local player's Crawler destroyed (a test, not a player's command: not with -testCRC); Tiberium Project
+			// @feature (the test, 4/12) "killcrawler=j": by the j-th spawned object's hit (an enemy's kill: the music's stinger)
+			Player *me = ThePlayerList->getLocalPlayer();
+			const Int from = step.arg.empty() ? -1 : atoi( step.arg.c_str() );
+			const Object *source = from >= 0 && from < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[from] ) : nullptr;
+			Int killed = 0;
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
+				if ( o->getControllingPlayer() == me && TiberiumStart::isCrawler( o ) && !o->isEffectivelyDead() )
+				{
+					if ( source != nullptr && o->getBodyModule() != nullptr )
+					{
+						DamageInfo damage;
+						damage.in.m_damageType = DAMAGE_UNRESISTABLE;
+						damage.in.m_deathType = DEATH_NORMAL;
+						damage.in.m_sourceID = source->getID();
+						if ( source->getControllingPlayer() != nullptr )
+							damage.in.m_sourcePlayerMask = source->getControllingPlayer()->getPlayerMask();
+						damage.in.m_amount = o->getBodyModule()->getMaxHealth() * 10.0f;
+						o->attemptDamage( &damage );
+					}
+					else
+						o->kill();
 					++killed;
 				}
 			log( "frame %d: ui: killcrawler: %d killed", (int)s_frame, (int)killed );

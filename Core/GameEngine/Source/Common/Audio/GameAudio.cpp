@@ -66,6 +66,7 @@
 #include "GameClient/View.h"
 
 #include "GameLogic/GameLogic.h"
+#include "Common/TiberiumTest.h"	// Tiberium Project (the test's sound log)
 #include "GameLogic/TerrainLogic.h"
 
 #include "WWMath/matrix3d.h"
@@ -391,6 +392,12 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 #ifdef INTENSIVE_AUDIO_DEBUG
 	DEBUG_LOG(("AUDIO (%d): Received addAudioEvent('%s')", TheGameLogic->getFrame(), eventToAdd->getEventName().str()));
 #endif
+	// Tiberium Project @feature (the test, 4/12) each sound asked for, when the test's sound log is on
+	if (TiberiumTest::logsSounds())
+	{
+		TiberiumTest::log("frame %u: audio: %s%s", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, eventToAdd->getEventName().str(),
+			eventToAdd->isPositionalAudio() ? " (positional)" : "");
+	}
 	if (!eventToAdd->getAudioEventInfo()) {
 		getInfoForAudioEvent(eventToAdd);
 		if (!eventToAdd->getAudioEventInfo()) {

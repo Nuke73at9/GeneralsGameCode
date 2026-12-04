@@ -105,6 +105,10 @@ public:
 	/// A line in TiberiumTest.log (and on stderr)
 	static void log( const char *format, ... );
 
+	/// Tiberium Project @feature (the test, 4/12) "soundlog=1": each sound event asked for is logged, with where it plays
+	/// (a sound found present in the data is not one heard: the voices', the EVA's, a hub's)
+	static Bool logsSounds();
+
 	/// A step of the game's shutdown, in TiberiumCrash.log (test runs only). Written straight to the
 	/// file, so it still works after the C runtime has started closing down.
 	static void exitStage( const char *stage );
