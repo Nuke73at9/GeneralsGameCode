@@ -1545,6 +1545,11 @@ void BuildAssistant::sellObject( Object *obj )
 	if( obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
 		return;
 
+	// Tiberium Project @feature (4/12) SAGE's NOT_SELLABLE: never sold, by its holder or by an AI that takes it (the
+	// skirmish AI sells the faction structures it captures: a C&C4 hub it took went at once)
+	if( obj->isKindOf( KINDOF_NOT_SELLABLE ) )
+		return;
+
 	// if object already has an entry in the sell list, we shouldn't try to sell it again
 	ObjectSellInfo *sellInfo = nullptr;
 	ObjectSellListIterator it;

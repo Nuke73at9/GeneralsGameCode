@@ -1216,6 +1216,11 @@ CommandAvailability ControlBar::getCommandAvailability( const CommandButton *com
 			// if so, remove the button, otherwise, its available
 			if (obj->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNSELLABLE))
 				return COMMAND_HIDDEN;
+#if RTS_ZEROHOUR
+			// Tiberium Project @feature (4/12) SAGE's NOT_SELLABLE: never sold
+			if (obj->isKindOf(KINDOF_NOT_SELLABLE))
+				return COMMAND_HIDDEN;
+#endif
 
     //since the container can be subdued, , M Lorenzen 8/11
       if ( obj->isDisabledByType( DISABLED_SUBDUED ) )

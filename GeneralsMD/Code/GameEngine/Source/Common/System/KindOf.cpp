@@ -168,6 +168,7 @@ const char* const KindOfMaskType::s_bitNameList[] =
 	"MEDIUM_UNIT",										// Tiberium Project
 	"HEAVY_UNIT",											// Tiberium Project
 	"NOT_AUTOACQUIRABLE",							// Tiberium Project
+	"NOT_SELLABLE",										// Tiberium Project
 
 	nullptr
 };
