@@ -69,6 +69,12 @@ struct PlayingAudio
 	ma_sound* m_sound;
 	ma_audio_buffer* m_audioBuffer;
 	MiniAudioCachedSample* m_cachedSample;
+	// Tiberium Project @feature (4/12) music streams from its file, read whole but decoded as it plays (Miles streamed
+	// music too: no long decode on the game thread, and a few MB, not hundreds), and can go on into a looping follow-up
+	ma_decoder* m_decoder;
+	void* m_fileData;
+	ma_decoder* m_followDecoder;
+	void* m_followData;
 	PlayingAudioType m_type;
 	RefCountPtr<DynamicAudioEventRTS> m_audioEventRTS;
 	Bool m_requestStop;
@@ -78,6 +84,10 @@ struct PlayingAudio
 		m_sound(NULL),
 		m_audioBuffer(NULL),
 		m_cachedSample(NULL),
+		m_decoder(NULL),
+		m_fileData(NULL),
+		m_followDecoder(NULL),
+		m_followData(NULL),
 		m_type(PAT_INVALID),
 		m_audioEventRTS(NULL),
 		m_requestStop(false),
@@ -125,6 +135,8 @@ public:
 	///< Return whether the current audio is playing or not.
 	///< NOTE NOTE NOTE !!DO NOT USE THIS IN FOR GAMELOGIC PURPOSES!! NOTE NOTE NOTE
 	virtual Bool isCurrentlyPlaying(AudioHandle handle);
+	virtual Real getPlayingSeconds(AudioHandle handle, Bool *inFollowUp = nullptr) override;	///< Tiberium Project @feature the sound's cursor
+	virtual Bool setMusicFollowUp(AudioHandle handle, const AsciiString &eventName, Bool loop) override;	///< Tiberium Project @feature (4/12)
 
 	virtual void notifyOfAudioCompletion(UnsignedInt audioCompleted, UnsignedInt flags);
 	virtual PlayingAudio *findPlayingAudioFrom(UnsignedInt audioCompleted, UnsignedInt flags);
@@ -220,6 +232,10 @@ protected:
 	void clearSampleCache(void);
 	void selectGroupAndFlags(AudioEventRTS *event, const AudioEventInfo *info, ma_sound_group **group, ma_uint32 *flags);
 	Bool createSoundForFile(const AsciiString &fileName, ma_uint32 flags, ma_sound_group *group, PlayingAudio *audio);
+	// Tiberium Project @feature (4/12) music streamed from its file (falls back to the sample cache where MiniAudio can't
+	// decode the file); a sound for an event of either kind
+	Bool createStreamForFile(const AsciiString &fileName, ma_uint32 flags, ma_sound_group *group, PlayingAudio *audio);
+	Bool createSoundForEvent(const AudioEventInfo *info, const AsciiString &fileName, ma_uint32 flags, ma_sound_group *group, PlayingAudio *audio);
 	Bool handleFinishedAudio(PlayingAudio *playing);
 
 	void stopAllSpeech(void);

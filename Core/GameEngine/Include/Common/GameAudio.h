@@ -194,6 +194,16 @@ class AudioManager : public SubsystemInterface
 		///< NOTE NOTE NOTE !!DO NOT USE THIS IN FOR GAMELOGIC PURPOSES!! NOTE NOTE NOTE
 		virtual Bool isCurrentlyPlaying( AudioHandle handle );
 
+		/// Tiberium Project @feature how far a playing sound has got, in seconds, or -1 where the device can't say (the
+		/// music director's changes at a segment's end; client only, never for game logic). inFollowUp: whether its
+		/// follow-up (setMusicFollowUp) is what plays, the seconds then counting from the follow-up's start
+		virtual Real getPlayingSeconds( AudioHandle handle, Bool *inFollowUp = nullptr );
+
+		/// Tiberium Project @feature (4/12) a music event to go on into from the end of a playing piece of music with no gap,
+		/// looping it if asked (C&C4's pieces play on through their loop). FALSE where the device can't (not playing yet, not
+		/// streamed, another format, or a device without it): the caller then plays it when the piece ends
+		virtual Bool setMusicFollowUp( AudioHandle handle, const AsciiString &eventName, Bool loop );
+
 		// Device Dependent open and close functions
 		virtual void openDevice() = 0;
 		virtual void closeDevice() = 0;

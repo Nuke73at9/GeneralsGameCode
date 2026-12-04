@@ -660,6 +660,22 @@ Bool AudioManager::isCurrentlyPlaying( AudioHandle audioEvent )
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature a device that can't say how far a sound has got
+Real AudioManager::getPlayingSeconds( AudioHandle, Bool *inFollowUp )
+{
+	if( inFollowUp != nullptr )
+		*inFollowUp = FALSE;
+	return -1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (4/12) a device that can't go on into a follow-up: the caller plays it at the piece's end
+Bool AudioManager::setMusicFollowUp( AudioHandle, const AsciiString &, Bool )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt AudioManager::translateSpeakerTypeToUnsignedInt( const AsciiString& speakerType )
 {
 	for (UnsignedInt i = 0; TheSpeakerTypes[i]; ++i) {

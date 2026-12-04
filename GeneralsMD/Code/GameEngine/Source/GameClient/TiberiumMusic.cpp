@@ -89,6 +89,22 @@ namespace
 		std::vector<AsciiString> words;	///< lower case, letters and digits only
 	};
 
+	/// Tiberium Project @feature (4/12) a piece's loop body: C&C4's pieces play on through a loop in their graph
+	/// (research R19); the converter writes a piece's first file (its intro) and its body apart
+	struct LoopOf
+	{
+		AsciiString piece;
+		AsciiString body;
+	};
+
+	/// Tiberium Project @feature (4/12) where each segment of a file ends, in ms: C&C4 changes the music from a fight
+	/// at the end of the segment playing (its event's branch without "immediate")
+	struct CuesOf
+	{
+		AsciiString track;
+		std::vector<UnsignedInt> ends;
+	};
+
 	/// the TiberiumMusic block (durations in logic frames, as the INI parser gives them: msOf() makes the
 	/// state times the music clock's milliseconds; the windows stay in the game's own frames)
 	struct Settings
@@ -113,6 +129,13 @@ namespace
 		AsciiString defaultTheme;
 		std::vector<TrackList> lists;
 		std::vector<MapTheme> mapThemes;
+		std::vector<LoopOf> loops;
+		std::vector<CuesOf> cues;
+		/// Tiberium Project @feature (4/12) Fight Over to Small Fight needs fighting as well as FewEnemyCount enemies
+		/// near (C&C4 needs the enemies near only; the user's directive: no change for enemies standing by)
+		Bool fightAgainNeedsEngagement;
+		/// Tiberium Project @feature (4/12) the longest wait for a segment's end, else the change fades at once
+		UnsignedInt segmentWaitLimit;
 		/// the first director's fields (this file before C&C4's own rules): read, no longer used
 		UnsignedInt superseded;
 		Real supersededReal;
@@ -135,6 +158,8 @@ namespace
 			playerStingerTime = LOGICFRAMES_PER_SECOND * 5;
 			likelyToWinRatio = 2.5f;
 			likelyToWinAfter = LOGICFRAMES_PER_SECOND * 300;
+			fightAgainNeedsEngagement = FALSE;
+			segmentWaitLimit = LOGICFRAMES_PER_SECOND * 10;
 			superseded = 0;
 			supersededReal = 0.0f;
 		}
@@ -166,6 +191,17 @@ namespace
 	AsciiString s_track;
 	Int s_trackState = -1;						///< the state the track playing is from
 	AudioHandle s_handle = 0;					///< the track playing (to know when it ends)
+	AsciiString s_body;								///< the playing piece's loop body (empty: none)
+	Bool s_loopBody = FALSE;					///< the body loops (following the game); the jukebox's plays once
+	Bool s_chainTried = FALSE;				///< the device was asked to go on into the body with no gap
+	Bool s_chained = FALSE;						///< and it does
+	Bool s_inBody = FALSE;						///< the device's word: the body is what plays now
+	AsciiString s_pendingTrack;				///< a piece waiting for the segment playing to end
+	Int s_pendingState = -1;
+	UnsignedInt s_pendingAt = 0;			///< where in the playing file it starts (ms)
+	Bool s_pendingInBody = FALSE;			///< that file: the body, or the piece's first
+	UnsignedInt s_pendingFrom = 0;		///< how far that file had got when the piece began to wait
+	const char *s_reason = "";				///< why the last change was made (the tests' log)
 	std::vector<Engagement> s_engagements;
 	std::vector<ObjectID> s_crawlers;			///< the players' Crawlers seen alive
 	Int s_enemyCrawlerKilled = -1;				///< the game's frame of the last kill of each kind, or -1
@@ -190,6 +226,62 @@ namespace
 		if( stricmp( name, "PlayerCrawlerDestroyed" ) == 0 )
 			return TiberiumMusic::SMALL_PLAYER_CRAWLER_DESTROYED;
 		return -1;
+	}
+
+	//-----------------------------------------------------------------------------------------------
+	void parseLoop( INI *ini, void *, void *, const void * )
+	{
+		// Loop = <piece's first file> <its loop body>
+		LoopOf l;
+		l.piece = ini->getNextToken();
+		l.body = ini->getNextToken();
+		s_settings.loops.push_back( l );
+	}
+
+	//-----------------------------------------------------------------------------------------------
+	void parseCues( INI *ini, void *, void *, const void * )
+	{
+		// Cues = <file> <ms> <ms> ... (a file's lines add up, in order)
+		const AsciiString track( ini->getNextToken() );
+		CuesOf *c = nullptr;
+		for( size_t i = 0; i < s_settings.cues.size() && c == nullptr; ++i )
+			if( s_settings.cues[i].track == track )
+				c = &s_settings.cues[i];
+		if( c == nullptr )
+		{
+			CuesOf added;
+			added.track = track;
+			s_settings.cues.push_back( added );
+			c = &s_settings.cues.back();
+		}
+		for( const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull() )
+			c->ends.push_back( (UnsignedInt)atoi( token ) );
+	}
+
+	/// the loop body of a piece's file (its first or its body), or empty
+	AsciiString bodyOf( const AsciiString &track )
+	{
+		for( size_t i = 0; i < s_settings.loops.size(); ++i )
+			if( s_settings.loops[i].piece == track || s_settings.loops[i].body == track )
+				return s_settings.loops[i].body;
+		return AsciiString::TheEmptyString;
+	}
+
+	/// the piece a file belongs to (its first file), or the file itself
+	AsciiString pieceOf( const AsciiString &track )
+	{
+		for( size_t i = 0; i < s_settings.loops.size(); ++i )
+			if( s_settings.loops[i].body == track )
+				return s_settings.loops[i].piece;
+		return track;
+	}
+
+	const std::vector<UnsignedInt> *cuesOf( const AsciiString &track )
+	{
+		for( size_t i = 0; i < s_settings.cues.size(); ++i )
+			if( s_settings.cues[i].track == track )
+				return &s_settings.cues[i].ends;
+		return nullptr;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -361,11 +453,23 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	void playTrack( const AsciiString &name, Int fromState )
+	void playTrack( const AsciiString &name, Int fromState, Bool fade = TRUE )
 	{
 		if( TheAudio == nullptr )
 			return;
-		TheAudio->removeAudioEvent( AHSV_StopTheMusicFade );
+		// (a change at a segment's end cuts the old on its beat; any other fades it, Zero Hour's TimeToFadeAudio)
+		if( fade || s_handle == 0 )
+			TheAudio->removeAudioEvent( AHSV_StopTheMusicFade );
+		else
+			TheAudio->removeAudioEvent( s_handle );
+		s_pendingTrack.clear();
+		s_pendingState = -1;
+		// (the jukebox's piece too goes on into its body, once)
+		s_body = bodyOf( name );
+		s_loopBody = fromState >= 0;
+		s_chainTried = FALSE;
+		s_chained = FALSE;
+		s_inBody = FALSE;
 		AudioEventRTS event( name );
 		event.setShouldFade( TRUE );
 		if( ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
@@ -375,12 +479,69 @@ namespace
 		s_trackState = fromState;
 		s_lastPlay = (UnsignedInt)s_clockMs;
 		if( TiberiumTest::isActive() )
-			TiberiumTest::log( "frame %u: music: %s plays %s (theme %s, set %d)", TheGameLogic->getFrame(),
-				fromState >= 0 ? STATE_NAMES[fromState] : "jukebox", name.str(), theme().str(), (int)s_set );
+			TiberiumTest::log( "frame %u: music: %s plays %s (theme %s, set %d)%s%s", TheGameLogic->getFrame(),
+				fromState >= 0 ? STATE_NAMES[fromState] : "jukebox", name.str(), theme().str(), (int)s_set,
+				fade ? "" : ", at a segment's end", s_body.isEmpty() ? "" : !s_loopBody ? ", then its body once"
+				: s_body != name ? ", then its loop" : ", looping" );
+	}
+
+	/// how far the file playing has got, in ms: the device's cursor (in the body once the piece has gone on into it:
+	/// s_inBody), else the music clock since it started
+	UnsignedInt playingMs()
+	{
+		if( TheAudio != nullptr && s_handle != 0 )
+		{
+			Bool inBody = FALSE;
+			const Real at = TheAudio->getPlayingSeconds( s_handle, &inBody );
+			if( at >= 0.0f )
+			{
+				s_inBody = inBody;
+				return (UnsignedInt)( at * 1000.0f );
+			}
+		}
+		return (UnsignedInt)s_clockMs - s_lastPlay;
+	}
+
+	/// the file playing: the piece's first, or its body once the device has gone on into it
+	const AsciiString &playingFile()
+	{
+		return s_inBody && s_body.isNotEmpty() ? s_body : s_track;
+	}
+
+	//-----------------------------------------------------------------------------------------------
+	/** Tiberium Project @feature (4/12) a piece to play: at once (C&C4's event stops the music first), or at the end of the
+		segment playing (its event only branches): from the file's Cues, waiting at most SegmentWaitLimit, else at once */
+	void startPiece( const AsciiString &name, Int fromState, Bool atOnce )
+	{
+		if( atOnce || !trackPlaying() )
+		{
+			playTrack( name, fromState );
+			return;
+		}
+		const UnsignedInt at = playingMs();
+		const std::vector<UnsignedInt> *ends = cuesOf( playingFile() );
+		UnsignedInt next = 0;
+		if( ends != nullptr )
+			for( size_t i = 0; i < ends->size() && next == 0; ++i )
+				if( (*ends)[i] > at + 20 )
+					next = (*ends)[i];
+		if( next == 0 || next - at > msOf( s_settings.segmentWaitLimit ) )
+		{
+			playTrack( name, fromState );
+			return;
+		}
+		s_pendingTrack = name;
+		s_pendingState = fromState;
+		s_pendingAt = next;
+		s_pendingInBody = s_inBody;
+		s_pendingFrom = at;
+		if( TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: music: %s waits %u ms for %s's segment to end (at %u ms)", TheGameLogic->getFrame(), name.str(),
+				(unsigned)( next - at ), playingFile().str(), (unsigned)next );
 	}
 
 	/// the next track of a list, in turn (C&C4's events count through their pieces), one the game knows
-	Bool playNextOf( Int list, Int fromState )
+	Bool playNextOf( Int list, Int fromState, Bool atOnce = TRUE )
 	{
 		if( list < 0 )
 			return FALSE;
@@ -393,7 +554,7 @@ namespace
 			s_turn[list] = (Int)( ( s_turn[list] + 1 ) % tracks.size() );
 			if( known( name ) )
 			{
-				playTrack( name, fromState );
+				startPiece( name, fromState, atOnce );
 				return TRUE;
 			}
 		}
@@ -406,17 +567,22 @@ namespace
 	{
 		if( s_held )
 			return;
+		// (Tiberium Project @feature 4/12, C&C4's events, research R19: a stop first, so at once, when the music leaves
+		// calm (Explore, Fight Over or nothing) for a fight, for the first fight, for winning and for the player's Crawler
+		// lost; a branch only, so at the playing segment's end, from one fight's music to another's, into Fight Over and
+		// for an enemy Crawler destroyed in the first fight set)
+		const Bool fromCalm = s_family == FAMILY_FINISHED || s_family == FAMILY_NONE;
 		switch( state )
 		{
 			case TiberiumMusic::SMALL_FIGHT:
 				// (a first or small fight goes on: its music too)
 				if( s_family != FAMILY_SMALL )
-					playNextOf( listFor( state, s_family == FAMILY_FINISHED ), state );
+					playNextOf( listFor( state, s_family == FAMILY_FINISHED ), state, fromCalm );
 				s_family = FAMILY_SMALL;
 				return;
 			case TiberiumMusic::BIG_FIGHT:
 				if( s_family != FAMILY_BIG )
-					playNextOf( listFor( state, FALSE ), state );
+					playNextOf( listFor( state, FALSE ), state, fromCalm );
 				s_family = FAMILY_BIG;
 				return;
 			case TiberiumMusic::FIRST_FIGHT:
@@ -424,7 +590,7 @@ namespace
 				s_family = FAMILY_SMALL;
 				return;
 			case TiberiumMusic::FIGHT_FINISHED:
-				playNextOf( listFor( state, FALSE ), state );
+				playNextOf( listFor( state, FALSE ), state, FALSE );
 				s_family = FAMILY_FINISHED;
 				return;
 			case TiberiumMusic::LIKELY_TO_WIN:
@@ -435,9 +601,14 @@ namespace
 				playNextOf( listFor( state, FALSE ), state );
 				s_family = FAMILY_NONE;
 				return;
+			case TiberiumMusic::SMALL_ENEMY_CRAWLER_DESTROYED:
+			case TiberiumMusic::BIG_ENEMY_CRAWLER_DESTROYED:
+				// (the first set's event only branches; the second set's stops first)
+				playNextOf( listOrStandIn( state, FALSE ), state, s_set != 1 );
+				return;
 			default:
-				// the stingers (they go on into their fight's music: the family stays), the enemies near (C&C4's
-				// multiplayer event has no music: the exploring goes on, unless the data gives it some)
+				// the player's Crawler lost (they go on into their fight's music: the family stays), the enemies near
+				// (C&C4's multiplayer event has no music: the exploring goes on, unless the data gives it some)
 				playNextOf( listOrStandIn( state, FALSE ), state );
 				return;
 		}
@@ -446,8 +617,8 @@ namespace
 	void enter( Int state, UnsignedInt now )
 	{
 		if( TiberiumTest::isActive() )
-			TiberiumTest::log( "frame %u: music: %s -> %s", TheGameLogic->getFrame(), s_state >= 0 ? STATE_NAMES[s_state] : "(start)",
-				STATE_NAMES[state] );
+			TiberiumTest::log( "frame %u: music: %s -> %s (%s, at %u ms)", TheGameLogic->getFrame(), s_state >= 0 ? STATE_NAMES[s_state] : "(start)",
+				STATE_NAMES[state], s_state >= 0 ? s_reason : "the start", (unsigned)now );
 		s_state = state;
 		s_stateSince = now;
 		musicFor( state );
@@ -536,6 +707,8 @@ namespace
 		Real myWorth = 0.0f;
 		Real strongestEnemy = 0.0f;
 	};
+
+	Reading s_lastReading;					///< (the tests' log) what the last check read
 
 	/// counts the enemy units around one of the player's: whether NearEnemyCount are within NearEnemyRange,
 	/// FewEnemyCount within FewEnemyRange
@@ -665,21 +838,20 @@ namespace
 		{
 			case TiberiumMusic::EXPLORE:
 				if( r.manyEnemiesNear )
+				{
+					s_reason = "many enemies near";
 					return TiberiumMusic::NEAR_ENEMY_UNITS;
+				}
+				s_reason = "first engagement";
 				return r.engagedUnits > 0 ? TiberiumMusic::FIRST_FIGHT : s_state;
 			case TiberiumMusic::NEAR_ENEMY_UNITS:
+				s_reason = "first engagement";
 				return r.engagedUnits > 0 ? TiberiumMusic::FIRST_FIGHT : s_state;
 			case TiberiumMusic::FIRST_FIGHT:
-				if( enemyKill )
-					return TiberiumMusic::SMALL_ENEMY_CRAWLER_DESTROYED;
-				if( playerKill )
-					return TiberiumMusic::SMALL_PLAYER_CRAWLER_DESTROYED;
-				if( settled && big )
-					return TiberiumMusic::BIG_FIGHT;
-				if( settled && noEngagement )
-					return TiberiumMusic::FIGHT_FINISHED;
-				return s_state;
 			case TiberiumMusic::SMALL_FIGHT:
+				s_reason = enemyKill ? "an enemy Crawler destroyed" : playerKill ? "the player's Crawler lost"
+					: ( settled && big ) ? "a big fight's engagements against the player" : ( settled && noEngagement ) ? "no engagement for the window"
+					: "winning";
 				if( enemyKill )
 					return TiberiumMusic::SMALL_ENEMY_CRAWLER_DESTROYED;
 				if( playerKill )
@@ -688,8 +860,13 @@ namespace
 					return TiberiumMusic::BIG_FIGHT;
 				if( settled && noEngagement )
 					return TiberiumMusic::FIGHT_FINISHED;
+				if( s_state == TiberiumMusic::FIRST_FIGHT )
+					return s_state;
 				return likelyNow ? TiberiumMusic::LIKELY_TO_WIN : s_state;
 			case TiberiumMusic::BIG_FIGHT:
+				s_reason = enemyKill ? "an enemy Crawler destroyed" : playerKill ? "the player's Crawler lost"
+					: ( settled && noEngagement ) ? "no engagement for the window"
+					: ( settled && r.againstMe < s_settings.mediumEngagements ) ? "under a medium fight's engagements against the player" : "winning";
 				if( enemyKill )
 					return TiberiumMusic::BIG_ENEMY_CRAWLER_DESTROYED;
 				if( playerKill )
@@ -701,17 +878,28 @@ namespace
 				return likelyNow ? TiberiumMusic::LIKELY_TO_WIN : s_state;
 			case TiberiumMusic::SMALL_ENEMY_CRAWLER_DESTROYED:
 			case TiberiumMusic::BIG_ENEMY_CRAWLER_DESTROYED:
+				s_reason = "the stinger's time";
 				return inState >= msOf( s_settings.enemyStingerTime ) ? s_returnState : s_state;
 			case TiberiumMusic::SMALL_PLAYER_CRAWLER_DESTROYED:
 			case TiberiumMusic::BIG_PLAYER_CRAWLER_DESTROYED:
+				s_reason = "the stinger's time";
 				return inState >= msOf( s_settings.playerStingerTime ) ? s_returnState : s_state;
 			case TiberiumMusic::FIGHT_FINISHED:
-				if( settled && r.fewEnemiesNear )
+				// (Tiberium Project @feature 4/12, FightAgainNeedsEngagement: and fighting since, not enemies standing by)
+				if( settled && r.fewEnemiesNear && ( !s_settings.fightAgainNeedsEngagement || r.engagedAny > 0 ) )
+				{
+					s_reason = "enemies near and fighting";
 					return TiberiumMusic::SMALL_FIGHT;
+				}
 				if( settled && big )
+				{
+					s_reason = "big fight";
 					return TiberiumMusic::BIG_FIGHT;
+				}
+				s_reason = "winning";
 				return likelyNow ? TiberiumMusic::LIKELY_TO_WIN : s_state;
 			case TiberiumMusic::LIKELY_TO_WIN:
+				s_reason = "not winning any more";
 				return settled && !likely ? TiberiumMusic::SMALL_FIGHT : s_state;
 			default:
 				return s_state;
@@ -784,6 +972,11 @@ void TiberiumMusic::parse( INI *ini )
 		{ "DefaultTheme",					INI::parseAsciiString,					nullptr, offsetof( Settings, defaultTheme ) },
 		{ "Track",								parseTrack,											nullptr, 0 },
 		{ "MapTheme",							parseMapTheme,									nullptr, 0 },
+		// Tiberium Project @feature (4/12) C&C4's pieces' loops and segment ends, and the deviation the user asked for
+		{ "Loop",									parseLoop,											nullptr, 0 },
+		{ "Cues",									parseCues,											nullptr, 0 },
+		{ "FightAgainNeedsEngagement",	INI::parseBool,						nullptr, offsetof( Settings, fightAgainNeedsEngagement ) },
+		{ "SegmentWaitLimit",			INI::parseDurationUnsignedInt,	nullptr, offsetof( Settings, segmentWaitLimit ) },
 		// the first director's fields, from data made before C&C4's own rules: read, no longer used
 		{ "NearEnemyDistance",		INI::parseReal,									nullptr, offsetof( Settings, supersededReal ) },
 		{ "EngagedWindow",				INI::parseDurationUnsignedInt,	nullptr, offsetof( Settings, superseded ) },
@@ -796,6 +989,8 @@ void TiberiumMusic::parse( INI *ini )
 	};
 	s_settings.lists.clear();
 	s_settings.mapThemes.clear();
+	s_settings.loops.clear();
+	s_settings.cues.clear();
 	ini->initFromINI( &s_settings, fields );
 	s_turn.clear();
 }
@@ -821,6 +1016,17 @@ void TiberiumMusic::reset()
 	s_track.clear();
 	s_trackState = -1;
 	s_handle = 0;
+	s_body.clear();
+	s_loopBody = FALSE;
+	s_chainTried = FALSE;
+	s_chained = FALSE;
+	s_inBody = FALSE;
+	s_pendingTrack.clear();
+	s_pendingState = -1;
+	s_pendingAt = 0;
+	s_pendingInBody = FALSE;
+	s_pendingFrom = 0;
+	s_lastReading = Reading();
 	s_engagements.clear();
 	s_crawlers.clear();
 	s_enemyCrawlerKilled = s_playerCrawlerKilled = -1;
@@ -863,6 +1069,7 @@ void TiberiumMusic::update()
 	{
 		s_lastCheck = now;
 		const Reading r = read( me );
+		s_lastReading = r;
 		const Int next = nextState( r, now );
 		if( next != s_state && next >= 0 )
 		{
@@ -884,6 +1091,41 @@ void TiberiumMusic::update()
 				enter( next, now );
 		}
 	}
+	// Tiberium Project @feature (4/12) the piece goes on into its body with no gap, where the device can (asked once, when
+	// the device has the piece playing); the jukebox's piece plays its body once, a piece that loops whole needs no asking
+	if( s_body.isNotEmpty() && !s_chainTried && s_handle != 0 && TheAudio != nullptr && ( s_loopBody || s_body != s_track )
+		&& TheAudio->getPlayingSeconds( s_handle ) >= 0.0f )
+	{
+		s_chainTried = TRUE;
+		s_chained = TheAudio->setMusicFollowUp( s_handle, s_body, s_loopBody );
+		if( TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: music: %s %s %s with no gap", TheGameLogic->getFrame(), s_track.str(),
+				s_chained ? "goes on into" : "can't go on into", s_body.str() );
+	}
+	// Tiberium Project @feature (4/12) a piece waiting for the playing segment's end: it starts on that beat (within 20 ms,
+	// a frame early rather than late), when the file playing has gone on past it (into the body, or round its loop), or
+	// when the file ends first
+	if( s_pendingTrack.isNotEmpty() )
+	{
+		const Bool playing = trackPlaying();
+		const UnsignedInt at = playing ? playingMs() : 0;
+		if( !playing || s_inBody != s_pendingInBody || at < s_pendingFrom || at + 20 >= s_pendingAt )
+		{
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: music: %s's segment end reached (%s at %u ms, the end at %u ms)", TheGameLogic->getFrame(),
+					s_pendingTrack.str(), playing ? playingFile().str() : "nothing playing", (unsigned)at, (unsigned)s_pendingAt );
+			const AsciiString track = s_pendingTrack;
+			playTrack( track, s_pendingState, FALSE );
+			return;
+		}
+	}
+	else if( s_body.isNotEmpty() && s_chained && !s_inBody && trackPlaying() )
+	{
+		// (the tests' log: when the piece went on into its body)
+		playingMs();
+		if( s_inBody && TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: music: %s's body %s plays", TheGameLogic->getFrame(), s_track.str(), s_body.str() );
+	}
 	// the track ended: the next of the state's, or of the held group's (asked by its handle: the music group
 	// plays on between tracks on some audio devices)
 	if( TheAudio != nullptr && TheGlobalData->m_audioOn && TheAudio->isOn( AudioAffect_Music ) && !trackPlaying()
@@ -897,11 +1139,25 @@ void TiberiumMusic::update()
 			for( size_t i = 0; i < entries.size(); ++i )
 				if( entries[i].group == s_heldGroup && std::find( group.begin(), group.end(), entries[i].track ) == group.end() )
 					group.push_back( entries[i].track );
-			if( !group.empty() )
+			if( s_body.isNotEmpty() && s_body != s_track && !s_chained && known( s_body ) )
 			{
-				size_t at = std::find( group.begin(), group.end(), s_track ) - group.begin();
+				// Tiberium Project @feature (4/12) the jukebox's piece goes on into its body (the device couldn't)
+				const AsciiString body = s_body;
+				playTrack( body, -1, FALSE );
+			}
+			else if( !group.empty() )
+			{
+				const AsciiString piece = pieceOf( s_track );
+				size_t at = std::find( group.begin(), group.end(), piece ) - group.begin();
 				playTrack( group[ at < group.size() ? ( at + 1 ) % group.size() : 0 ], -1 );
 			}
+		}
+		else if( s_body.isNotEmpty() && known( s_body ) )
+		{
+			// Tiberium Project @feature (4/12) C&C4's piece plays on through its loop: its body again, not the state's next
+			// piece (the state's pieces turn only when its event comes again)
+			const AsciiString body = s_body;
+			playTrack( body, s_trackState >= 0 ? s_trackState : s_state, FALSE );
 		}
 		else
 		{
@@ -1023,7 +1279,7 @@ void TiberiumMusic::getEntries( std::vector<Entry> &out )
 					Entry e;
 					e.track = distinct[i];
 					e.group = group;
-					e.playing = distinct[i] == s_track && trackPlaying();
+					e.playing = distinct[i] == pieceOf( s_track ) && trackPlaying();
 					e.label = STATE_LABELS[state];
 					if( distinct.size() > 1 )
 					{
@@ -1166,10 +1422,12 @@ void TiberiumMusic::describe( char *buffer, Int size )
 	Int counts[GROUP_COUNT] = { 0, 0, 0 };
 	for( size_t i = 0; i < entries.size(); ++i )
 		++counts[ entries[i].group ];
-	snprintf( buffer, size, "state %s for %u ms, theme %s%s, set %d, track %s (%s), %s; jukebox %d calm, %d fight, %d winning; engagements %d",
+	snprintf( buffer, size, "state %s for %u ms, theme %s%s, set %d, track %s (%s at %u ms, loop %s), %s; waiting %s; jukebox %d calm, %d fight, %d winning; engagements %d (units %d, against the player %d), enemies near: %s",
 		getStateName( s_state ), (unsigned)( (UnsignedInt)s_clockMs - s_stateSince ), theme().str(), s_chosenTheme.isEmpty() ? " (map)" : " (chosen)",
-		(int)s_set, s_track.str(), trackPlaying() ? "playing" : "stopped", s_held ? "held" : "following", (int)counts[0], (int)counts[1],
-		(int)counts[2], (int)s_engagements.size() );
+		(int)s_set, s_track.str(), trackPlaying() ? "playing" : "stopped", (unsigned)playingMs(), s_body.isEmpty() ? "none" : s_body.str(),
+		s_held ? "held" : "following", s_pendingTrack.isEmpty() ? "nothing" : s_pendingTrack.str(), (int)counts[0], (int)counts[1],
+		(int)counts[2], (int)s_lastReading.engagedAny, (int)s_lastReading.engagedUnits, (int)s_lastReading.againstMe,
+		s_lastReading.manyEnemiesNear ? "many" : s_lastReading.fewEnemiesNear ? "a few" : "none" );
 }
 
 //-------------------------------------------------------------------------------------------------

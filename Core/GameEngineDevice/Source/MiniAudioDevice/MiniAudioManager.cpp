@@ -58,6 +58,8 @@
 #include "GameClient/VideoPlayer.h"
 #include "GameClient/View.h"
 
+#include <atomic>
+
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
 // GeneralsX @bugfix fbraz3 24/06/2026 Save and restore FPU precision mode when calling audio manager entrypoints.
@@ -359,7 +361,8 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 	selectGroupAndFlags(event, info, &groupToUse, &flags);
 
 	// Abram's Personal Test @performance The file is decoded once and then shared from the sample cache.
-	if (!createSoundForFile(fileToPlay, flags, groupToUse, audio)) {
+	// Tiberium Project @feature (4/12) music streams instead (createSoundForEvent)
+	if (!createSoundForEvent(info, fileToPlay, flags, groupToUse, audio)) {
 		if (info->m_soundType == AT_Music && TiberiumTest::isActive())
 			TiberiumTest::log("audio: music '%s' (%s) could not be played", event->getEventName().str(), fileToPlay.str());
 		releasePlayingAudio(audio);
@@ -520,6 +523,21 @@ void MiniAudioManager::releaseMiniAudioHandles(PlayingAudio *release)
 		free(release->m_audioBuffer);
 		release->m_audioBuffer = NULL;
 	}
+	// Tiberium Project @feature (4/12) a streamed piece of music and its follow-up: the sound no longer reads them
+	if (release->m_decoder) {
+		ma_decoder_uninit(release->m_decoder);
+		free(release->m_decoder);
+		release->m_decoder = NULL;
+	}
+	if (release->m_followDecoder) {
+		ma_decoder_uninit(release->m_followDecoder);
+		free(release->m_followDecoder);
+		release->m_followDecoder = NULL;
+	}
+	free(release->m_fileData);
+	release->m_fileData = NULL;
+	free(release->m_followData);
+	release->m_followData = NULL;
 	// The audio thread no longer reads the sample once the sound and buffer are gone.
 	if (release->m_cachedSample) {
 		releaseSample(release->m_cachedSample);
@@ -808,6 +826,123 @@ Bool MiniAudioManager::isCurrentlyPlaying(AudioHandle handle)
 			return true;
 	}
 	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature how far a playing sound has got (its cursor), or -1 when it isn't playing yet or any more;
+// of a stream gone on into its follow-up, how far the follow-up has got
+Real MiniAudioManager::getPlayingSeconds(AudioHandle handle, Bool *inFollowUp)
+{
+	if (inFollowUp != NULL)
+		*inFollowUp = FALSE;
+	for (auto it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
+		PlayingAudio *playing = *it;
+		if (playing && playing->m_sound && playing->m_audioEventRTS && playing->m_audioEventRTS->getPlayingHandle() == handle) {
+			if (playing->m_decoder != NULL) {
+				// (the chain's current part, set by the audio thread: a pointer, read whole)
+				ma_data_source *current = ma_data_source_get_current(playing->m_decoder);
+				if (current == NULL)
+					return -1.0f;
+				ma_uint64 frames = 0;
+				ma_uint32 rate = 0;
+				if (ma_data_source_get_cursor_in_pcm_frames(current, &frames) != MA_SUCCESS
+					|| ma_data_source_get_data_format(current, NULL, NULL, &rate, NULL, 0) != MA_SUCCESS || rate == 0)
+					return -1.0f;
+				if (inFollowUp != NULL)
+					*inFollowUp = current == (ma_data_source *)playing->m_followDecoder;
+				return (Real)((double)frames / (double)rate);
+			}
+			float cursor = 0.0f;
+			if (ma_sound_get_cursor_in_seconds(playing->m_sound, &cursor) == MA_SUCCESS)
+				return (Real)cursor;
+			return -1.0f;
+		}
+	}
+	return -1.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (4/12) a music file read whole into memory (the audio thread reads only that, never the file
+// system) and a decoder over it, f32 at the file's own channels and rate
+namespace
+{
+	Bool openMusicDecoder(const AsciiString &fileName, ma_decoder **decoderOut, void **dataOut)
+	{
+		File *file = TheFileSystem->openFile(fileName.str(), File::READ | File::BINARY);
+		if (file == NULL)
+			return FALSE;
+		const Int size = file->size();
+		void *data = size > 0 ? malloc((size_t)size) : NULL;
+		const Bool read = data != NULL && file->read(data, size) == size;
+		file->close();
+		if (!read) {
+			free(data);
+			return FALSE;
+		}
+		ma_decoder *decoder = (ma_decoder *)malloc(sizeof(ma_decoder));
+		ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+		if (decoder == NULL || ma_decoder_init_memory(data, (size_t)size, &config, decoder) != MA_SUCCESS) {
+			free(decoder);
+			free(data);
+			return FALSE;
+		}
+		*decoderOut = decoder;
+		*dataOut = data;
+		return TRUE;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (4/12) a streamed piece of music goes on into the follow-up's file when it ends, and the
+// follow-up loops if asked, read on by the audio thread with no gap (measured: the samples match the two files decoded one
+// after the other, through the junction and the loop). The follow-up is made whole before the piece is pointed at it.
+Bool MiniAudioManager::setMusicFollowUp(AudioHandle handle, const AsciiString &eventName, Bool loop)
+{
+	ScopedFPUGuard fpuGuard;
+	PlayingAudio *playing = NULL;
+	for (auto it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
+		if (*it && (*it)->m_sound && (*it)->m_audioEventRTS && (*it)->m_audioEventRTS->getPlayingHandle() == handle) {
+			playing = *it;
+			break;
+		}
+	}
+	if (playing == NULL || playing->m_decoder == NULL || playing->m_followDecoder != NULL || playing->m_requestStop
+		|| ma_sound_at_end(playing->m_sound) || eventName.isEmpty())
+		return FALSE;
+
+	AudioEventRTS follow(eventName);
+	getInfoForAudioEvent(&follow);
+	if (follow.getAudioEventInfo() == NULL || follow.getAudioEventInfo()->m_soundType != AT_Music)
+		return FALSE;
+	follow.generateFilename();
+	const AsciiString fileName = follow.getFilename();
+	if (fileName.isEmpty())
+		return FALSE;
+
+	ma_decoder *decoder = NULL;
+	void *data = NULL;
+	if (!openMusicDecoder(fileName, &decoder, &data))
+		return FALSE;
+	// the same format, channels and rate as the piece: the sound converts only what it was made for
+	ma_format formatA = ma_format_unknown, formatB = ma_format_unknown;
+	ma_uint32 channelsA = 0, channelsB = 0, rateA = 0, rateB = 0;
+	ma_data_source_get_data_format(playing->m_decoder, &formatA, &channelsA, &rateA, NULL, 0);
+	ma_data_source_get_data_format(decoder, &formatB, &channelsB, &rateB, NULL, 0);
+	if (formatA != formatB || channelsA != channelsB || rateA != rateB) {
+		DEBUG_LOG(("MiniAudio: '%s' can't follow on: another format\n", fileName.str()));
+		ma_decoder_uninit(decoder);
+		free(decoder);
+		free(data);
+		return FALSE;
+	}
+
+	if (loop)
+		ma_data_source_set_next(decoder, decoder);	// at its end the chain goes on into it again, from its start
+	playing->m_followDecoder = decoder;
+	playing->m_followData = data;
+	std::atomic_thread_fence(std::memory_order_release);
+	ma_data_source_set_next(playing->m_decoder, decoder);
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1135,8 +1270,15 @@ void MiniAudioManager::processPlayingList(void)
 				float cursor = 0.0f, length = 0.0f;
 				ma_sound_get_cursor_in_seconds(playing->m_sound, &cursor);
 				ma_sound_get_length_in_seconds(playing->m_sound, &length);
-				TiberiumTest::log("audio: music '%s' stopped at %.1f of %.1f seconds%s", playing->m_audioEventRTS->getEventName().str(),
-					cursor, length, ma_sound_at_end(playing->m_sound) ? "" : " (not at its end)");
+				// (a stream gone on into its follow-up: the follow-up's)
+				ma_data_source *current = playing->m_decoder != NULL ? ma_data_source_get_current(playing->m_decoder) : NULL;
+				const Bool inFollowUp = current != NULL && current == (ma_data_source *)playing->m_followDecoder;
+				if (inFollowUp) {
+					ma_data_source_get_cursor_in_seconds(current, &cursor);
+					ma_data_source_get_length_in_seconds(current, &length);
+				}
+				TiberiumTest::log("audio: music '%s'%s stopped at %.1f of %.1f seconds%s", playing->m_audioEventRTS->getEventName().str(),
+					inFollowUp ? " (its follow-up)" : "", cursor, length, ma_sound_at_end(playing->m_sound) ? "" : " (not at its end)");
 			}
 			// Abram's Personal Test @bugfix Run the completion logic (looping, speech lock) like the
 			// Miles backend does from its completion callback. Looping sounds used to stop after one play.
@@ -1467,6 +1609,42 @@ void MiniAudioManager::selectGroupAndFlags(AudioEventRTS *event, const AudioEven
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (4/12) a piece of music plays as a stream: its file read whole (a few MB), decoded by MiniAudio
+// as it plays. Decoding a long track whole stalled the game thread (0.6 s and 160 MB for C&C4's longest, measured).
+Bool MiniAudioManager::createStreamForFile(const AsciiString &fileName, ma_uint32 flags, ma_sound_group *group, PlayingAudio *audio)
+{
+	ma_decoder *decoder = NULL;
+	void *data = NULL;
+	if (!openMusicDecoder(fileName, &decoder, &data))
+		return FALSE;
+
+	ma_sound *sound = (ma_sound *)malloc(sizeof(ma_sound));
+	if (ma_sound_init_from_data_source(&m_engine, decoder, flags, group, sound) != MA_SUCCESS) {
+		DEBUG_LOG(("MiniAudio: Failed to init a stream for '%s'\n", fileName.str()));
+		free(sound);
+		ma_decoder_uninit(decoder);
+		free(decoder);
+		free(data);
+		return FALSE;
+	}
+
+	audio->m_sound = sound;
+	audio->m_decoder = decoder;
+	audio->m_fileData = data;
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool MiniAudioManager::createSoundForEvent(const AudioEventInfo *info, const AsciiString &fileName, ma_uint32 flags,
+	ma_sound_group *group, PlayingAudio *audio)
+{
+	// (a file MiniAudio can't decode, Ogg say, still plays from the sample cache through FFmpeg)
+	if (info != NULL && info->m_soundType == AT_Music && createStreamForFile(fileName, flags, group, audio))
+		return TRUE;
+	return createSoundForFile(fileName, flags, group, audio);
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool MiniAudioManager::createSoundForFile(const AsciiString &fileName, ma_uint32 flags, ma_sound_group *group, PlayingAudio *audio)
 {
 	MiniAudioCachedSample *sample = acquireSample(fileName);
@@ -1599,7 +1777,8 @@ Bool MiniAudioManager::startNextLoop(PlayingAudio *looping)
 	ma_uint32 flags = 0;
 	selectGroupAndFlags(looping->m_audioEventRTS.Peek(), looping->m_audioEventRTS->getAudioEventInfo(), &group, &flags);
 
-	ma_result result = createSoundForFile(fileToPlay, flags, group, looping) ? MA_SUCCESS : MA_ERROR;
+	ma_result result = createSoundForEvent(looping->m_audioEventRTS->getAudioEventInfo(), fileToPlay, flags, group, looping)
+		? MA_SUCCESS : MA_ERROR;
 
 	if (result == MA_SUCCESS && loopType == PAT_3DSample) {
 		const AudioEventInfo *loopInfo = looping->m_audioEventRTS->getAudioEventInfo();

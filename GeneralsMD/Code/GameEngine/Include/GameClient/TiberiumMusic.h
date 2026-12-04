@@ -39,9 +39,19 @@
 //
 // The music, as C&C4's events give it: the calm states' music follows the map's theme (MapTheme: words of
 // the map's file name; SnowTheme for a snowy map that matches none; else DefaultTheme), the fights' a fight
-// set, the other of two each match. A state's tracks play in turn. A fight that goes on (first fight to small
-// fight, a stinger back to its fight) keeps its track playing; a small fight after the fight was over plays
-// its From:FightFinished tracks. A track that ends is followed by the state's next.
+// set, the other of two each match. A state's pieces play in turn, one each time the state comes. A fight that
+// goes on (first fight to small fight, a stinger back to its fight) keeps its piece playing; a small fight after
+// the fight was over plays its From:FightFinished pieces.
+//
+// Tiberium Project @feature (4/12, research R19) C&C4's pieces play on through a loop in their music graph: a
+// piece's first file (its intro) is followed by its loop body (Loop), again and again, until the state changes;
+// a piece without a Loop is followed by the state's next (the older data). A change starts the new piece at
+// once where C&C4's event stops the music first (from calm to a fight, the first fight, winning, the player's
+// Crawler lost, the second set's enemy Crawler destroyed), else at the end of the segment playing (Cues: each
+// file's segment ends, in ms), waiting at most SegmentWaitLimit. FightAgainNeedsEngagement (the user's directive,
+// not C&C4's rule): Fight Over turns to Small Fight only with fighting, not with enemies near alone. The audio
+// device goes on from the intro into the body, and round the body, with no gap where it can (MiniAudio streams the
+// music: setMusicFollowUp); elsewhere the body starts when the intro ends. The jukebox's piece plays its body once.
 //
 //   TiberiumMusic
 //     Enabled = Yes
@@ -54,6 +64,9 @@
 //     BigFightEngagements = 6   MediumEngagements = 3     MinimumStateTime = 20000
 //     LikelyToWinStateTime = 5000   KillWindow = 3000     EnemyStingerTime = 20000
 //     PlayerStingerTime = 5000  LikelyToWinRatio = 2.5    LikelyToWinAfter = 300000
+//     Loop = C4M_Explore_GDI C4M_Explore_GDI_Loop                     ; <piece's first file> <its loop body>
+//     Cues = C4M_Explore_GDI_Loop 77997 105858 107458 ...              ; <file> <ms> ... (lines add up)
+//     FightAgainNeedsEngagement = Yes    SegmentWaitLimit = 10000
 //   End
 //
 // The jukebox (the HUD's music panel) lists what the music can play now: the calm tracks of the theme, the

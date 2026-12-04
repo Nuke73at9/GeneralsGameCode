@@ -1738,6 +1738,88 @@ void TiberiumTest::update()
 				obj->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
 			log( "frame %d: ui: neutral %s%s", (int)s_frame, step.arg.c_str(), obj != nullptr ? "" : " (no such object)" );
 		}
+		else if ( step.action == "attitude" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "attitude=k,NAME": the k-th spawned object's attitude, as a map script sets
+			// a team's (SLEEP, PASSIVE, NORMAL, ALERT, AGGRESSIVE: a computer player's unit that sleeps takes no targets and
+			// stays put; a human player's units ignore it)
+			static const char *const names[] = { "SLEEP", "PASSIVE", "NORMAL", "ALERT", "AGGRESSIVE" };
+			Int k = -1;
+			char name[32] = "";
+			sscanf( step.arg.c_str(), "%d,%31s", &k, name );
+			Int attitude = -3;
+			for ( Int i = 0; i < 5; ++i )
+				if ( strcmp( name, names[ i ] ) == 0 )
+					attitude = i - 2;
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			AIUpdateInterface *ai = obj != nullptr ? obj->getAI() : nullptr;
+			if ( ai != nullptr && attitude >= -2 )
+				ai->setAttitude( (AttitudeType)attitude );
+			log( "frame %d: ui: attitude %s%s", (int)s_frame, step.arg.c_str(),
+				attitude < -2 ? " (no such attitude)" : ai == nullptr ? " (no such unit)" : "" );
+		}
+		else if ( step.action == "add" && TheThingFactory != nullptr && TheGameLogic != nullptr && ThePlayerList != nullptr
+			&& ThePlayerList->getLocalPlayer() != nullptr && TheTacticalView != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "add=Template,dx,dy[,foe]": one more object at dx,dy from the view's
+			// centre, the local player's or, with foe, the first computer enemy's (else the first other player's, made enemies
+			// both ways), added to the spawned objects (later steps name it by its number): fights and passers-by placed apart
+			char name[128] = { 0 };
+			char owner[16] = { 0 };
+			float dx = 0.0f, dy = 0.0f;
+			sscanf( step.arg.c_str(), "%127[^,],%f,%f,%15s", name, &dx, &dy, owner );
+			Player *ours = ThePlayerList->getLocalPlayer();
+			Player *whose = ours;
+			if ( strcmp( owner, "foe" ) == 0 )
+			{
+				whose = nullptr;
+				for ( Int pass = 0; pass < 2 && whose == nullptr; ++pass )
+					for ( Int n = 0; n < ThePlayerList->getPlayerCount() && whose == nullptr; ++n )
+					{
+						Player *candidate = ThePlayerList->getNthPlayer( n );
+						if ( candidate == nullptr || candidate == ours || candidate == ThePlayerList->getNeutralPlayer()
+							|| candidate->getDefaultTeam() == nullptr || !candidate->isPlayerActive() )
+							continue;
+						if ( pass == 0 && ( candidate->getPlayerType() != PLAYER_COMPUTER
+							|| candidate->getRelationship( ours->getDefaultTeam() ) != ENEMIES ) )
+							continue;
+						whose = candidate;
+					}
+				if ( whose != nullptr )
+				{
+					whose->setPlayerRelationship( ours, ENEMIES );
+					ours->setPlayerRelationship( whose, ENEMIES );
+				}
+			}
+			const ThingTemplate *tmpl = TheThingFactory->findTemplate( name );
+			Object *obj = tmpl != nullptr && whose != nullptr ? makeAsInLogicFrame( tmpl, whose->getDefaultTeam() ) : nullptr;
+			if ( obj != nullptr )
+			{
+				Coord3D p = TheTacticalView->getPosition();
+				p.x += dx;
+				p.y += dy;
+				p.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight( p.x, p.y ) : 0.0f;
+				obj->setPosition( &p );
+				obj->setOrientation( PI * 0.5f );
+				for ( BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m )
+				{
+					CreateModuleInterface *create = (*m)->getCreate();
+					if ( create != nullptr )
+						create->onBuildComplete();
+				}
+				s_spawned.push_back( obj->getID() );
+			}
+			log( "frame %d: ui: add %s: %s", (int)s_frame, step.arg.c_str(), obj == nullptr ? "(no such object or owner)"
+				: whose == ours ? "mine" : whose->getSide().str() );
+			if ( obj != nullptr )
+			{
+				Region3D extent;
+				if ( TheTerrainLogic != nullptr )
+					TheTerrainLogic->getExtent( &extent );
+				log( "frame %d: ui: add: object %d at %.0f,%.0f (the map %.0f to %.0f, %.0f to %.0f)", (int)s_frame, (int)s_spawned.size() - 1,
+					obj->getPosition()->x, obj->getPosition()->y, extent.lo.x, extent.hi.x, extent.lo.y, extent.hi.y );
+			}
+		}
 #if RTS_ZEROHOUR
 		else if ( step.action == "cp" && ThePlayerList != nullptr )
 		{
