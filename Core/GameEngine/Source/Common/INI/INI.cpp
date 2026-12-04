@@ -506,10 +506,14 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 	{
 		fprintf(stderr, "[INI] ERROR in load('%s') at line %d ('%s') - exception caught\n", filename.str(), (int)getLineNum(), m_buffer);
 		fflush(stderr);
-		unPrepFile();
 
-		// propagate the exception.
-		throw;
+		// Tiberium Project @bugfix name the file and the line: a reader's error code (an unknown block, a value it can't
+		// take, a missing End) reached the start-up's catch-all as "Uncaught Exception during initialization", which named
+		// nothing (a mod's archive stopped the game that way, 4/12). The error goes on as an INIException with the place.
+		char buff[1024];
+		snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file '%s' (line %d: '%s')\n", filename.str(), (int)getLineNum(), m_buffer);
+		unPrepFile();
+		throw INIException(buff);
 	}
 
 	unPrepFile();

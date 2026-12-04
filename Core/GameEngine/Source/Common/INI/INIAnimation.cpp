@@ -75,6 +75,24 @@ void INI::parseAnim2DDefinition( INI* ini )
 		// we're loading over an existing animation template ... something is probably wrong
 		DEBUG_CRASH(( "INI::parseAnim2DDefinition - Animation template '%s' already exists",
 									animTemplate->getName().str() ));
+
+		// Tiberium Project @bugfix keep the first and read the second block into a template of its own, then drop it, so
+		// the reader goes on after its End: returning at once left the block's fields to be read as blocks, and the whole
+		// load stopped on "Unknown block" (a second C4PowerIcon in a mod's archives stopped the game's start-up, 4/12)
+		fprintf( stderr, "[INI] '%s' line %d: a second Animation '%s' is skipped; the first one stands\n",
+						 ini->getFilename().str(), (int)ini->getLineNum(), name.str() );
+		fflush( stderr );
+		Anim2DTemplate *spare = newInstance(Anim2DTemplate)( name );
+		try
+		{
+			ini->initFromINI( spare, spare->getFieldParse() );
+		}
+		catch( ... )
+		{
+			deleteInstance( spare );
+			throw;
+		}
+		deleteInstance( spare );
 		return;
 
 	}
