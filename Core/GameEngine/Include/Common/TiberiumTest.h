@@ -84,6 +84,7 @@ public:
 	static Bool isNoDraw();
 	static void setCRCFrame( Int frame );
 	static void setQuitFrame( Int frame );
+	static void setLogOnly();	///< Tiberium Project: -testLog, the log alone in a game played by hand
 	static void setMenu( const char *layout );	///< a shell screen (a .wnd) pushed at frame 60, before a game
 
 	/// True when any test option was given

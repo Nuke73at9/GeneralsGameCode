@@ -1025,6 +1025,14 @@ Int parseTestQuit(char *args[], int num)
 	return 2;
 }
 
+// Tiberium Project @feature (4/12 evening) -testLog: the test log alone (TiberiumTest.log in the user data folder: the
+// music's states, pieces, waits and segment ends, the EVA lines, the start system), for a game played by hand (session P6)
+Int parseTestLog(char *[], int)
+{
+	TiberiumTest::setLogOnly();
+	return 1;
+}
+
 Int parseNoShaders(char *args[], int)
 {
 	TheWritableGlobalData->m_chipSetType = 1;	//force to a voodoo card which uses least amount of features.
@@ -1439,6 +1447,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testNoDraw", parseTestNoDraw },
 	{ "-testCRC", parseTestCRC },
 	{ "-testQuit", parseTestQuit },
+	{ "-testLog", parseTestLog },	// Tiberium Project
 	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.
 	{ "-xres", parseXRes },
 	{ "-yres", parseYRes },
