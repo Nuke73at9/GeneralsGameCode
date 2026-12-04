@@ -304,6 +304,7 @@ static PoolSizeRec PoolSizes[] =
 	{ "VeterancyCrateCollide", 32, 32 },
 	{ "UpgradeCrateCollide", 128, 64 },	// Tiberium Project
 	{ "SuppressionUpdate", 512, 256 },	// Tiberium Project
+	{ "FindCoverBehavior", 512, 256 },	// Tiberium Project @feature infantry cover
 	{ "MovementArmorUpdate", 64, 64 },	// Tiberium Project
 	{ "MultiConnectionDamageUpdate", 64, 64 },	// Tiberium Project
 	{ "NotifyWhenAttackingBehavior", 64, 64 },	// Tiberium Project

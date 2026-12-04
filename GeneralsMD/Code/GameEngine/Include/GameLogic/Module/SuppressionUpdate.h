@@ -24,7 +24,7 @@
 // it; at Suppressability or more it is suppressed for SuppressionDuration: it carries SuppressedModifier (Kane's Wrath's:
 // it hugs the ground, its PRONE look, crawls at a quarter of its speed and takes three quarters of the damage). Told by
 // its player to move while suppressed it gets up and goes, carrying ForceMoveModifier instead (more damage taken). Not
-// while it has any of IgnoreStatus.
+// while it has any of IgnoreStatus. Its attribute modifiers' Suppressability scales what it takes (Kane's Wrath's cover).
 //
 //   Behavior = SuppressionUpdate ModuleTag_Suppression
 //     UpdateDelay         = 1000

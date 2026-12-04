@@ -113,7 +113,10 @@ UpdateSleepTime SuppressionUpdate::update()
 		++i;
 	}
 	const Bool ignored = data->m_ignoreStatus.any() && me->getStatusBits().testForAny( data->m_ignoreStatus );
-	if( !ignored && data->m_suppressability > 0.0f && total >= data->m_suppressability )
+	// Tiberium Project @feature (4/12) its modifiers' Suppressability scales what it takes (Kane's Wrath's cover: 99.99
+	// times, so a soldier in cover is all but never pinned down)
+	const Real needed = data->m_suppressability * me->getAttributeModifierScalar( MODIFIER_SUPPRESSABILITY );
+	if( !ignored && data->m_suppressability > 0.0f && total >= needed )
 		m_suppressedUntil = now + data->m_suppressionDuration;
 
 	const AttributeModifierTemplate *pinned = TheAttributeModifierStore != nullptr ? TheAttributeModifierStore->find( data->m_suppressedModifier ) : nullptr;

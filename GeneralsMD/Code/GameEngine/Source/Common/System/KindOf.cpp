@@ -169,6 +169,8 @@ const char* const KindOfMaskType::s_bitNameList[] =
 	"HEAVY_UNIT",											// Tiberium Project
 	"NOT_AUTOACQUIRABLE",							// Tiberium Project
 	"NOT_SELLABLE",										// Tiberium Project
+	"COVER",													// Tiberium Project
+	"NO_COVER",												// Tiberium Project
 
 	nullptr
 };

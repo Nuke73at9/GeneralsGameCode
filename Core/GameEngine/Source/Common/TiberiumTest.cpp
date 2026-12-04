@@ -53,6 +53,8 @@
 #include "GameClient/ParticleSys.h"
 #include "GameClient/Shell.h"
 #include "GameClient/View.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/Player.h"
@@ -101,6 +103,7 @@
 #include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
 #include "GameLogic/Module/SquadUpdate.h"
 #include "GameLogic/Module/SquadReinforceUpdate.h"
+#include "GameLogic/Module/FindCoverBehavior.h"
 #endif
 #include "GameLogic/PolygonTrigger.h"
 #endif
@@ -1761,6 +1764,23 @@ void TiberiumTest::update()
 				obj->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
 			log( "frame %d: ui: neutral %s%s", (int)s_frame, step.arg.c_str(), obj != nullptr ? "" : " (no such object)" );
 		}
+		else if ( step.action == "obstacle" && TheGameLogic != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "obstacle=k,j,...": those spawned objects put in the pathfinder's map,
+			// as a structure built in the game is (spawned ones are not: units walked through them, and nothing stood beside
+			// them for cover)
+			Int n = 0;
+			for ( const std::string &part : split( step.arg.c_str(), ',' ) )
+			{
+				const Int k = atoi( part.c_str() );
+				Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+				if ( obj == nullptr )
+					continue;
+				TheAI->pathfinder()->addObjectToPathfindMap( obj );
+				++n;
+			}
+			log( "frame %d: ui: obstacle %s: %d in the pathfinder's map", (int)s_frame, step.arg.c_str(), (int)n );
+		}
 		else if ( step.action == "power" && step.arg.empty() && ThePlayerList != nullptr )
 		{
 			// Tiberium Project @feature (the test, 4/12) "power": each match player's power, what its power plants give and its
@@ -2139,6 +2159,54 @@ void TiberiumTest::update()
 				}
 			}
 		}
+		else if ( step.action == "cover" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "cover=k": the k-th spawned object's cover (each of its squad's
+			// soldiers when it is a squad or one of them; "cover=all": every object that takes cover): its state, the
+			// IN_COVER status, where it stands and faces, its spot, the cover beside it and what its modifiers make of the
+			// damage it takes and of what pins it down
+			std::vector<Object *> who;
+			if ( step.arg == "all" )
+			{
+				for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
+					if ( FindCoverBehavior::find( o ) != nullptr && !o->isEffectivelyDead() )
+						who.push_back( o );
+			}
+			else
+			{
+				const Int k = atoi( step.arg.c_str() );
+				Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+				Object *squad = SquadUpdate::getSquadUpdate( obj ) != nullptr ? obj : SquadUpdate::getSquadOf( obj );
+				SquadUpdate *su = SquadUpdate::getSquadUpdate( squad );
+				if ( su != nullptr )
+					su->getSoldiers( who );
+				else if ( obj != nullptr )
+					who.push_back( obj );
+			}
+			static const char *const stateNames[] = { "none", "heading", "in cover" };
+			for ( size_t i = 0; i < who.size(); ++i )
+			{
+				const Object *o = who[i];
+				const FindCoverBehavior *fc = FindCoverBehavior::find( o );
+				const Int state = fc != nullptr ? (Int)fc->getCoverState() : -1;
+				const Object *cover = fc != nullptr && fc->getCoverID() != INVALID_ID ? TheGameLogic->findObjectByID( fc->getCoverID() ) : nullptr;
+				const AIUpdateInterface *ai = o->getAI();
+				static const NameKeyType suppressionKey = NAMEKEY( "SuppressionUpdate" );
+				const SuppressionUpdate *sup = (const SuppressionUpdate *)o->findUpdateModule( suppressionKey );
+				const Coord3D *goal = ai != nullptr ? ai->getGoalPosition() : nullptr;
+				log( "frame %d: cover #%u %s: %s%s at %.1f %.1f facing %.2f (goal %.1f %.1f); spot %.1f %.1f facing %.2f; cover #%u %s; armor %.2f, suppressability %.2f; health %.1f%s%s",
+					(int)s_frame, (unsigned)o->getID(), o->getTemplate()->getName().str(),
+					fc == nullptr ? "no FindCoverBehavior" : stateNames[state], o->testStatus( OBJECT_STATUS_IN_COVER ) ? " (IN_COVER)" : "",
+					o->getPosition()->x, o->getPosition()->y, o->getOrientation(), goal != nullptr ? goal->x : 0.0f, goal != nullptr ? goal->y : 0.0f,
+					fc != nullptr ? fc->getSpot().x : 0.0f, fc != nullptr ? fc->getSpot().y : 0.0f, fc != nullptr ? fc->getFacing() : 0.0f,
+					cover != nullptr ? (unsigned)cover->getID() : 0u, cover != nullptr ? cover->getTemplate()->getName().str() : "-",
+					o->getAttributeModifierScalar( MODIFIER_ARMOR ), o->getAttributeModifierScalar( MODIFIER_SUPPRESSABILITY ),
+					o->getBodyModule() != nullptr ? o->getBodyModule()->getHealth() : 0.0f,
+					sup != nullptr && sup->isSuppressed() ? ", suppressed" : "", ai != nullptr && ai->isIdle() ? ", idle" : "" );
+			}
+			if ( who.empty() )
+				log( "frame %d: cover %s: no such object", (int)s_frame, step.arg.c_str() );
+		}
 #endif
 		else if ( step.action == "foe" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{
@@ -2303,10 +2371,23 @@ void TiberiumTest::update()
 			sscanf( step.arg.c_str(), "%d,%f,%f", &k, &amount, &ms );
 			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
 			static const NameKeyType suppressionKey = NAMEKEY( "SuppressionUpdate" );
-			SuppressionUpdate *sup = obj != nullptr ? (SuppressionUpdate *)obj->findUpdateModule( suppressionKey ) : nullptr;
-			if ( sup != nullptr )
+			// (Tiberium Project @feature (the test, 4/12) a squad: on each of its soldiers)
+			std::vector<Object *> who;
+			SquadUpdate *su = SquadUpdate::getSquadUpdate( obj );
+			if ( su != nullptr )
+				su->getSoldiers( who );
+			else if ( obj != nullptr )
+				who.push_back( obj );
+			Int n = 0;
+			for ( size_t i = 0; i < who.size(); ++i )
+			{
+				SuppressionUpdate *sup = (SuppressionUpdate *)who[i]->findUpdateModule( suppressionKey );
+				if ( sup == nullptr )
+					continue;
 				sup->addSuppression( amount, (UnsignedInt)( ms * LOGICFRAMES_PER_SECOND / 1000.0f ) );
-			log( "frame %d: ui: suppress %s%s", (int)s_frame, step.arg.c_str(), sup != nullptr ? "" : " (no such object or no SuppressionUpdate)" );
+				++n;
+			}
+			log( "frame %d: ui: suppress %s%s", (int)s_frame, step.arg.c_str(), n > 0 ? "" : " (no such object or no SuppressionUpdate)" );
 		}
 		else if ( step.action == "exitfrom" && TheGameLogic != nullptr )
 		{

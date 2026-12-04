@@ -96,6 +96,7 @@ const FieldParse *AttributeModifierTemplate::getFieldParse()
 		{ "Area",							INI::parsePercentToReal,				nullptr,	offsetof( AttributeModifierTemplate, m_scalar[MODIFIER_AREA] ) },
 		{ "AutoHeal",					INI::parsePercentToReal,				nullptr,	offsetof( AttributeModifierTemplate, m_scalar[MODIFIER_AUTO_HEAL] ) },
 		{ "AutoHealRadius",		INI::parsePercentToReal,				nullptr,	offsetof( AttributeModifierTemplate, m_scalar[MODIFIER_AUTO_HEAL_RADIUS] ) },
+		{ "Suppressability",	INI::parsePercentToReal,				nullptr,	offsetof( AttributeModifierTemplate, m_scalar[MODIFIER_SUPPRESSABILITY] ) },
 		{ "Dodge",						INI::parsePercentToReal,				nullptr,	offsetof( AttributeModifierTemplate, m_chance[MODIFIER_CHANCE_DODGE] ) },
 		{ "Reflect",					INI::parsePercentToReal,				nullptr,	offsetof( AttributeModifierTemplate, m_chance[MODIFIER_CHANCE_REFLECT] ) },
 		{ "Hit",							INI::parsePercentToReal,				nullptr,	offsetof( AttributeModifierTemplate, m_chance[MODIFIER_CHANCE_HIT] ) },

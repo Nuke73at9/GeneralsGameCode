@@ -194,6 +194,7 @@ public:
 	PathfindCell *getClippedCell( PathfindLayerEnum layer, const Coord3D *pos );				///< Given a position, return associated grid cell
 	void clip(Coord3D *from, Coord3D *to);
 	Bool worldToCell( const Coord3D *pos, ICoord2D *cell );	///< Given a world position, return grid cell coordinate
+	ObjectID getCellObstacle( PathfindLayerEnum layer, Int x, Int y );	///< Tiberium Project: the structure that cell is part of (INVALID_ID: none)
 
 	const ICoord2D *getExtent() const {return &m_extent.hi;}
 

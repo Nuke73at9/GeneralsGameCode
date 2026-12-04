@@ -312,6 +312,9 @@ enum ModelConditionFlagType CPP_11(: Int)
 	// (StoredResourceUpdate's ConditionFull), the Crawlers' advanced shield dome
 	MODELCONDITION_USER_7,
 	MODELCONDITION_USER_8,
+	// Tiberium Project @feature SAGE's cover state: an infantryman crouched by a structure (Kane's Wrath's
+	// FindCoverBehavior, its cover modifier's ModelConditionsSet)
+	MODELCONDITION_COVER,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

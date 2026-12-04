@@ -28,12 +28,14 @@
 #include "Common/TiberiumTest.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/Player.h"
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/FindCoverBehavior.h"	// Tiberium Project
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SquadMemberUpdate.h"
@@ -44,6 +46,24 @@
 namespace
 {
 	const UnsignedInt LOOK_EVERY = 5;		///< frames between the squad's looks at its soldiers (6 a second)
+
+	// Tiberium Project @bugfix (4/12) a standing soldier is sent back to his place only where he can stand: a place inside a
+	// structure, on a cliff, or where another unit stands or is going (a soldier in cover beside a building) had him ordered
+	// there again every look, getting nowhere (found with infantry cover, 08.24)
+	Bool canStandAt( const Object *member, const Coord3D &at )
+	{
+		const AIUpdateInterface *ai = member->getAI();
+		if( TheAI == nullptr || TheAI->pathfinder() == nullptr || ai == nullptr )
+			return TRUE;
+		Pathfinder *pf = TheAI->pathfinder();
+		PathfindCell *cell = pf->getCell( member->getLayer(), &at );
+		if( cell == nullptr || !pf->validMovementPosition( member->getCrusherLevel() > 0, ai->getLocomotorSet().getValidSurfaces(), cell ) )
+			return FALSE;
+		const ObjectID id = member->getID();
+		const ObjectID goal = cell->getGoalUnit();
+		const ObjectID there = cell->getPosUnit();
+		return ( goal == INVALID_ID || goal == id ) && ( there == INVALID_ID || there == id );
+	}
 
 	NameKeyType squadKey()
 	{
@@ -614,10 +634,11 @@ UpdateSleepTime SquadUpdate::update()
 	for( size_t k = 0; k < members.size(); ++k )
 	{
 		AIUpdateInterface *mai = members[k] != nullptr ? members[k]->getAIUpdateInterface() : nullptr;
-		if( mai == nullptr || !mai->isIdle() )
+		// (Tiberium Project @feature (4/12) a soldier in cover, or on his way to it, stays where he is: FindCoverBehavior)
+		if( mai == nullptr || !mai->isIdle() || FindCoverBehavior::isTakingCover( members[k] ) )
 			continue;
 		Coord3D at = placeAt( (Int)k, pos, c, s );
-		if( dist2D( at, *members[k]->getPosition() ) > d->m_slotTolerance )
+		if( dist2D( at, *members[k]->getPosition() ) > d->m_slotTolerance && canStandAt( members[k], at ) )
 			mai->aiMoveToPosition( &at, CMD_FROM_AI );
 	}
 	return UPDATE_SLEEP( LOOK_EVERY );

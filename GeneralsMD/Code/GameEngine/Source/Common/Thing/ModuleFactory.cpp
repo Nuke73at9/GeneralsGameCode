@@ -284,6 +284,7 @@
 #include "GameLogic/Module/VeterancyCrateCollide.h"
 #include "GameLogic/Module/UpgradeCrateCollide.h"	// Tiberium Project
 #include "GameLogic/Module/SuppressionUpdate.h"	// Tiberium Project
+#include "GameLogic/Module/FindCoverBehavior.h"	// Tiberium Project
 #include "GameLogic/Module/MovementArmorUpdate.h"	// Tiberium Project
 #include "GameLogic/Module/MultiConnectionDamageUpdate.h"	// Tiberium Project
 #include "GameLogic/Module/NotifyWhenAttackingBehavior.h"	// Tiberium Project
@@ -600,6 +601,7 @@ void ModuleFactory::init()
 	addModule( VeterancyCrateCollide );
 	addModule( UpgradeCrateCollide );	// Tiberium Project
 	addModule( SuppressionUpdate );	// Tiberium Project
+	addModule( FindCoverBehavior );	// Tiberium Project
 	addModule( MovementArmorUpdate );	// Tiberium Project
 	addModule( MultiConnectionDamageUpdate );	// Tiberium Project
 	addModule( NotifyWhenAttackingBehavior );	// Tiberium Project

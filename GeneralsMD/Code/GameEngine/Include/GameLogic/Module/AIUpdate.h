@@ -524,6 +524,9 @@ public:
 	Bool computeQuickPath(const Coord3D *destination); ///< Computes a quick path to the destination.
 
 	Bool isMoving() const;
+	/// Tiberium Project @feature (4/12) its locomotor heading for a position (on a path or straight), not only turning in
+	/// place to face something (infantry cover: FindCoverBehavior leaves cover as a soldier moves, not as he aims)
+	Bool isHeadingForPosition() const { return m_locomotorGoalType == POSITION_ON_PATH || m_locomotorGoalType == POSITION_EXPLICIT; }
 	Bool isMovingAwayFrom(Object *obj) const;
 
 	// the following routines should only be called by the AIInternalMoveToState.

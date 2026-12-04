@@ -23,7 +23,8 @@
 // takes, Damage the damage its weapons deal, RateOfFire how fast they fire, Range how far they reach.
 // Health its maximum health (keeping its share), Vision and ShroudClearing how far it sees, Recharge
 // its own abilities' recharge times, Production how fast it builds, ClipReload, PreAttack and Area its
-// weapons' clip reloads, pre-attack delays and blast radii. Dodge, Reflect, Hit and ShieldReact add
+// weapons' clip reloads, pre-attack delays and blast radii, Suppressability what it takes to pin it
+// down (its SuppressionUpdate's: Kane's Wrath's cover makes it 99.99 times). Dodge, Reflect, Hit and ShieldReact add
 // to its chances (summed): to make a shot at it miss, to send a shot that hits it back to the firer,
 // for its own shots to hit, for its shield sphere to take a hit. ResistEMP keeps EMP off it (and
 // lifts it); Status sets object statuses while it lasts (SAGE's ObjectStatusToSet); with KillOnExpire
@@ -101,6 +102,7 @@ enum AttributeModifierAttribute CPP_11(: Int)
 	MODIFIER_AREA,						///< its weapons' blast radii: AREA_OF_EFFECT
 	MODIFIER_AUTO_HEAL,				///< how much its AutoHealBehavior heals: AUTO_HEAL (C&C4's Enhanced Repair)
 	MODIFIER_AUTO_HEAL_RADIUS,	///< how far its AutoHealBehavior reaches: AUTO_HEAL_RADIUS
+	MODIFIER_SUPPRESSABILITY,	///< what it takes to pin it down (its SuppressionUpdate's Suppressability): SUPPRESSABILITY
 	MODIFIER_ATTRIBUTE_COUNT
 };
 

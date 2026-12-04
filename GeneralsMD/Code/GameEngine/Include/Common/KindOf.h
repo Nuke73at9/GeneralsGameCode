@@ -181,6 +181,8 @@ enum KindOfType CPP_11(: Int)
 	KINDOF_HEAVY_UNIT,							///< Tiberium Project
 	KINDOF_NOT_AUTOACQUIRABLE,			///< Tiberium Project: SAGE's: nothing picks it as a target of its own accord, only when ordered (a husk)
 	KINDOF_NOT_SELLABLE,						///< Tiberium Project: SAGE's: never sold, by its holder or by an AI that takes it (C&C4's hubs and tech structures)
+	KINDOF_COVER,										///< Tiberium Project: SAGE's: infantry take cover beside it (Kane's Wrath's structures, walls, ruins: FindCoverBehavior)
+	KINDOF_NO_COVER,								///< Tiberium Project: a structure its own game's data says is no cover (Kane's Wrath's without COVER)
 
 	KINDOF_COUNT,										// total number of kindofs
 	KINDOF_FIRST = 0,

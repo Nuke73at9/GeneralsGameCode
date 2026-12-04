@@ -1549,6 +1549,18 @@ inline ObjectID PathfindCell::getObstacleID() const
 #endif
 }
 
+/**
+ * Tiberium Project @feature (4/12) the structure a cell is part of, for those outside the pathfinder (infantry
+ * cover: FindCoverBehavior asks what stands beside a spot). INVALID_ID when it is no obstacle's.
+ */
+ObjectID Pathfinder::getCellObstacle( PathfindLayerEnum layer, Int x, Int y )
+{
+	const PathfindCell *cell = getCell( layer, x, y );
+	if (cell == nullptr || cell->getType() != PathfindCell::CELL_OBSTACLE)
+		return INVALID_ID;
+	return cell->getObstacleID();
+}
+
 
 /**
  * Flag this cell as an obstacle, from the given one.

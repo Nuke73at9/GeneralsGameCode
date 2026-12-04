@@ -520,6 +520,7 @@ set(GAMEENGINE_SRC
     Include/GameLogic/Module/VeterancyCrateCollide.h
     Include/GameLogic/Module/UpgradeCrateCollide.h
     Include/GameLogic/Module/SuppressionUpdate.h
+    Include/GameLogic/Module/FindCoverBehavior.h
     Include/GameLogic/Module/MovementArmorUpdate.h
     Include/GameLogic/Module/MultiConnectionDamageUpdate.h
     Include/GameLogic/Module/NotifyWhenAttackingBehavior.h
@@ -973,6 +974,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/Object/Collide/CrateCollide/VeterancyCrateCollide.cpp
     Source/GameLogic/Object/Collide/CrateCollide/UpgradeCrateCollide.cpp
     Source/GameLogic/Object/Update/SuppressionUpdate.cpp
+    Source/GameLogic/Object/Update/FindCoverBehavior.cpp
     Source/GameLogic/Object/Update/MovementArmorUpdate.cpp
     Source/GameLogic/Object/Update/MultiConnectionDamageUpdate.cpp
     Source/GameLogic/Object/Update/NotifyWhenAttackingBehavior.cpp
