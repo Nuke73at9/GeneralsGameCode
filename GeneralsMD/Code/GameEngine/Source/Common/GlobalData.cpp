@@ -921,6 +921,9 @@ GlobalData::GlobalData()
 	m_zoneSpawns = FALSE;
 	m_startIntro = LOGICFRAMES_PER_SECOND * 6;			// C&C4's MatchIntroSettings: held 1 s, the camera's pan 5 s
 	m_startCountdown = LOGICFRAMES_PER_SECOND * 10;	// and its CountdownDuration
+	m_decommissionTime = 0;													// Tiberium Project: no decommissioning of units unless the mod's data asks
+	m_decommissionKillPercent = 200;
+	m_decommissionSound.clear();
 	// Tiberium Project @feature command points by size: off until a mod's TiberiumGameData asks; the tables as C&C4's own
 	// units are spread (their areas at the 1.7 upscale; Kane's Wrath's are converted at it), Zero Hour's lengths x1.5
 	m_commandPointsBySize = FALSE;
@@ -1400,6 +1403,9 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "ZoneSpawns",				INI::parseBool,		nullptr,	offsetof( GlobalData, m_zoneSpawns ) },
 		{ "StartIntro",					INI::parseDurationUnsignedInt,	nullptr,	offsetof( GlobalData, m_startIntro ) },
 		{ "StartCountdown",			INI::parseDurationUnsignedInt,	nullptr,	offsetof( GlobalData, m_startCountdown ) },
+		{ "DecommissionTime",		INI::parseDurationUnsignedInt,	nullptr,	offsetof( GlobalData, m_decommissionTime ) },
+		{ "DecommissionKillPercent",	INI::parseUnsignedInt,	nullptr,	offsetof( GlobalData, m_decommissionKillPercent ) },
+		{ "DecommissionSound",	INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_decommissionSound ) },
 		{ "CommandPointsBySize",	INI::parseBool,		nullptr,	offsetof( GlobalData, m_commandPointsBySize ) },
 		{ "CommandPointSizeScale",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_commandPointSizeScale ) },
 		{ "CommandPointSize",		GlobalData::parseCommandPointSize,	nullptr,	0 },

@@ -24,12 +24,14 @@
 
 #include "GameLogic/TiberiumStart.h"
 
+#include "Common/GameAudio.h"	// Tiberium Project (the decommission's sound)
 #include "Common/GlobalData.h"
 #include "Common/MapObject.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/Snapshot.h"
 #include "Common/Team.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
@@ -85,6 +87,26 @@ namespace
 	};
 
 	std::vector<Entry> s_entries;
+	/// Tiberium Project @feature (4/12) a unit being decommissioned (any player's): gone on its frame
+	struct LeavingUnit
+	{
+		ObjectID id;
+		UnsignedInt frame;
+	};
+	std::vector<LeavingUnit> s_leavingUnits;
+
+	/// Tiberium Project @bugfix (4/12) the state in a save block of its own where the save is Zero Hour 1.04's
+	/// (RETAIL_COMPATIBLE_XFER_SAVE: GameLogic's block stays at its version 10, which has no room for it; 1.04 skips a
+	/// block it does not know). Without it a loaded game made its players' starts again and lost what was being
+	/// decommissioned: those units came back to life when their shutdown ran out
+	class TiberiumStartSnapshot : public Snapshot
+	{
+	protected:
+		virtual void crc( Xfer * ) override {}
+		virtual void xfer( Xfer *xfer ) override { TiberiumStart::xfer( xfer ); }
+		virtual void loadPostProcess() override {}	// (GameLogic's, after every block is read: TiberiumStart::loadPostProcess)
+	};
+	TiberiumStartSnapshot s_snapshot;
 	UnsignedInt s_introEnd = 0;
 	UnsignedInt s_deployFrame = 0;
 	Bool s_deployed = FALSE;		///< the start's arrivals are made
@@ -499,6 +521,7 @@ void TiberiumStart::begin( Bool loadingSaveGame )
 void TiberiumStart::reset()
 {
 	s_entries.clear();
+	s_leavingUnits.clear();
 	s_introEnd = s_deployFrame = 0;
 	s_deployed = FALSE;
 	s_loaded = FALSE;
@@ -507,6 +530,39 @@ void TiberiumStart::reset()
 //-------------------------------------------------------------------------------------------------
 void TiberiumStart::update()
 {
+	// Tiberium Project @feature (4/12) decommissioned units go, any player's (out of the list first: its own end gives no one
+	// the decommission's kill bonus)
+	if( TheGameLogic != nullptr && !s_leavingUnits.empty() )
+	{
+		const UnsignedInt frame = TheGameLogic->getFrame();
+		for( size_t i = 0; i < s_leavingUnits.size(); )
+		{
+			Object *obj = TheGameLogic->findObjectByID( s_leavingUnits[i].id );
+			if( obj == nullptr || obj->isEffectivelyDead() )
+			{
+				// (destroyed meanwhile: an aircraft held aloft lets its wreck fall)
+				if( obj != nullptr && obj->isDisabledByType( DISABLED_HELD ) )
+					obj->clearDisabled( DISABLED_HELD );
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: start: decommissioning unit %u dropped (%s)", frame, (unsigned)s_leavingUnits[i].id, obj == nullptr ? "none" : "dead" );
+				s_leavingUnits.erase( s_leavingUnits.begin() + i );
+				continue;
+			}
+			if( frame >= s_leavingUnits[i].frame )
+			{
+				s_leavingUnits.erase( s_leavingUnits.begin() + i );
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: start: player %d's %s decommissioned", frame,
+						obj->getControllingPlayer() != nullptr ? (int)obj->getControllingPlayer()->getPlayerIndex() : -1, obj->getTemplate()->getName().str() );
+				// (an aircraft held aloft falls as it dies: its death's own crash)
+				if( obj->isDisabledByType( DISABLED_HELD ) )
+					obj->clearDisabled( DISABLED_HELD );
+				obj->kill( DAMAGE_UNRESISTABLE, DEATH_SUICIDED );
+				continue;
+			}
+			++i;
+		}
+	}
 	if( s_entries.empty() || TheGameLogic == nullptr )
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -773,6 +829,74 @@ void TiberiumStart::decommission( Player *player, ObjectID id )
 				obj->getTemplate()->getName().str(), e->leaveFrame );
 		return;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void TiberiumStart::decommissionUnits( Player *player, const ObjectID *ids, Int count )
+{
+	if( player == nullptr || ids == nullptr || TheGameLogic == nullptr || TheGlobalData == nullptr )
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt time = TheGlobalData->m_decommissionTime;
+	Int started = 0;
+	const Object *first = nullptr;
+	for( Int i = 0; i < count; ++i )
+	{
+		Object *obj = TheGameLogic->findObjectByID( ids[i] );
+		if( obj == nullptr || obj->getControllingPlayer() != player || obj->isEffectivelyDead() )
+			continue;
+		// (its Crawler: by the Crawler's own rules, one at a time, its redeployment after)
+		if( isCrawler( obj ) )
+		{
+			decommission( player, obj->getID() );
+			continue;
+		}
+		// a unit of its own, built, not inside anything, not already going (C&C4's RecycleLifetimeUpdate is its infantry's,
+		// vehicles' and aircraft's)
+		if( time == 0 || obj->isKindOf( KINDOF_STRUCTURE ) || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION )
+			|| !( obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ) )
+			|| obj->getContainedBy() != nullptr || isBeingDecommissioned( obj ) )
+			continue;
+		LeavingUnit l;
+		l.id = obj->getID();
+		l.frame = now + time;
+		s_leavingUnits.push_back( l );
+		// (C&C4 shuts it down with its EMP look: ShaderOverride_EMP, as its Crawler's)
+		obj->setDisabledUntil( DISABLED_EMP, l.frame );
+		// (an aircraft in flight stays where it is, as C&C4's hover shut down: an EMP would drop it, a jet to its death,
+		// long before its time)
+		if( obj->isKindOf( KINDOF_AIRCRAFT ) && obj->isAboveTerrain() )
+			obj->setDisabledUntil( DISABLED_HELD, l.frame );
+		if( first == nullptr )
+			first = obj;
+		++started;
+	}
+	if( started > 0 && TheAudio != nullptr && TheGlobalData->m_decommissionSound.isNotEmpty() )
+	{
+		// (C&C4's CountdownSound, once)
+		AudioEventRTS sound( TheGlobalData->m_decommissionSound );
+		sound.setPosition( first->getPosition() );
+		sound.setPlayerIndex( player->getPlayerIndex() );
+		TheAudio->addAudioEvent( &sound );
+	}
+	if( TiberiumTest::isActive() && started > 0 )
+		TiberiumTest::log( "frame %u: start: player %d decommissions %d units: gone on frame %u", now, (int)player->getPlayerIndex(),
+			started, now + time );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumStart::isBeingDecommissioned( const Object *obj )
+{
+	if( obj == nullptr )
+		return FALSE;
+	const ObjectID id = obj->getID();
+	for( size_t i = 0; i < s_leavingUnits.size(); ++i )
+		if( s_leavingUnits[i].id == id )
+			return TRUE;
+	for( size_t i = 0; i < s_entries.size(); ++i )
+		if( s_entries[i].leaving == id )
+			return TRUE;
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1110,10 +1234,11 @@ Bool TiberiumStart::isDecommissioning( const Player *player )
 // 1: Initial version
 // 2: the Crawler power (powerCrawler, powerReady, tierStart, tierDone)
 // 3: its Tier V (nodes, classCrawler, classReady)
+// 4: the units being decommissioned (Tiberium Project 4/12)
 //-------------------------------------------------------------------------------------------------
 void TiberiumStart::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	xfer->xferUnsignedInt( &s_introEnd );
@@ -1171,8 +1296,28 @@ void TiberiumStart::xfer( Xfer *xfer )
 			}
 		}
 	}
+	if( version >= 4 )
+	{
+		UnsignedShort leaving = (UnsignedShort)s_leavingUnits.size();
+		xfer->xferUnsignedShort( &leaving );
+		if( xfer->getXferMode() == XFER_LOAD )
+			s_leavingUnits.assign( leaving, LeavingUnit() );
+		for( UnsignedShort i = 0; i < leaving; ++i )
+		{
+			xfer->xferObjectID( &s_leavingUnits[i].id );
+			xfer->xferUnsignedInt( &s_leavingUnits[i].frame );
+		}
+	}
+	else if( xfer->getXferMode() == XFER_LOAD )
+		s_leavingUnits.clear();
 	if( xfer->getXferMode() == XFER_LOAD )
 		s_loaded = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Snapshot *TiberiumStart::getSnapshot()
+{
+	return &s_snapshot;
 }
 
 //-------------------------------------------------------------------------------------------------

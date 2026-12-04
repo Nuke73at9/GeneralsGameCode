@@ -111,6 +111,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/PolygonTrigger.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/TiberiumStart.h"	// Tiberium Project (a decommissioned unit's kill)
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/RadarUpdate.h"
@@ -3120,10 +3121,21 @@ void Object::scoreTheKill( const Object *victim )
 		return;
 	}
 
+	// Tiberium Project @feature (4/12) a unit being decommissioned is worth TiberiumGameData DecommissionKillPercent of its
+	// experience and General's points to its killer (C&C4's manual: twice the Victory Points); the score's counts stay a kill
+	const Int percent = TheGlobalData->m_decommissionTime > 0 && TiberiumStart::isBeingDecommissioned( victim )
+		? (Int)TheGlobalData->m_decommissionKillPercent : 100;
+
 	if (controller)
 	{
 		controller->getScoreKeeper()->addObjectDestroyed(victim);
 		controller->addSkillPointsForKill(this, victim);
+		if( percent > 100 && !victim->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		{
+			const Int extra = victim->getTemplate()->getSkillPointValue( victim->getVeterancyLevel() ) * ( percent - 100 ) / 100;
+			if( extra > 0 )
+				controller->addSkillPoints( extra );
+		}
 		controller->doBountyForKill(this, victim);
 	}
 
@@ -3134,6 +3146,7 @@ void Object::scoreTheKill( const Object *victim )
 		if (!victim->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		{
 			Int experienceValue = victim->getExperienceTracker()->getExperienceValue( this );
+			experienceValue = experienceValue * percent / 100;	// Tiberium Project (above)
 			getExperienceTracker()->addExperiencePoints( experienceValue );
 		}
 	}

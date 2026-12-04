@@ -38,6 +38,9 @@
 #pragma once
 
 #include "Lib/BaseType.h"
+#include "Common/GameType.h"
+
+#include <vector>
 
 class GameMessageTranslator;
 class UnicodeString;
@@ -71,5 +74,10 @@ public:
 	/// the box's card, then a click at the start + dx,dy (list 1: the Crawler power's)
 	static void testPick( Int choice, Real dx, Real dy, Bool hasSpot, Int list = 0 );
 	static void testDecommission();
+	/// Tiberium Project @feature (4/12, backlog 09.10) the local player's selected objects it may decommission: its units
+	/// (TiberiumGameData DecommissionTime set) and its Crawler; the count of units (its Crawler apart)
+	static Int getDecommissionSelection( std::vector<ObjectID> *ids, Bool *crawler );
+	/// MSG_TIBERIUM_DECOMMISSION_UNITS for them
+	static void sendDecommission( const std::vector<ObjectID> &ids );
 	static void describe( char *buffer, Int size );
 };

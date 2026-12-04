@@ -555,7 +555,11 @@ namespace
 			e.spot = SPOT_TOP;
 			out.push_back( e );
 		}
-		if( selectedCrawler() != nullptr && !TiberiumStart::isDecommissioning( me ) )
+		// (Tiberium Project 4/12: for what of its selection it may decommission, its Crawler and its units)
+		std::vector<ObjectID> going;
+		Bool withCrawler = FALSE;
+		TiberiumStartView::getDecommissionSelection( &going, &withCrawler );
+		if( !going.empty() )
 		{
 			TopEntry e;
 			e.what = TOP_DECOMMISSION;
@@ -604,13 +608,12 @@ namespace
 			case TOP_DECOMMISSION:
 				if( frame < s_confirmUntil )
 				{
+					// Tiberium Project @feature (4/12) what is selected: its units and its Crawler (MSG_TIBERIUM_DECOMMISSION_UNITS)
 					s_confirmUntil = 0;
-					Object *crawler = selectedCrawler();
-					if( TheMessageStream != nullptr && crawler != nullptr )
-					{
-						GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_TIBERIUM_CRAWLER_DECOMMISSION );
-						msg->appendObjectIDArgument( crawler->getID() );
-					}
+					std::vector<ObjectID> ids;
+					Bool crawler = FALSE;
+					TiberiumStartView::getDecommissionSelection( &ids, &crawler );
+					TiberiumStartView::sendDecommission( ids );
 				}
 				else
 					s_confirmUntil = frame + CONFIRM_FRAMES;
@@ -1137,6 +1140,49 @@ void TiberiumStartView::testPick( Int choice, Real dx, Real dy, Bool hasSpot, In
 		sendPick( -1, &at );
 		s_mode = MODE_NONE;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Int TiberiumStartView::getDecommissionSelection( std::vector<ObjectID> *ids, Bool *crawler )
+{
+	ids->clear();
+	*crawler = FALSE;
+	Player *me = localPlayer();
+	if( me == nullptr || TheInGameUI == nullptr || TheGlobalData == nullptr || TheGameLogic == nullptr || TheGameLogic->isInReplayGame() )
+		return 0;
+	Int units = 0;
+	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+	for( DrawableListCIt it = selected->begin(); it != selected->end(); ++it )
+	{
+		const Object *obj = *it != nullptr ? (*it)->getObject() : nullptr;
+		if( obj == nullptr || obj->getControllingPlayer() != me || obj->isEffectivelyDead() || TiberiumStart::isBeingDecommissioned( obj ) )
+			continue;
+		if( TiberiumStart::isCrawler( obj ) )
+		{
+			if( !TiberiumStart::isDecommissioning( me ) )
+			{
+				ids->push_back( obj->getID() );
+				*crawler = TRUE;
+			}
+			continue;
+		}
+		if( TheGlobalData->m_decommissionTime == 0 || obj->isKindOf( KINDOF_STRUCTURE ) || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION )
+			|| !( obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ) ) )
+			continue;
+		ids->push_back( obj->getID() );
+		++units;
+	}
+	return units;
+}
+
+//-------------------------------------------------------------------------------------------------
+void TiberiumStartView::sendDecommission( const std::vector<ObjectID> &ids )
+{
+	if( TheMessageStream == nullptr || ids.empty() )
+		return;
+	GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_TIBERIUM_DECOMMISSION_UNITS );
+	for( size_t i = 0; i < ids.size(); ++i )
+		msg->appendObjectIDArgument( ids[i] );
 }
 
 //-------------------------------------------------------------------------------------------------

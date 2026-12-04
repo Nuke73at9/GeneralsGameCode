@@ -58,6 +58,7 @@
 #include "GameClient/ParticleSys.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/AbramCheats.h"	// Abram's Personal Test
+#include "GameLogic/TiberiumStart.h"	// Tiberium Project
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
@@ -338,6 +339,9 @@ void GameState::init()
 	addSnapshotBlock( "CHUNK_Players",								ThePlayerList,						SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GameLogic",							TheGameLogic,							SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_AbramCheats",						AbramCheats::getSnapshot(),	SNAPSHOT_SAVELOAD );	// Abram's Personal Test @feature the match's cheats
+#if RETAIL_COMPATIBLE_XFER_SAVE
+	addSnapshotBlock( "CHUNK_TiberiumStart",					TiberiumStart::getSnapshot(),	SNAPSHOT_SAVELOAD );	// Tiberium Project @bugfix C&C4's match start, redeployment and decommissioning (GameLogic's block has it otherwise)
+#endif
 	addSnapshotBlock( "CHUNK_Radar",									TheRadar,									SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_ScriptEngine",						TheScriptEngine,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_SidesList",							TheSidesList,							SNAPSHOT_SAVELOAD );

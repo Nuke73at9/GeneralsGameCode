@@ -265,6 +265,13 @@ public:
 	Bool m_zoneSpawns;
 	UnsignedInt m_startIntro;				///< Tiberium Project: C&C4's match start (TiberiumStart), frames of the intro
 	UnsignedInt m_startCountdown;		///< and of the countdown after it, to the arrivals
+	/// Tiberium Project @feature (4/12, backlog 09.10) decommissioning units (C&C4's RecycleLifetimeUpdate; its manual: select
+	/// them, press Delete): a player's selected units shut down for DecommissionTime (0: none can be), then go, and their
+	/// command points come back as any loss's do; one an enemy destroys meanwhile gives its killer DecommissionKillPercent of
+	/// the experience and General's points it would have (C&C4: twice the Victory Points); DecommissionSound as they start
+	UnsignedInt m_decommissionTime;
+	UnsignedInt m_decommissionKillPercent;
+	AsciiString m_decommissionSound;
 	// Tiberium Project @feature command points by size (Player.h): a unit with no CommandPoints of its own takes them from
 	// its kind and footprint, the Geometry's area scaled to C&C4's (CommandPointSizeScale, a length's), up to each area of
 	// its kind's table that many; and the team totals for the Classic army cap of a faction without TeamCommandPoints

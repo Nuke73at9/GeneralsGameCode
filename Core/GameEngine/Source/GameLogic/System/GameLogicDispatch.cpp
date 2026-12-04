@@ -596,6 +596,18 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 #endif
 			break;
 		}
+		// Tiberium Project @feature (4/12) the sender's units decommissioned (its Crawler among them as above)
+		case GameMessage::MSG_TIBERIUM_DECOMMISSION_UNITS:
+		{
+#if RTS_ZEROHOUR
+			std::vector<ObjectID> ids;
+			for( Int i = 0; i < msg->getArgumentCount(); ++i )
+				ids.push_back( msg->getArgument( i )->objectID );
+			if( !ids.empty() )
+				TiberiumStart::decommissionUnits( getMessagePlayer( msg ), &ids[0], (Int)ids.size() );
+#endif
+			break;
+		}
 		case GameMessage::MSG_TIBERIUM_CRAWLER_RESEARCH:
 		{
 #if RTS_ZEROHOUR

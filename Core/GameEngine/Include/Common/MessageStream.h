@@ -631,6 +631,7 @@ public:
 		MSG_TIBERIUM_CRAWLER_PICK,									///< (Int choice, Location spot, Int hasSpot, Int list) C&C4's start: the sender's class and landing spot; after it, a Crawler called (list 1: its Crawler power's)
 		MSG_TIBERIUM_CRAWLER_DECOMMISSION,					///< (objectID crawler) the sender's Crawler decommissioned (C&C4's start's factions, a Crawler power's)
 		MSG_TIBERIUM_CRAWLER_RESEARCH,							///< () the sender researches its Crawler power's upgrade (the Tiberium factions' Tier IV)
+		MSG_TIBERIUM_DECOMMISSION_UNITS,						///< (objectID ...) the sender's units decommissioned (its Crawler among them: as MSG_TIBERIUM_CRAWLER_DECOMMISSION)
 
 		MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900,		///< network messages that exist only in debug/internal builds. all grouped separately.
 

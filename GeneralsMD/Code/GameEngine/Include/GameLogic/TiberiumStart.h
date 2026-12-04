@@ -63,6 +63,7 @@
 class Object;
 class Player;
 class PlayerTemplate;
+class Snapshot;
 class ThingTemplate;
 class Xfer;
 
@@ -86,6 +87,9 @@ public:
 	static void update();																	///< each logic frame
 	static void xfer( Xfer *xfer );
 	static void loadPostProcess();
+	/// Tiberium Project @bugfix (4/12) the save block "CHUNK_TiberiumStart" (a Zero Hour 1.04 save's: GameLogic's carries
+	/// it otherwise)
+	static Snapshot *getSnapshot();
 	/// a player's pick (MSG_TIBERIUM_CRAWLER_PICK): before the start's end, its choice and spot; after, a Crawler called
 	/// (the start's list's, or the Crawler power's)
 	static void pick( Player *player, Int choice, const Coord3D *spot, Bool hasSpot, Int list = LIST_START );
@@ -94,6 +98,14 @@ public:
 	/// MSG_TIBERIUM_CRAWLER_RESEARCH: the Crawler power's upgrade bought (its NeededObjects standing, its price paid), done
 	/// after its research time
 	static void researchCrawlerPower( Player *player );
+	/// Tiberium Project @feature (4/12) MSG_TIBERIUM_DECOMMISSION_UNITS: the player's units among 'ids' (infantry, vehicles,
+	/// aircraft of its own, alive and built, not already going) shut down for TiberiumGameData DecommissionTime, then go
+	/// (SUICIDED: their command points come back as any loss's do); its Crawler among them as decommission() takes it.
+	/// Any player's, the Crawler's own rules apart (TiberiumGameData's setting is the same for every player)
+	static void decommissionUnits( Player *player, const ObjectID *ids, Int count );
+	/// whether the object is being decommissioned (a unit, or a player's Crawler): its killer's experience and General's
+	/// points then count DecommissionKillPercent
+	static Bool isBeingDecommissioned( const Object *obj );
 
 	// what the client and the victory check ask (read only)
 	static Bool isActive();																///< someone in this game starts this way

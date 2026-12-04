@@ -1702,7 +1702,8 @@ void TiberiumTest::update()
 #endif
 		else if ( step.action == "vet" && TheGameLogic != nullptr )
 		{
-			// the spawned objects' ranks
+			// the spawned objects' ranks; Tiberium Project @feature (the test) and their experience points, and each player's
+			// General's points (a kill's worth: 4/12, a decommissioned unit's)
 			std::string ranks;
 			for ( size_t k = 0; k < s_spawned.size(); ++k )
 			{
@@ -1710,8 +1711,23 @@ void TiberiumTest::update()
 				char one[64];
 				snprintf( one, sizeof( one ), " %d:%d", (int)k, obj != nullptr && obj->getExperienceTracker() != nullptr ? (int)obj->getVeterancyLevel() : -1 );
 				ranks += one;
+				if ( obj != nullptr && obj->getExperienceTracker() != nullptr )
+				{
+					snprintf( one, sizeof( one ), "(%d xp)", (int)obj->getExperienceTracker()->getCurrentExperience() );
+					ranks += one;
+				}
 			}
-			log( "frame %d: ui: ranks%s", (int)s_frame, ranks.c_str() );
+			std::string points;
+			for ( Int i = 0; ThePlayerList != nullptr && i < ThePlayerList->getPlayerCount(); ++i )
+			{
+				const Player *p = ThePlayerList->getNthPlayer( i );
+				if ( p == nullptr || !p->isPlayableSide() )
+					continue;
+				char one[64];
+				snprintf( one, sizeof( one ), " %d:%d", (int)i, (int)p->getSkillPoints() );
+				points += one;
+			}
+			log( "frame %d: ui: ranks%s; General's points%s", (int)s_frame, ranks.c_str(), points.c_str() );
 		}
 #if RTS_ZEROHOUR
 		else if ( step.action == "rankup" && TheGameLogic != nullptr )
@@ -2237,11 +2253,13 @@ void TiberiumTest::update()
 		else if ( step.action == "hurt" && TheGameLogic != nullptr )
 		{
 			// Tiberium Project @feature (the test) "hurt=k,amount,TYPE": the k-th spawned object takes that much
-			// damage of the type (its armour applies), from nobody
-			Int k = -1;
+			// damage of the type (its armour applies), from nobody; "hurt=k,amount,TYPE,j": from the j-th spawned object (its
+			// kill then scored: experience, General's points)
+			Int k = -1, from = -1;
 			Real amount = 0.0f;
 			char type[64] = "EXPLOSION";
-			sscanf( step.arg.c_str(), "%d,%f,%63s", &k, &amount, type );
+			sscanf( step.arg.c_str(), "%d,%f,%63[^,],%d", &k, &amount, type, &from );
+			const Object *source = from >= 0 && from < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[from] ) : nullptr;
 			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
 #if RTS_ZEROHOUR
 			// Tiberium Project @feature (the test) "hurt=name:Template,amount,TYPE": the first of that kind, anyone's (a husk
@@ -2267,7 +2285,9 @@ void TiberiumTest::update()
 				DamageInfo damage;
 				damage.in.m_damageType = (DamageType)t;
 				damage.in.m_deathType = DEATH_NORMAL;
-				damage.in.m_sourceID = INVALID_ID;
+				damage.in.m_sourceID = source != nullptr ? source->getID() : INVALID_ID;
+				if ( source != nullptr && source->getControllingPlayer() != nullptr )
+					damage.in.m_sourcePlayerMask = source->getControllingPlayer()->getPlayerMask();
 				damage.in.m_amount = amount;
 				obj->attemptDamage( &damage );
 			}
@@ -2686,9 +2706,33 @@ void TiberiumTest::update()
 		}
 		else if ( step.action == "decommission" )
 		{
-			// the local player's Crawler decommissioned, as the button's second click does
-			TiberiumStartView::testDecommission();
-			log( "frame %d: ui: decommission sent", (int)s_frame );
+			// the local player's Crawler decommissioned, as the button's second click does; Tiberium Project @feature (4/12)
+			// "decommission=sel": the selection's units and Crawler, as DECOMMISSION's second click and Delete's second press
+			// send them; "decommission=k,j,...": those spawned objects (anyone's: the logic takes only the sender's)
+			if ( step.arg.empty() )
+			{
+				TiberiumStartView::testDecommission();
+				log( "frame %d: ui: decommission sent", (int)s_frame );
+			}
+			else
+			{
+				std::vector<ObjectID> ids;
+				Bool crawler = FALSE;
+				Int units = 0;
+				if ( step.arg == "sel" )
+					units = TiberiumStartView::getDecommissionSelection( &ids, &crawler );
+				else
+					for ( const std::string &k : split( step.arg.c_str(), ',' ) )
+					{
+						const Int n = atoi( k.c_str() );
+						if ( n >= 0 && n < (Int)s_spawned.size() )
+							ids.push_back( s_spawned[n] );
+					}
+				TiberiumStartView::sendDecommission( ids );
+				log( "frame %d: ui: decommission %s: %d objects sent%s", (int)s_frame, step.arg.c_str(), (int)ids.size(),
+					step.arg == "sel" ? ( crawler ? " (its Crawler among them)" : "" ) : "" );
+				(void)units;
+			}
 		}
 		else if ( step.action == "startcrawler" && TheGameLogic != nullptr && ThePlayerList != nullptr )
 		{
@@ -3041,7 +3085,7 @@ void TiberiumTest::update()
 			// it on the message stream (TAB, T, Y, U, I, O, W), so every translator sees it in turn
 			std::vector<std::string> f = split( step.arg.c_str(), ',' );
 			static const struct { const char *name; Int key; } keys[] = { { "TAB", KEY_TAB }, { "T", KEY_T }, { "Y", KEY_Y },
-				{ "U", KEY_U }, { "I", KEY_I }, { "O", KEY_O }, { "W", KEY_W } };
+				{ "U", KEY_U }, { "I", KEY_I }, { "O", KEY_O }, { "W", KEY_W }, { "DEL", KEY_DEL } };
 			Int key = -1;
 			for ( size_t k = 0; k < sizeof( keys ) / sizeof( keys[0] ) && !f.empty(); ++k )
 				if ( f[0] == keys[k].name )
@@ -3867,6 +3911,11 @@ void TiberiumTest::update()
 				// (Tiberium Project 4/12: shut down for want of power, its player short)
 				if ( o->isDisabledByType( DISABLED_UNDERPOWERED ) )
 					strlcat( hit, ", underpowered", sizeof( hit ) );
+#if RTS_ZEROHOUR
+				// (Tiberium Project 4/12: being decommissioned, a unit or a Crawler)
+				if ( TiberiumStart::isBeingDecommissioned( o ) )
+					strlcat( hit, ", decommissioning", sizeof( hit ) );
+#endif
 				// (unseen, or seen through it: Kane's Wrath's stealth)
 				if ( o->testStatus( OBJECT_STATUS_STEALTHED ) )
 					strlcat( hit, o->testStatus( OBJECT_STATUS_DETECTED ) ? ", stealthed (detected)" : ", stealthed", sizeof( hit ) );

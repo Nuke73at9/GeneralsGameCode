@@ -2175,12 +2175,30 @@ namespace
 	public:
 		virtual GameMessageDisposition translateGameMessage( const GameMessage *msg ) override
 		{
-			if( msg->getType() != GameMessage::MSG_RAW_KEY_DOWN || msg->getArgument( 0 )->integer != KEY_W
-				|| s_window == nullptr || s_window->winIsHidden() )
+			if( msg->getType() != GameMessage::MSG_RAW_KEY_DOWN )
 				return KEEP_MESSAGE;
-			if( ( msg->getArgument( 1 )->integer & ( KEY_STATE_CONTROL | KEY_STATE_SHIFT | KEY_STATE_ALT ) ) != 0 )
+			const Int key = msg->getArgument( 0 )->integer;
+			const Int state = msg->getArgument( 1 )->integer;
+			if( ( state & ( KEY_STATE_CONTROL | KEY_STATE_SHIFT | KEY_STATE_ALT ) ) != 0 )
 				return KEEP_MESSAGE;
-			return DESTROY_MESSAGE;
+			if( key == KEY_W && s_window != nullptr && !s_window->winIsHidden() )
+				return DESTROY_MESSAGE;
+			// Tiberium Project @feature (4/12, backlog 09.10) Delete decommissions the selection's units and Crawler, at one
+			// press (C&C4's manual: "select the unit and press Delete"), with the sidebar up or not; with nothing of the
+			// player's to decommission (vanilla Zero Hour: never a unit) it stays Zero Hour's, a beacon's
+			if( key == KEY_DEL )
+			{
+				std::vector<ObjectID> ids;
+				Bool crawler = FALSE;
+				TiberiumStartView::getDecommissionSelection( &ids, &crawler );
+				if( ids.empty() )
+					return KEEP_MESSAGE;
+				// (held down: once)
+				if( ( state & KEY_STATE_AUTOREPEAT ) == 0 )
+					TiberiumStartView::sendDecommission( ids );
+				return DESTROY_MESSAGE;
+			}
+			return KEEP_MESSAGE;
 		}
 	};
 }
