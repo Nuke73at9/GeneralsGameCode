@@ -73,6 +73,9 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	virtual UpdateSleepTime update() override;
+	/// Tiberium Project @bugfix (4/12) the holder's look after any change of holder (a script, a power that takes
+	/// buildings, a hub handed over), not only after its own taking
+	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	static Bool isNode( const Object *obj );
 	/// a node's taking, for drawing: who is taking it (or bringing it back to nobody's) and how far (0 to 1)

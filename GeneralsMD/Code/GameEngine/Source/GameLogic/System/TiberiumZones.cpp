@@ -230,6 +230,10 @@ namespace
 	{
 		if( player == nullptr || ThePlayerList == nullptr || player == ThePlayerList->getNeutralPlayer() )
 			return FALSE;
+		// Tiberium Project @bugfix (4/12) a match's players only: a map's civilians are a computer player too, of a side
+		// no one plays (they took hubs, and so held zones)
+		if( !player->isPlayableSide() )
+			return FALSE;
 		return player->getPlayerType() == PLAYER_HUMAN || player->getPlayerType() == PLAYER_COMPUTER;
 	}
 

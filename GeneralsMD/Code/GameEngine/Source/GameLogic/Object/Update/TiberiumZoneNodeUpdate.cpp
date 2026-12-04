@@ -43,6 +43,11 @@ namespace
 	{
 		if( player == nullptr || ThePlayerList == nullptr || player == ThePlayerList->getNeutralPlayer() )
 			return FALSE;
+		// Tiberium Project @bugfix (4/12) a match's players only, as Zero Hour's tech buildings count them: a map's
+		// civilians (a computer player of a side no one plays) took hubs with their cars, held them in GDI's look and
+		// stood near others so that no player could take them
+		if( !player->isPlayableSide() )
+			return FALSE;
 		return player->getPlayerType() == PLAYER_HUMAN || player->getPlayerType() == PLAYER_COMPUTER;
 	}
 
@@ -153,6 +158,13 @@ void TiberiumZoneNodeUpdate::showHolder()
 	if( side >= 0 )
 		set.set( side == 1 ? MODELCONDITION_USER_2 : MODELCONDITION_USER_1 );
 	me->clearAndSetModelConditionFlags( clear, set );
+}
+
+//-------------------------------------------------------------------------------------------------
+void TiberiumZoneNodeUpdate::onCapture( Player * /*oldOwner*/, Player * /*newOwner*/ )
+{
+	// (its own taking shows the holder too; this is for every other change of holder: the look was left as it was)
+	showHolder();
 }
 
 //-------------------------------------------------------------------------------------------------

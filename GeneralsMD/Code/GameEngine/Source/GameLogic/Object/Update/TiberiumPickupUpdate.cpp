@@ -49,6 +49,9 @@ namespace
 		const Player *player = obj->getControllingPlayer();
 		if( player == nullptr || ThePlayerList == nullptr || player == ThePlayerList->getNeutralPlayer() )
 			return FALSE;
+		// Tiberium Project @bugfix (4/12) a civilian's: a map's civilians are a computer player too, of a side no one plays
+		if( !player->isPlayableSide() )
+			return FALSE;
 		return player->getPlayerType() == PLAYER_HUMAN || player->getPlayerType() == PLAYER_COMPUTER;
 	}
 }
