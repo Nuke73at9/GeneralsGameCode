@@ -28,6 +28,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
+#include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
@@ -66,6 +67,10 @@ namespace
 			key = NAMEKEY( "TiberiumZoneNodeUpdate" );
 		return key;
 	}
+
+	/// Tiberium Project (4/12, 09.08) the objects whose node has a deploy or build radius, kept by the module as it is
+	/// made and destroyed (the logic's own order: a few towers a map, looked up for every landing and building place)
+	std::vector<const Object *> s_forwardNodes;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -80,6 +85,9 @@ TiberiumZoneNodeUpdateModuleData::TiberiumZoneNodeUpdateModuleData()
 	m_capturerForbiddenStatus.clear();
 	m_captureFX = nullptr;
 	m_loseFX = nullptr;
+	m_claimsZone = TRUE;
+	m_deployRadius = 0.0f;
+	m_buildRadius = 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -95,6 +103,9 @@ void TiberiumZoneNodeUpdateModuleData::buildFieldParse( MultiIniFieldParse& p )
 		{ "CapturerForbiddenStatus",	ObjectStatusMaskType::parseFromINI,	nullptr, offsetof( TiberiumZoneNodeUpdateModuleData, m_capturerForbiddenStatus ) },	// Tiberium Project @feature
 		{ "CaptureFX",								INI::parseFXList,								nullptr, offsetof( TiberiumZoneNodeUpdateModuleData, m_captureFX ) },
 		{ "LoseFX",										INI::parseFXList,								nullptr, offsetof( TiberiumZoneNodeUpdateModuleData, m_loseFX ) },
+		{ "ClaimsZone",								INI::parseBool,									nullptr, offsetof( TiberiumZoneNodeUpdateModuleData, m_claimsZone ) },	// Tiberium Project @feature (4/12)
+		{ "DeployRadius",							INI::parseReal,									nullptr, offsetof( TiberiumZoneNodeUpdateModuleData, m_deployRadius ) },	// Tiberium Project @feature (4/12)
+		{ "BuildRadius",							INI::parseReal,									nullptr, offsetof( TiberiumZoneNodeUpdateModuleData, m_buildRadius ) },	// Tiberium Project @feature (4/12)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	UpdateModuleData::buildFieldParse( p );
@@ -107,11 +118,20 @@ TiberiumZoneNodeUpdate::TiberiumZoneNodeUpdate( Thing *thing, const ModuleData* 
 	m_capturer = -1;
 	m_progress = 0;
 	setWakeFrame( getObject(), UPDATE_SLEEP( CHECK_EVERY ) );
+	const TiberiumZoneNodeUpdateModuleData *d = getTiberiumZoneNodeUpdateModuleData();
+	if( d->m_deployRadius > 0.0f || d->m_buildRadius > 0.0f )
+		s_forwardNodes.push_back( getObject() );
 }
 
 //-------------------------------------------------------------------------------------------------
 TiberiumZoneNodeUpdate::~TiberiumZoneNodeUpdate()
 {
+	for( size_t i = 0; i < s_forwardNodes.size(); ++i )
+		if( s_forwardNodes[i] == getObject() )
+		{
+			s_forwardNodes.erase( s_forwardNodes.begin() + i );
+			break;
+		}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -154,10 +174,97 @@ void TiberiumZoneNodeUpdate::showHolder()
 	ModelConditionFlags clear;
 	clear.set( MODELCONDITION_USER_1 );
 	clear.set( MODELCONDITION_USER_2 );
+	clear.set( MODELCONDITION_CAPTURED );
 	ModelConditionFlags set;
 	if( side >= 0 )
+	{
 		set.set( side == 1 ? MODELCONDITION_USER_2 : MODELCONDITION_USER_1 );
+		// Tiberium Project @feature (4/12, 09.08) and held by anyone, as Zero Hour's tech buildings show it (C&C4's
+		// Uplink Tower: its captured look whoever holds it)
+		set.set( MODELCONDITION_CAPTURED );
+	}
 	me->clearAndSetModelConditionFlags( clear, set );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumZoneNodeUpdate::claimsZone( const Object *obj )
+{
+	if( obj == nullptr )
+		return FALSE;
+	const TiberiumZoneNodeUpdate *node = (const TiberiumZoneNodeUpdate *)obj->findUpdateModule( nodeKey() );
+	return node != nullptr && node->getTiberiumZoneNodeUpdateModuleData()->m_claimsZone;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumZoneNodeUpdate::claimsZone( const ThingTemplate *tmpl )
+{
+	if( tmpl == nullptr )
+		return FALSE;
+	const ModuleInfo &info = tmpl->getBehaviorModuleInfo();
+	for( Int i = 0; i < info.getCount(); ++i )
+	{
+		if( info.getNthName( i ).compareNoCase( "TiberiumZoneNodeUpdate" ) != 0 )
+			continue;
+		const TiberiumZoneNodeUpdateModuleData *d = (const TiberiumZoneNodeUpdateModuleData *)info.getNthData( i );
+		return d == nullptr || d->m_claimsZone;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+	/// Tiberium Project (4/12, 09.08) the living nodes with a deploy or build radius (C&C4's Uplink Towers), as the
+	/// registry below holds them: in the order they were made, so the same on every machine
+	void forwardNodes( std::vector<const Object *> *out )
+	{
+		out->clear();
+		for( size_t i = 0; i < s_forwardNodes.size(); ++i )
+			if( !s_forwardNodes[i]->isEffectivelyDead() )
+				out->push_back( s_forwardNodes[i] );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumZoneNodeUpdate::isInForwardZone( const Player *player, const Coord3D *pos, Bool building )
+{
+	if( player == nullptr || pos == nullptr )
+		return FALSE;
+	std::vector<const Object *> nodes;
+	forwardNodes( &nodes );
+	for( size_t i = 0; i < nodes.size(); ++i )
+	{
+		const Object *obj = nodes[i];
+		const Player *holder = obj->getControllingPlayer();
+		if( !isPlayable( holder ) || !sameSide( holder, player ) )
+			continue;
+		const TiberiumZoneNodeUpdate *node = (const TiberiumZoneNodeUpdate *)obj->findUpdateModule( nodeKey() );
+		const TiberiumZoneNodeUpdateModuleData *d = node->getTiberiumZoneNodeUpdateModuleData();
+		const Real r = building ? d->m_buildRadius : d->m_deployRadius;
+		const Real dx = pos->x - obj->getPosition()->x, dy = pos->y - obj->getPosition()->y;
+		if( r > 0.0f && dx * dx + dy * dy <= r * r )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumZoneNodeUpdate::getForwardZone( Int k, Coord3D *pos, Real *radius, const Player **holder )
+{
+	std::vector<const Object *> nodes;
+	forwardNodes( &nodes );
+	if( k < 0 || k >= (Int)nodes.size() )
+		return FALSE;
+	const Object *obj = nodes[k];
+	const TiberiumZoneNodeUpdate *node = (const TiberiumZoneNodeUpdate *)obj->findUpdateModule( nodeKey() );
+	const TiberiumZoneNodeUpdateModuleData *d = node->getTiberiumZoneNodeUpdateModuleData();
+	if( pos != nullptr )
+		*pos = *obj->getPosition();
+	if( radius != nullptr )
+		*radius = d->m_deployRadius > 0.0f ? d->m_deployRadius : d->m_buildRadius;
+	if( holder != nullptr )
+		*holder = isPlayable( obj->getControllingPlayer() ) ? obj->getControllingPlayer() : nullptr;
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

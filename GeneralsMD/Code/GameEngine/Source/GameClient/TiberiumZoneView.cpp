@@ -184,6 +184,37 @@ namespace
 		return GameMakeColor( r, g, b, alpha );
 	}
 
+	/// Tiberium Project @feature (4/12, 09.08) a held Uplink Tower's deploy zone: its middle, its radius squared and its holder
+	/// (made for each draw)
+	struct Forward
+	{
+		Real x, y, r2;
+		const Player *holder;
+	};
+	std::vector<Forward> s_forward;
+
+	/// the held tower whose deploy zone takes in a point where the point's own zone is nobody's or none (-1: none): a zone
+	/// someone holds keeps its own look
+	Int forwardAt( const Coord3D *p, Int zone )
+	{
+		if( zone >= 0 && ownerOf( zone ) != nullptr )
+			return -1;
+		for( size_t i = 0; i < s_forward.size(); ++i )
+		{
+			const Real dx = p->x - s_forward[i].x, dy = p->y - s_forward[i].y;
+			if( dx * dx + dy * dy <= s_forward[i].r2 )
+				return (Int)i;
+		}
+		return -1;
+	}
+
+	Color holderColor( const Player *holder, Int alpha )
+	{
+		UnsignedByte r, g, b, a;
+		GameGetColorComponents( holder->getPlayerColor(), &r, &g, &b, &a );
+		return GameMakeColor( r, g, b, alpha );
+	}
+
 	/// which side of a border shows on the radar (one line): the local player's, then anyone's, then nobody's
 	Int rank( Int zone )
 	{
@@ -489,6 +520,21 @@ void TiberiumZoneView::draw()
 	const Real inset = 3.0f;
 	const Int sw = (Int)TheDisplay->getWidth(), sh = (Int)TheDisplay->getHeight();
 
+	// Tiberium Project @feature (4/12, 09.08) the held Uplink Towers' deploy zones, drawn with the hexes in their holders'
+	// colours where no one holds the zone they are in
+	s_forward.clear();
+	{
+		Coord3D pos;
+		Real r = 0.0f;
+		const Player *holder = nullptr;
+		for( Int k = 0; TiberiumZoneNodeUpdate::getForwardZone( k, &pos, &r, &holder ); ++k )
+			if( holder != nullptr && r > 0.0f )
+			{
+				Forward f = { pos.x, pos.y, r * r, holder };
+				s_forward.push_back( f );
+			}
+	}
+
 	// Tiberium Project @feature C&C4's hex fill: each hex whose middle is in a zone, its lines in the zone's
 	// colour (white: nobody's), the shimmer in their brightness. A hex draws its right and upper sides,
 	// and the others where the hex beyond is not of its zone (each line once).
@@ -535,7 +581,8 @@ void TiberiumZoneView::draw()
 					mid.y = ( row + ( odd ? 0.0f : 0.5f ) ) * HEX_ROW;
 					mid.z = 0.0f;
 					const Int zone = TiberiumZones::zoneAt( &mid );
-					if( zone < 0 || zone >= count )
+					const Int tower = forwardAt( &mid, zone );
+					if( ( zone < 0 || zone >= count ) && tower < 0 )
 						continue;
 					Bool covered = FALSE;
 					for( size_t c = 0; c < cover.size() && !covered; c += 3 )
@@ -572,7 +619,7 @@ void TiberiumZoneView::draw()
 					// the line's brightness: the shimmer, at most the colour's own
 					const Real glow = shimmer( mid.x, mid.y, s_hexTime );
 					const Int alpha = (Int)( 45.0f + 125.0f * ( glow > 1.5f ? 1.0f : glow / 1.5f ) );
-					const Color color = colorOf( zone, alpha );
+					const Color color = tower >= 0 ? holderColor( s_forward[tower].holder, alpha ) : colorOf( zone, alpha );
 					for( Int k = 0; k < 6; ++k )
 					{
 						const Bool own = k == 0 || k == 1 || k == 2;	// the upper sides: each line drawn once
@@ -584,7 +631,8 @@ void TiberiumZoneView::draw()
 							beyond.x = nc * HEX_COLUMN;
 							beyond.y = ( nr + ( ( nc & 1 ) != 0 ? 0.0f : 0.5f ) ) * HEX_ROW;
 							beyond.z = 0.0f;
-							if( TiberiumZones::zoneAt( &beyond ) == zone )
+							const Int beyondZone = TiberiumZones::zoneAt( &beyond );
+							if( beyondZone == zone && forwardAt( &beyond, beyondZone ) == tower )
 								continue;
 						}
 						const Int n = ( k + 1 ) % 6;

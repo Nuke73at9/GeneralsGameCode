@@ -1074,7 +1074,8 @@ Bool TiberiumStart::isSpotAllowed( const Player *player, const Coord3D *spot, co
 			const Player *p = ThePlayerList->getNthPlayer( i );
 			friendly = p != nullptr && ( owners & p->getPlayerMask() ) != 0 && isFriend( player, p );
 		}
-		if( !friendly )
+		// Tiberium Project @feature (4/12, 09.08) or a held Uplink Tower's deploy zone, its own or an ally's
+		if( !friendly && !TiberiumZoneNodeUpdate::isInForwardZone( player, spot, FALSE ) )
 		{
 			*reason = "not in a zone of its own or its allies'";
 			return FALSE;
@@ -1092,7 +1093,7 @@ Bool TiberiumStart::isSpotAllowed( const Player *player, const Coord3D *spot, co
 			const Real dx = spot->x - e.home.x, dy = spot->y - e.home.y;
 			nearHome = dx * dx + dy * dy <= reach * reach;
 		}
-		if( !nearHome )
+		if( !nearHome && !TiberiumZoneNodeUpdate::isInForwardZone( player, spot, FALSE ) )	// Tiberium Project (4/12, 09.08)
 		{
 			*reason = "not near its start or an ally's";
 			return FALSE;

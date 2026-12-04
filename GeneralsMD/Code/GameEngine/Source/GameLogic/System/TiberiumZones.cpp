@@ -211,18 +211,15 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** a node: the ZoneNode object, or anything with TiberiumZoneNodeUpdate */
+	/** a node: the ZoneNode object, or anything with TiberiumZoneNodeUpdate that claims a zone (Tiberium Project 4/12,
+		09.08: not C&C4's other tech structures taken the same way, such as the Uplink Tower) */
 	Bool isNodeTemplate( const ThingTemplate *t )
 	{
 		if( t == nullptr )
 			return FALSE;
 		if( TheGlobalData->m_zoneNode.isNotEmpty() && t->getName().compareNoCase( TheGlobalData->m_zoneNode ) == 0 )
 			return TRUE;
-		const ModuleInfo &info = t->getBehaviorModuleInfo();
-		for( Int i = 0; i < info.getCount(); ++i )
-			if( info.getNthName( i ).compareNoCase( "TiberiumZoneNodeUpdate" ) == 0 )
-				return TRUE;
-		return FALSE;
+		return TiberiumZoneNodeUpdate::claimsZone( t );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -269,7 +266,7 @@ namespace
 			const Player *player = obj->getControllingPlayer();
 			if( !isPlayablePlayer( player ) )
 				continue;
-			if( TiberiumZoneNodeUpdate::isNode( obj ) == FALSE )
+			if( TiberiumZoneNodeUpdate::claimsZone( obj ) == FALSE )	// Tiberium Project (4/12): a node that claims none is no claimer
 			{
 				if( !obj->isKindOf( KINDOF_STRUCTURE ) )
 					continue;
@@ -763,6 +760,10 @@ Bool TiberiumZones::mayBuild( const Player *player, const ThingTemplate *build, 
 	if( s_mode != ABRAM_ZONES_PRE && s_mode != ABRAM_ZONES_EXPANSION )
 		return TRUE;
 	if( build == nullptr || !build->isKindOf( KINDOF_STRUCTURE ) || !isPlayablePlayer( player ) )
+		return TRUE;
+	// Tiberium Project @feature (4/12, 09.08) near a node of its own or an ally's that lets them build there (C&C4's
+	// Uplink Tower, its projected buildability), wherever that is
+	if( TiberiumZoneNodeUpdate::isInForwardZone( player, pos, TRUE ) )
 		return TRUE;
 	const Int zone = zoneAt( pos );
 	if( zone < 0 )

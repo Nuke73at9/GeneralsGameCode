@@ -42,6 +42,7 @@
 
 class FXList;
 class Player;
+class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
 class TiberiumZoneNodeUpdateModuleData : public UpdateModuleData
@@ -55,6 +56,9 @@ public:
 	ObjectStatusMaskType m_capturerForbiddenStatus;	///< Tiberium Project: not a capturer with any of these (C&C4: CLONED)
 	const FXList *m_captureFX;
 	const FXList *m_loseFX;
+	Bool m_claimsZone;			///< Tiberium Project (4/12, 09.08): a zone's node (C&C4's goal structure); its other tech structures, taken the same way, claim nothing
+	Real m_deployRadius;		///< Tiberium Project (4/12, 09.08): held, a deploy zone of this radius for its holder and allies (C&C4's SpawnZoneBehavior: the Uplink Tower)
+	Real m_buildRadius;			///< Tiberium Project (4/12, 09.08): held, where its holder and allies may build (C&C4's projected buildability)
 
 	TiberiumZoneNodeUpdateModuleData();
 	static void buildFieldParse( MultiIniFieldParse& p );
@@ -83,6 +87,15 @@ public:
 	/// the side a player's node shows (its light, C&C4's capture bar): -1 nobody's, 0 GDI's, 1 Nod's (Zero Hour's China's
 	/// sides are Nod's)
 	static Int getHolderSide( const Player *player );
+	/// Tiberium Project (4/12, 09.08) a zone's node (it takes the zone it stands in), the object or its kind
+	static Bool claimsZone( const Object *obj );
+	static Bool claimsZone( const ThingTemplate *tmpl );
+	/// Tiberium Project (4/12, 09.08) whether pos is within a held node's deploy radius (or, building, its build radius)
+	/// whose holder is the player or an ally of it (C&C4's Uplink Tower)
+	static Bool isInForwardZone( const Player *player, const Coord3D *pos, Bool building );
+	/// Tiberium Project (4/12, 09.08) the nodes with a deploy or build radius, for drawing: the k-th one's place, radius
+	/// and holder (nullptr: nobody's); FALSE past the last
+	static Bool getForwardZone( Int k, Coord3D *pos, Real *radius, const Player **holder );
 
 private:
 
