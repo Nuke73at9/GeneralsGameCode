@@ -95,6 +95,9 @@ public:
 	void setShroudLevel(Int x, Int y, W3DShroudLevel,Bool textureOnly=FALSE);
 	void setShroudFilter(Bool enable);	///<turns on bilinear filtering of shroud cells.
 	void setBorderShroudLevel(W3DShroudLevel level);	///<color that will appear in unused border terrain.
+	/// Tiberium Project @feature C&C4's shroud: the shroud drawn over the finished scene by the renderer
+	/// (Sage2ShroudClass), this texture white meanwhile; the levels are as ever (getShroudLevel)
+	Bool isDrawnOverScene() const { return m_overlayMode; }
 	Real	getDrawOriginX()	{return m_drawOriginX;}	///<returns ws origin of first pixel in shroud texture.
 	Real	getDrawOriginY()	{return m_drawOriginY;}	///<returns ws origin of first pixel in shroud texture.
 
@@ -120,6 +123,15 @@ protected:
 	W3DShroudLevel m_boderShroudLevel;			///<color used to clear the shroud border
 	W3DShroudLevel *m_finalFogData;			///<copy of logical shroud in an easier to access array.
 	W3DShroudLevel *m_currentFogData;		///<copy of intermediate logical shroud while it's interpolated.
+	// Tiberium Project @feature C&C4's shroud: each cell's level as last set, and the tiles of cells set
+	// since the renderer last took them; the playable area and its border (world units)
+	W3DShroudLevel *m_overlayLevels;
+	Bool m_overlayMode;					///<the texture is white: the renderer draws the shroud over the scene
+	Bool *m_overlayTiles;				///<OVERLAY_TILE cells square each
+	Int m_overlayTilesX, m_overlayTilesY, m_overlayDirtyTiles;
+	Real m_playableWidth, m_playableHeight, m_borderWidth;
+	void markOverlayDirty(Int x0, Int y0, Int x1, Int y1);
+	Bool renderOverlay();				///<hands the levels to the renderer when it draws the shroud; false when it does not
 	void interpolateFogLevels(RECT *rect);		///<fade current fog levels to actual logic side levels.
 	void fillBorderShroudData(W3DShroudLevel level, SurfaceClass* pDestSurface);	///<fill the destination texture with a known value
 };

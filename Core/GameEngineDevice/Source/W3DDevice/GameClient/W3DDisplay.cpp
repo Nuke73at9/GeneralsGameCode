@@ -116,6 +116,7 @@ static void drawFramerateBar();
 #include "WW3D2/sage2/sage2globals.h"
 #include "WW3D2/sage2/sage2ssao.h"
 #include "WW3D2/sage2/sage2outline.h"	// Tiberium Project @feature C&C4's selection outline
+#include "WW3D2/sage2/sage2shroud.h"	// Tiberium Project @feature C&C4's shroud
 #include "WW3D2/sage2/sage2raytracing.h"
 #include "WW3D2/sage2/sage2material.h"
 static void feedSceneLights();
@@ -1008,6 +1009,11 @@ void W3DDisplay::init()
 			Sage2SSAOClass::Set_Params(prefs.getReal("Sage2SSAORadius", 12.0f), prefs.getReal("Sage2SSAOIntensity", 1.0f),
 				prefs.getReal("Sage2SSAOStrength", 0.8f));
 			Sage2SSAOClass::Set_Debug(prefs.getBool("Sage2SSAODebug", FALSE));
+			// Tiberium Project @feature C&C4's shroud: drawn over the scene as C&C4 draws it (blurred, a dark
+			// drifting veil, black past the map's edge) in place of Zero Hour's shroud passes; and how dark
+			// fogged ground is drawn: 1 at the game's own fog level, 0 as clear (C&C4's multiplayer draws no fog)
+			Sage2ShroudClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2Shroud", TRUE));
+			Sage2ShroudClass::Set_Fog_Strength(prefs.getReal("Sage2ShroudFog", 1.0f));
 			// Tiberium Project @feature the occlusion ray-traced against the terrain and the meshes where
 			// DXVK's Vulkan device traces rays (the GPU and our DXVK): on, how far the rays reach (world
 			// units), how many a pixel, how dark a closed-off point gets

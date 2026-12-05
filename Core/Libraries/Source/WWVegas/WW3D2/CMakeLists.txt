@@ -273,6 +273,9 @@ if(SAGE_USE_D3D9)
         sage2/sage2ssao.h
         sage2/sage2outline.cpp
         sage2/sage2outline.h
+        sage2/sage2shroud.cpp
+        sage2/sage2shroud.h
+        shaders/shroud_overlay_ps.h
         sage2/sage2raytracing.cpp
         sage2/sage2raytracing.h
         shaders/rt/spv_rtao.h

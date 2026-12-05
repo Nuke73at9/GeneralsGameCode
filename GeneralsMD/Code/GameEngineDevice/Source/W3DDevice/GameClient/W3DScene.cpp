@@ -77,6 +77,7 @@ extern void DoDecals(RenderInfoClass & rinfo);	// Tiberium Project @bugfix
 #include "WW3D2/sage2/sage2shadow.h"	// Tiberium Project @feature C&C4's shadow map
 #include "WW3D2/sage2/sage2scene.h"	// Tiberium Project @feature point lights in the deferred pass
 #include "WW3D2/sage2/sage2ssao.h"	// Tiberium Project @feature screen-space ambient occlusion
+#include "WW3D2/sage2/sage2shroud.h"	// Tiberium Project @feature C&C4's shroud
 #include "WW3D2/sage2/sage2outline.h"	// Tiberium Project @feature C&C4's selection outline
 #include "WW3D2/sage2/sage2lighting.h"
 #include "GameClient/InGameUI.h"
@@ -964,6 +965,13 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 		SortingRendererClass::Flush();	//draw sorted translucent polygons like particles.
 	}
 #ifdef RTS_RENDERER_D3D9
+	// Tiberium Project @feature C&C4's shroud, over the finished scene, its particles included (C&C4 draws
+	// it after its particles and effects, before its post effects)
+	if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE
+		&& !Sage2ShadowClass::Is_Rendering() && !ShaderClass::Is_Backface_Culling_Inverted())
+		Sage2ShroudClass::Apply(rinfo.Camera);
+#endif
+#ifdef RTS_RENDERER_D3D9
 	// Tiberium Project @feature C&C4's selection outline, over the finished scene
 	if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE
 		&& !Sage2ShadowClass::Is_Rendering() && !ShaderClass::Is_Backface_Culling_Inverted())
@@ -1060,6 +1068,12 @@ void RTS3DScene::updateFixedLightEnvironments(RenderInfoClass & rinfo)
 {
 	//Figure out how dimly lit fogged objects should be compared to fully lit.
 	Real foggedLightFrac = (Real)TheGlobalData->m_fogAlpha/(Real)TheGlobalData->m_clearAlpha;
+#ifdef RTS_RENDERER_D3D9
+	// Tiberium Project @feature C&C4's shroud, drawn over the scene, darkens the fogged ghosts with the
+	// ground under them: lit as anything else, they are not darkened twice
+	if (TheTerrainRenderObject && TheTerrainRenderObject->getShroud() && TheTerrainRenderObject->getShroud()->isDrawnOverScene())
+		foggedLightFrac = 1.0f;
+#endif
 	Real infantryLightScale;
 	if( TheGlobalData->m_scriptOverrideInfantryLightScale != -1.0f )
 		infantryLightScale = TheGlobalData->m_scriptOverrideInfantryLightScale;

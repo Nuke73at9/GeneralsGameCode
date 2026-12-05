@@ -24,6 +24,7 @@
 #include "dx8wrapper.h"
 #include "sage2globals.h"
 #include "sage2raytracing.h"
+#include "sage2shroud.h"
 
 #include "../shaders/ssao_vs.h"	// from shaders/ssao.hlsl (shaders/build_shaders.py)
 #include "../shaders/ssao_ao_ps.h"
@@ -146,7 +147,8 @@ namespace
 void Sage2SSAOClass::Set_Enabled(bool enabled)
 {
 	s_enabled = enabled;
-	D3D8On9_Set_Readable_Depth(enabled);	// the next device made gets a depth buffer the shaders can read
+	// the next device made gets a depth buffer the shaders can read (Tiberium Project: C&C4's shroud reads it too)
+	D3D8On9_Set_Readable_Depth(enabled || Sage2ShroudClass::Is_Enabled());
 }
 
 bool Sage2SSAOClass::Is_Enabled() { return s_enabled; }

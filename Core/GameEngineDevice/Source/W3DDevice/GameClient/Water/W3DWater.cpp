@@ -2920,6 +2920,9 @@ void WaterRenderObjClass::drawRiverWater(PolygonTrigger *pTrig)
 		// Tiberium Project: the SAGE 2 water shades by the shroud texture itself, as it does the floor
 		if (m_sage2Water)
 			shroud = nullptr;
+		// Tiberium Project @feature and none when C&C4's shroud is drawn over the scene
+		if (shroud != nullptr && shroud->isDrawnOverScene())
+			shroud = nullptr;
 #endif
 
 		for (i=0; i<(pTrig->getNumPoints()/2); i++)

@@ -44,7 +44,7 @@ namespace
 {
 	//-----------------------------------------------------------------------------------------------
 	// the settings: each a row of choices on one of the pages
-	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_SCALE, ROW_RINGS, ROW_COUNT };
+	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_SCALE, ROW_RINGS, ROW_SHROUD, ROW_COUNT };
 	enum { PAGE_PACE, PAGE_INTERFACE, PAGE_COUNT, TAB_ZERO_HOUR = PAGE_COUNT, TAB_COUNT };
 	enum { MAX_CHOICES = 7 };
 
@@ -66,10 +66,13 @@ namespace
 		{ PAGE_PACE, nullptr, "Skirmish speed", "Logic frames a second in skirmish games", 4, { "Slow 20", "Normal 30", "Fast 45", "Very fast 60" } },
 		{ PAGE_INTERFACE, "LOOK", "Style", "The menus' look", 2, { "GDI", "Nod" } },
 		// Tiberium Project @feature (11.29) the interface's size
-		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size (100%: C&C4's)", 6,
+		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size (100%: as in C4)", 6,
 			{ "75%", "90%", "100%", "110%", "125%", "150%" } },
 		// Tiberium Project @feature (10.22) C&C4's rings on the ground (sensors, detectors, shields, the Rig's)
 		{ PAGE_INTERFACE, "GROUND", "Ground rings", "Sensor, shield and repair rings under units", 3, { "Off", "Selected", "All" } },
+		// Tiberium Project @feature (05.14) C&C4's shroud with the C&C4 look: Zero Hour's, C&C4's, or C&C4's with ground
+		// seen before drawn clear, as its multiplayer draws it (Options.ini Sage2Shroud, Sage2ShroudFog)
+		{ PAGE_INTERFACE, "SHROUD", "Shroud", "Ground out of sight. Applies at the next start", 3, { "Zero Hour", "C4", "C4, no fog" } },
 	};
 	const char *const s_tabNames[TAB_COUNT] = { "FRAME RATE AND SPEED", "INTERFACE", "ZERO HOUR'S OPTIONS" };
 	const Int s_fpsValues[7] = { 30, 60, 120, 144, 165, 240, 0 };
@@ -121,6 +124,15 @@ namespace
 				s_choice[ROW_SKIRMISH] = i;
 		s_choice[ROW_STYLE] = TiberiumSettings::getStyle();
 		s_choice[ROW_RINGS] = TiberiumSettings::getGroundRings();
+		// Tiberium Project @feature (05.14) the renderer reads Sage2Shroud and Sage2ShroudFog when it starts; a fog strength
+		// of the player's own (neither 1 nor 0) lights no choice and is kept unless one is picked
+		s_choice[ROW_SHROUD] = -1;
+		if( !prefs.getBool( "Sage2Shroud", TRUE ) )
+			s_choice[ROW_SHROUD] = 0;
+		else if( prefs.getReal( "Sage2ShroudFog", 1.0f ) == 1.0f )
+			s_choice[ROW_SHROUD] = 1;
+		else if( prefs.getReal( "Sage2ShroudFog", 1.0f ) == 0.0f )
+			s_choice[ROW_SHROUD] = 2;
 		s_choice[ROW_SCALE] = SCALE_DEFAULT;
 		const Int percent = (Int)( TiberiumSettings::getInterfaceScale() * 100.0f + 0.5f );
 		for( Int i = 0; i < 6; ++i )
@@ -149,6 +161,10 @@ namespace
 		prefs.setAsciiString( "GroundRings", s_choice[ROW_RINGS] == TiberiumSettings::RINGS_ALL ? "yes" :
 			( s_choice[ROW_RINGS] == TiberiumSettings::RINGS_SELECTED ? "selected" : "no" ) );
 		s_groundRings = s_choice[ROW_RINGS];
+		if( s_choice[ROW_SHROUD] >= 0 )
+			prefs.setAsciiString( "Sage2Shroud", s_choice[ROW_SHROUD] == 0 ? "no" : "yes" );
+		if( s_choice[ROW_SHROUD] >= 1 )
+			prefs.setAsciiString( "Sage2ShroudFog", s_choice[ROW_SHROUD] == 2 ? "0" : "1" );
 		if( s_choice[ROW_SCALE] >= 0 )
 		{
 			prefs.setInt( "InterfaceScale", s_scaleValues[s_choice[ROW_SCALE]] );
@@ -181,6 +197,7 @@ namespace
 		s_choice[ROW_STYLE] = TiberiumSettings::STYLE_GDI;
 		s_choice[ROW_SCALE] = SCALE_DEFAULT;
 		s_choice[ROW_RINGS] = TiberiumSettings::RINGS_ALL;
+		s_choice[ROW_SHROUD] = 1;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -509,7 +526,7 @@ void TiberiumSettings::describe( char *buffer, Int size )
 			(int)( getInterfaceScale() * 100.0f + 0.5f ), (int)getGroundRings() );
 		return;
 	}
-	snprintf( buffer, size, "open; page %d; %d parts; wide notes %d; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d, scale %d, rings %d", (int)s_page, (int)s_hits.size(), (int)s_wideNotes,
+	snprintf( buffer, size, "open; page %d; %d parts; wide notes %d; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d, scale %d, rings %d, shroud %d", (int)s_page, (int)s_hits.size(), (int)s_wideNotes,
 		(int)s_choice[ROW_FPS], (int)s_choice[ROW_VSYNC], (int)s_choice[ROW_SMOOTH], (int)s_choice[ROW_REALTIME], (int)s_choice[ROW_SKIRMISH], (int)s_choice[ROW_STYLE],
-		(int)s_choice[ROW_SCALE], (int)s_choice[ROW_RINGS] );
+		(int)s_choice[ROW_SCALE], (int)s_choice[ROW_RINGS], (int)s_choice[ROW_SHROUD] );
 }

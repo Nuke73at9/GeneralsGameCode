@@ -1,0 +1,61 @@
+; Tiberium Project: C&C4's shroud, drawn over the finished scene as its ShroudEffect.fx does
+; (ShroudFinalTechnique; ps_2_0, with fixed-function vertex processing).
+;
+; Each pixel's world position comes from the scene's depth buffer (C&C4 reads its depth texture the
+; same way); there the blurred shroud gives how much is hidden: from 0.95 on nothing is drawn, below
+; it a dark veil of two drifting cloud textures, opaque where nothing has been seen
+; (smoothstep(0.95, 0, shroud)). Past the playable area the veil turns to black over the map's
+; border, as C&C4's CalcMapBorderFactor does: a step to 0.6 at the edge, black at the border's end.
+;
+; t0 the frame's texture coordinates (the depth buffer); t1 the pixel's x and y in the view's
+; normalised device coordinates
+; s0 the depth buffer (INTZ, point); s1 the blurred shroud (linear, clamped); s2, s3 the clouds
+; (point, wrapped)
+; c0, c1, c3 the inverse of the view and projection, by column (world = (ndc, 1) . M; w in c3)
+; c4 = (depth scale, depth bias) to the device's z: z = depth * c4.x + c4.y
+; c5 = (shroud u scale, v scale, u offset, v offset): uv = world.xy * c5.xy + c5.zw
+; c6, c7 = (tiling, tiling, -offset, 0) of cloud A and B: uv * c.xy + c.zw
+; c8, c9 = cloud A's and B's colour times their brightness
+; c10 = the border's curve by axis (a.x, a.y, b.x, b.y): fade = (a * p + b) * p + c11.x
+; c11 = (0.4 the border's inner fade, 1, -1 / 0.95, 0)
+; c12 = (3, -2, 0, 0)
+
+ps_2_0
+dcl t0.xy
+dcl t1.xy
+dcl_2d s0
+dcl_2d s1
+dcl_2d s2
+dcl_2d s3
+
+texld r0, t0, s0
+mad r1.z, r0.x, c4.x, c4.y
+mov r1.xy, t1
+mov r1.w, c11.y
+dp4 r2.x, r1, c0
+dp4 r2.y, r1, c1
+dp4 r2.w, r1, c3
+rcp r2.w, r2.w
+mul r2.xy, r2, r2.w
+mad r3.xy, r2, c5, c5.zwzw
+texld r4, r3, s1
+mad r5.xy, r3, c6, c6.zwzw
+mad r6.xy, r3, c7, c7.zwzw
+texld r5, r5, s2
+texld r6, r6, s3
+mul r7.xyz, c8, r5.x
+mad r7.xyz, c9, r6.x, r7
+mad_sat r8.x, r4.x, c11.z, c11.y
+mul r8.y, r8.x, r8.x
+mad r8.z, r8.x, c12.y, c12.x
+mul r7.w, r8.y, r8.z
+mad r9.xy, r2, c10, c10.zwzw
+mad r9.xy, r9, r2, c11.x
+max r9.x, r9.x, r9.y
+min r9.x, r9.x, c11.y
+add r9.y, c11.y, -r9.x
+add r9.z, c11.x, -r9.x
+cmp r9.w, r9.z, c11.y, r9.y
+mul r7.xyz, r7, r9.w
+lrp r7.w, r9.w, r7.w, c11.y
+mov oC0, r7

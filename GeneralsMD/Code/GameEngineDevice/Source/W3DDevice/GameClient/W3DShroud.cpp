@@ -41,6 +41,9 @@
 #include "WW3D2/textureloader.h"
 #include "Common/GlobalData.h"
 #include "GameLogic/PartitionManager.h"
+#ifdef RTS_RENDERER_D3D9
+#include "WW3D2/sage2/sage2shroud.h"	// Tiberium Project @feature C&C4's shroud
+#endif
 
 
 //-----------------------------------------------------------------------------
@@ -66,6 +69,7 @@
 #define DEFAULT_SHROUD_CELL_SIZE	MAP_XY_FACTOR	//assume shroud at same resolution as terrain cells.
 #define DEFAULT_TERRAIN_SIZE 1024 //assumed size of largest terrain possible (in vertices)
 #define DEFAULT_VISIBLE_TERRAIN 96	//assumed size of visible terrain cells.
+#define OVERLAY_TILE 16	///< Tiberium Project @feature C&C4's shroud: the cells a tile of changes is blurred by, square
 
 //-----------------------------------------------------------------------------
 W3DShroud::W3DShroud()
@@ -86,6 +90,12 @@ W3DShroud::W3DShroud()
 	m_numCellsX=0;
 	m_numCellsY=0;
 	m_shroudFilter=TextureFilterClass::FILTER_TYPE_DEFAULT;
+	// Tiberium Project @feature C&C4's shroud
+	m_overlayLevels=nullptr;
+	m_overlayMode=FALSE;
+	m_overlayTiles=nullptr;
+	m_overlayTilesX=m_overlayTilesY=m_overlayDirtyTiles=0;
+	m_playableWidth=m_playableHeight=m_borderWidth=0.0f;
 }
 
 //-----------------------------------------------------------------------------
@@ -98,6 +108,8 @@ W3DShroud::~W3DShroud()
 
 	delete [] m_finalFogData;
 	delete [] m_currentFogData;
+	delete [] m_overlayLevels;	// Tiberium Project @feature C&C4's shroud
+	delete [] m_overlayTiles;
 
 	m_drawFogOfWar=FALSE;
 }
@@ -179,6 +191,25 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
 	//clear entire texture to black
 	memset(m_srcTextureData,0,m_srcTexturePitch*srcHeight);
 
+	// Tiberium Project @feature C&C4's shroud: the cells' levels for the renderer, black as the texture,
+	// and the playable area with its border
+	delete [] m_overlayLevels;
+	m_overlayLevels = new W3DShroudLevel[m_numCellsX*m_numCellsY];
+	memset(m_overlayLevels, 0, m_numCellsX*m_numCellsY);
+	delete [] m_overlayTiles;
+	m_overlayTilesX = (m_numCellsX + OVERLAY_TILE - 1) / OVERLAY_TILE;
+	m_overlayTilesY = (m_numCellsY + OVERLAY_TILE - 1) / OVERLAY_TILE;
+	m_overlayTiles = new Bool[m_overlayTilesX*m_overlayTilesY];
+	memset(m_overlayTiles, 0, sizeof(Bool)*m_overlayTilesX*m_overlayTilesY);
+	m_overlayDirtyTiles = 0;
+	markOverlayDirty(0, 0, m_numCellsX, m_numCellsY);
+	if (pMap)
+	{
+		m_playableWidth = (Real)(pMap->getXExtent() - 1 - pMap->getBorderSizeInline()*2)*MAP_XY_FACTOR;
+		m_playableHeight = (Real)(pMap->getYExtent() - 1 - pMap->getBorderSizeInline()*2)*MAP_XY_FACTOR;
+		m_borderWidth = (Real)pMap->getBorderSizeInline()*MAP_XY_FACTOR;
+	}
+
 #if defined(RTS_DEBUG)
 	if (TheGlobalData && TheGlobalData->m_fogOfWarOn)
 		fillShroudData(TheGlobalData->m_shroudAlpha);	//initialize shroud to a known value
@@ -215,6 +246,12 @@ void W3DShroud::reset()
 	delete [] m_currentFogData;
 	m_currentFogData=nullptr;
 
+	delete [] m_overlayLevels;	// Tiberium Project @feature C&C4's shroud
+	m_overlayLevels=nullptr;
+	delete [] m_overlayTiles;
+	m_overlayTiles=nullptr;
+	m_overlayTilesX=m_overlayTilesY=m_overlayDirtyTiles=0;
+
 	m_clearDstTexture = TRUE;	//always refill the destination texture after a reset
 }
 
@@ -223,6 +260,7 @@ void W3DShroud::reset()
 void W3DShroud::ReleaseResources()
 {
 	REF_PTR_RELEASE (m_pDstTexture);
+	m_overlayMode = FALSE;	// Tiberium Project @feature C&C4's shroud: a new texture is made white again
 }
 
 //-----------------------------------------------------------------------------
@@ -297,6 +335,13 @@ void W3DShroud::setShroudLevel(Int x, Int y, W3DShroudLevel level, Bool textureO
 		if (level < TheGlobalData->m_shroudAlpha)
 			level = TheGlobalData->m_shroudAlpha;
 
+		// Tiberium Project @feature C&C4's shroud: the level for the renderer
+		if (m_overlayLevels && x >= 0 && y >= 0)
+		{
+			m_overlayLevels[x + y*m_numCellsX] = level;
+			markOverlayDirty(x, y, x + 1, y + 1);
+		}
+
 #if defined(RTS_DEBUG)
 		if (TheGlobalData && TheGlobalData->m_fogOfWarOn)
 		{
@@ -362,6 +407,13 @@ void W3DShroud::fillShroudData(W3DShroudLevel level)
 
 	if (level < TheGlobalData->m_shroudAlpha)
 		level = TheGlobalData->m_shroudAlpha;
+
+	// Tiberium Project @feature C&C4's shroud: the levels for the renderer
+	if (m_overlayLevels)
+	{
+		memset(m_overlayLevels, level, m_numCellsX*m_numCellsY);
+		markOverlayDirty(0, 0, m_numCellsX, m_numCellsY);
+	}
 
 #if defined(RTS_DEBUG)
 	//convert value to pixel format
@@ -515,6 +567,7 @@ void W3DShroud::setBorderShroudLevel(W3DShroudLevel level)
 {
 	m_boderShroudLevel = level;
 	m_clearDstTexture = TRUE;
+	markOverlayDirty(0, 0, m_numCellsX, m_numCellsY);	// Tiberium Project @feature C&C4's shroud
 }
 
 //-----------------------------------------------------------------------------
@@ -689,6 +742,10 @@ void W3DShroud::render(CameraClass *cam)
 		m_pDstTexture->Get_Filter().Set_Min_Filter(m_shroudFilter);
 	}
 
+	// Tiberium Project @feature C&C4's shroud: drawn over the scene by the renderer, this texture white
+	if (renderOverlay())
+		return;
+
 	//Update video memory texture with sysmem copy
 	SurfaceClass* pDestSurface;
 	{
@@ -728,6 +785,79 @@ void W3DShroud::render(CameraClass *cam)
 	}
 
 	REF_PTR_RELEASE (pDestSurface);
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature C&C4's shroud: the cells set since the renderer last took them, by tile, so
+	that changes far apart are blurred apart */
+void W3DShroud::markOverlayDirty(Int x0, Int y0, Int x1, Int y1)
+{
+	if (m_overlayTiles == nullptr || x0 >= x1 || y0 >= y1)
+		return;
+	const Int tx1 = min((x1 - 1) / OVERLAY_TILE, m_overlayTilesX - 1), ty1 = min((y1 - 1) / OVERLAY_TILE, m_overlayTilesY - 1);
+	for (Int ty = max(y0, 0) / OVERLAY_TILE; ty <= ty1; ty++)
+		for (Int tx = max(x0, 0) / OVERLAY_TILE; tx <= tx1; tx++)
+		{
+			Bool &tile = m_overlayTiles[tx + ty*m_overlayTilesX];
+			if (!tile)
+			{
+				tile = TRUE;
+				m_overlayDirtyTiles++;
+			}
+		}
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature C&C4's shroud (Sage2ShroudClass): when the renderer draws the shroud over
+	the finished scene, as C&C4 does, this texture is made white once, so every pass that multiplies by
+	it (the terrain, the objects, the water, the trees, the roads) leaves the scene as it is, and the
+	renderer takes the cells' levels instead. Returns false (the texture as ever) when it does not. */
+Bool W3DShroud::renderOverlay()
+{
+#ifdef RTS_RENDERER_D3D9
+	if (m_overlayLevels != nullptr && m_pDstTexture != nullptr && Sage2ShroudClass::Is_Active())
+	{
+		if (!m_overlayMode)
+		{
+			SurfaceClass *surface = m_pDstTexture->Get_Surface_Level(0);
+			fillBorderShroudData((W3DShroudLevel)255, surface);
+			REF_PTR_RELEASE(surface);
+			m_overlayMode = TRUE;
+			markOverlayDirty(0, 0, m_numCellsX, m_numCellsY);
+		}
+		Sage2ShroudClass::Set_Map_Extent(m_playableWidth, m_playableHeight, m_borderWidth);
+		// the tiles set, each on its own (all of them at once when every one is)
+		const Bool all = m_overlayDirtyTiles >= m_overlayTilesX*m_overlayTilesY;
+		for (Int ty = 0; m_overlayDirtyTiles > 0 && ty < m_overlayTilesY; ty++)
+			for (Int tx = 0; tx < m_overlayTilesX; tx++)
+			{
+				Bool &tile = m_overlayTiles[tx + ty*m_overlayTilesX];
+				if (!tile && !all)
+					continue;
+				const Int x0 = all ? 0 : tx*OVERLAY_TILE, y0 = all ? 0 : ty*OVERLAY_TILE;
+				const Int x1 = all ? m_numCellsX : min(x0 + OVERLAY_TILE, m_numCellsX);
+				const Int y1 = all ? m_numCellsY : min(y0 + OVERLAY_TILE, m_numCellsY);
+				Sage2ShroudClass::Set_Levels(m_overlayLevels, m_numCellsX, m_numCellsY, m_dstTextureWidth, m_dstTextureHeight,
+					m_boderShroudLevel, (W3DShroudLevel)TheGlobalData->m_fogAlpha, m_cellWidth, m_cellHeight, x0, y0, x1, y1);
+				if (all)
+				{
+					memset(m_overlayTiles, 0, sizeof(Bool)*m_overlayTilesX*m_overlayTilesY);
+					m_overlayDirtyTiles = 0;
+					break;
+				}
+				tile = FALSE;
+				m_overlayDirtyTiles--;
+			}
+		Sage2ShroudClass::Draw_This_Frame();
+		return TRUE;
+	}
+	if (m_overlayMode)
+	{
+		m_overlayMode = FALSE;
+		m_clearDstTexture = TRUE;	// the border and every cell into the texture again
+	}
+#endif
+	return FALSE;
 }
 
 #define FOG_INTERPOLATION_RATE	(255.0f/1000.0f)	//take one second to go from black to fully lit.

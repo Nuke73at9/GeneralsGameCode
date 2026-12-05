@@ -259,8 +259,11 @@ void W3DWeatherParticles::render(RenderInfoClass &rinfo)
 	if (firstX > lastX || firstY > lastY)
 		return;
 
-	// the shroud fades them as C&C4's does
+	// the shroud fades them as C&C4's does; when the renderer draws C&C4's shroud over the scene, that
+	// darkens them, as C&C4's own shroud texture is white for its rain then
 	W3DShroud *shroud = TheGlobalData->m_shroudOn ? TheTerrainRenderObject->getShroud() : nullptr;
+	if (shroud != nullptr && shroud->isDrawnOverScene())
+		shroud = nullptr;
 	const Real cellWidth = shroud != nullptr ? shroud->getCellWidth() : 1.0f;
 	const Real cellHeight = shroud != nullptr ? shroud->getCellHeight() : 1.0f;
 	const Int cellsX = shroud != nullptr ? shroud->getNumShroudCellsX() : 0;
