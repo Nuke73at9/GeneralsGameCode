@@ -33,6 +33,7 @@
 #include "sage2texture.h"
 #include "texture.h"
 #include "textureloader.h"
+#include "ww3d.h"
 
 namespace
 {
@@ -46,6 +47,14 @@ namespace
 
 	IDirect3DTexture9* s_refraction = nullptr;	// the frame, copied
 	unsigned s_width = 0, s_height = 0;
+	// Tiberium Project @feature the frame drawn so far, for C&C4's own water effect (Get_Scene_Copy)
+	IDirect3DTexture9* s_sceneCopy = nullptr;
+	unsigned s_sceneWidth = 0, s_sceneHeight = 0;
+	D3DFORMAT s_sceneFormat = D3DFMT_UNKNOWN;	// the target's own, so the copy is never a format conversion
+	unsigned s_sceneFrame = 0;
+	IDirect3DSurface9* s_sceneTarget = nullptr;	// the target it was copied from (compared only, not held)
+	bool s_sceneValid = false;
+	bool s_loggedScene = false;
 	bool s_begun = false;
 	bool s_logged = false;
 	bool s_loggedRiver = false;
@@ -319,12 +328,72 @@ void Sage2WaterClass::End()
 }
 
 //-------------------------------------------------------------------------------------------------
+IDirect3DBaseTexture9* Sage2WaterClass::Get_Scene_Copy()
+{
+	IDirect3DDevice8* device8 = DX8Wrapper::_Get_D3D_Device8();
+	if (device8 == nullptr)
+		return nullptr;
+	IDirect3DDevice9* device = device8->Get_D3D9();
+	IDirect3DSurface9* target = nullptr;
+	if (FAILED(device->GetRenderTarget(0, &target)) || target == nullptr)
+		return nullptr;
+	const unsigned frame = WW3D::Get_Frame_Count();
+	if (s_sceneValid && s_sceneFrame == frame && s_sceneTarget == target)
+	{
+		target->Release();
+		return s_sceneCopy;
+	}
+	D3DSURFACE_DESC desc;
+	target->GetDesc(&desc);
+	if (s_sceneCopy != nullptr && (s_sceneWidth != desc.Width || s_sceneHeight != desc.Height || s_sceneFormat != desc.Format))
+	{
+		s_sceneCopy->Release();
+		s_sceneCopy = nullptr;
+	}
+	if (s_sceneCopy == nullptr)
+	{
+		// in the target's own format (an HDR target stays HDR), else A8R8G8B8, which StretchRect converts to
+		if (FAILED(device->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, desc.Format, D3DPOOL_DEFAULT, &s_sceneCopy, nullptr))
+			&& FAILED(device->CreateTexture(desc.Width, desc.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &s_sceneCopy, nullptr)))
+		{
+			s_sceneCopy = nullptr;
+			target->Release();
+			return nullptr;
+		}
+		s_sceneWidth = desc.Width;
+		s_sceneHeight = desc.Height;
+		s_sceneFormat = desc.Format;
+	}
+	IDirect3DSurface9* copy = nullptr;
+	const bool ok = SUCCEEDED(s_sceneCopy->GetSurfaceLevel(0, &copy)) && SUCCEEDED(device->StretchRect(target, nullptr, copy, nullptr, D3DTEXF_NONE));
+	if (copy) copy->Release();
+	s_sceneTarget = target;
+	target->Release();
+	s_sceneFrame = frame;
+	s_sceneValid = ok;
+	if (!s_loggedScene || !ok)
+	{
+		s_loggedScene = true;
+		Sage2_Log("water: the frame drawn so far copied for C&C4's water (%ux%u, format %d)%s", desc.Width, desc.Height,
+			(int)desc.Format, ok ? "" : ", failed");
+	}
+	return ok ? s_sceneCopy : nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Sage2WaterClass::Release_Resources()
 {
 	if (s_refraction) s_refraction->Release();
 	s_refraction = nullptr;
 	s_width = s_height = 0;
 	s_begun = false;
+	// Tiberium Project @feature C&C4's water's copy of the frame
+	if (s_sceneCopy) s_sceneCopy->Release();
+	s_sceneCopy = nullptr;
+	s_sceneWidth = s_sceneHeight = 0;
+	s_sceneFormat = D3DFMT_UNKNOWN;
+	s_sceneTarget = nullptr;
+	s_sceneValid = false;
 }
 
 //-------------------------------------------------------------------------------------------------

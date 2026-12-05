@@ -78,7 +78,13 @@ public:
 		const River* river = nullptr);
 	static void End();
 
-	/// Frees the frame copy (before a device reset); made again on the next Begin()
+	/// Tiberium Project @feature The frame as drawn so far, for C&C4's own water effect (its puddles, which refract the
+	/// scene under them as C&C4's water does): copied from the current render target the first time a draw asks for it
+	/// in each render and target, so the scene's opaque objects are in it when the puddles (W3D's static sort list,
+	/// after them) are drawn; nullptr when it cannot be made
+	static IDirect3DBaseTexture9* Get_Scene_Copy();
+
+	/// Frees the frame copies (before a device reset); made again when next asked for
 	static void Release_Resources();
 	static void Shutdown();
 };

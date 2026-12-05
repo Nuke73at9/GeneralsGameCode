@@ -95,6 +95,9 @@ enum Sage2Binding
 	SAGE2_BIND_TEXTURE_ENVIRONMENT,		// reflection cube (C&C4's EVDefault)
 	SAGE2_BIND_TEXTURE_ENV_GDI,			// GDI faction reflection cube
 	SAGE2_BIND_TEXTURE_ENV_NOD,			// Nod faction reflection cube
+	SAGE2_BIND_TEXTURE_ENV_WATER,		// Tiberium Project: the water's reflection cube (C&C4's FXOceanCubeMap; else the scene's)
+	SAGE2_BIND_TEXTURE_WATER_NORMAL,	// Tiberium Project: the water's ripples (C&C4's Octave3_NRM; else a flat normal)
+	SAGE2_BIND_TEXTURE_SCENE_COPY,		// Tiberium Project: the frame as drawn so far (Sage2WaterClass::Get_Scene_Copy)
 	SAGE2_BIND_TEXTURE_SCROLL_GDI,		// GDI's house colour scroll (C&C4's GDI_Scroll; white while there is none)
 	SAGE2_BIND_TEXTURE_SCROLL_NOD,		// Nod's house colour scroll (C&C4's Nod_Scroll; white while there is none)
 	SAGE2_BIND_TEXTURE_BUFF_HEXGRID,	// Tiberium Project: C&C4's Buff_HexGrid (black while there is none)
@@ -173,7 +176,9 @@ public:
 	/// Tiberium Project @feature One of the scene's stand-in textures ("white", "black", "grey") by
 	/// name, as a SAGE2_BIND_TEXTURE_* binding, or SAGE2_BIND_NONE; and that texture set on one of the
 	/// effect's parameters (a material's "Key=*white": a converted Kane's Wrath material that needs no
-	/// scroll on its house colour).
+	/// scroll on its house colour). Also C&C4's water's own (its puddles' material): "watercube" the
+	/// reflection cube its scene script gives the water, "waternormal" its ripples' normal map, and
+	/// "scene" the frame as drawn so far, which it refracts.
 	static int Stand_In_Binding(const char* name);
 	static void Apply_Stand_In(Sage2EffectClass& effect, int param, int binding);
 

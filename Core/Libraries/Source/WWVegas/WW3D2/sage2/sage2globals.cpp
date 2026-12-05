@@ -25,6 +25,7 @@
 #include "sage2terrain.h"
 #include "sage2texture.h"
 #include "sage2topview.h"
+#include "sage2water.h"	// Tiberium Project @feature the frame drawn so far, for C&C4's water
 
 #include <math.h>
 #include <stdarg.h>
@@ -204,6 +205,7 @@ namespace
 	IDirect3DTexture9* s_black = nullptr;
 	IDirect3DTexture9* s_grey = nullptr;
 	IDirect3DTexture9* s_clear = nullptr;		// transparent black
+	IDirect3DTexture9* s_flatNormal = nullptr;	// Tiberium Project: a normal map with no bumps (straight up)
 	IDirect3DCubeTexture9* s_environment = nullptr;
 
 	// the named C&C4 texture from the mod, or the stand-in when it is not there
@@ -223,6 +225,16 @@ namespace
 			case SAGE2_BIND_TEXTURE_ENVIRONMENT: effect.Set_Texture(i, Texture_Or("evdefault", s_environment)); return true;
 			case SAGE2_BIND_TEXTURE_ENV_GDI: effect.Set_Texture(i, Texture_Or("gdi_env_cube", s_environment)); return true;
 			case SAGE2_BIND_TEXTURE_ENV_NOD: effect.Set_Texture(i, Texture_Or("nod_env_cube", s_environment)); return true;
+			// Tiberium Project @feature C&C4's water: its reflection cube (its scene script's FXOceanCubeMap), its
+			// ripples (Octave3_NRM) and the frame drawn so far, which it refracts
+			case SAGE2_BIND_TEXTURE_ENV_WATER: effect.Set_Texture(i, Texture_Or("fxoceancubemap", Texture_Or("evdefault", s_environment))); return true;
+			case SAGE2_BIND_TEXTURE_WATER_NORMAL: effect.Set_Texture(i, Texture_Or("octave3_nrm", s_flatNormal)); return true;
+			case SAGE2_BIND_TEXTURE_SCENE_COPY:
+			{
+				IDirect3DBaseTexture9* copy = Sage2WaterClass::Get_Scene_Copy();
+				effect.Set_Texture(i, copy != nullptr ? copy : s_grey);
+				return true;
+			}
 			case SAGE2_BIND_TEXTURE_SCROLL_GDI: effect.Set_Texture(i, Texture_Or("gdi_scroll", s_white)); return true;
 			case SAGE2_BIND_TEXTURE_SCROLL_NOD: effect.Set_Texture(i, Texture_Or("nod_scroll", s_white)); return true;
 			case SAGE2_BIND_TEXTURE_BUFF_HEXGRID: effect.Set_Texture(i, Texture_Or("buff_hexgrid", s_black)); return true;
@@ -305,6 +317,7 @@ namespace
 		s_black = Make_Flat(device, 0xFF000000);
 		s_grey = Make_Flat(device, 0xFF808080);
 		s_clear = Make_Flat(device, 0x00000000);
+		s_flatNormal = Make_Flat(device, 0xFF8080FF);
 		s_environment = Make_Environment(device);
 	}
 
@@ -538,6 +551,13 @@ int Sage2GlobalsClass::Stand_In_Binding(const char* name)
 		return SAGE2_BIND_TEXTURE_BLACK;
 	if (strcmp(name, "grey") == 0)
 		return SAGE2_BIND_TEXTURE_GREY;
+	// Tiberium Project @feature C&C4's water's own textures
+	if (strcmp(name, "watercube") == 0)
+		return SAGE2_BIND_TEXTURE_ENV_WATER;
+	if (strcmp(name, "waternormal") == 0)
+		return SAGE2_BIND_TEXTURE_WATER_NORMAL;
+	if (strcmp(name, "scene") == 0)
+		return SAGE2_BIND_TEXTURE_SCENE_COPY;
 	return SAGE2_BIND_NONE;
 }
 
@@ -856,8 +876,9 @@ void Sage2GlobalsClass::Shutdown()
 	if (s_black) s_black->Release();
 	if (s_grey) s_grey->Release();
 	if (s_clear) s_clear->Release();
+	if (s_flatNormal) s_flatNormal->Release();
 	if (s_environment) s_environment->Release();
-	s_white = s_black = s_grey = s_clear = nullptr;
+	s_white = s_black = s_grey = s_clear = s_flatNormal = nullptr;
 	s_environment = nullptr;
 	s_standInsTried = false;
 	s_deferredDiffuse = s_deferredSpecular = s_depth = s_normalSpec = s_depthBuffer = nullptr;

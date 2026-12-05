@@ -900,6 +900,10 @@ bool Begin(MeshClass* mesh, TextureClass* base, TextureClass* damageSheet, const
 	const MeshMaterial& mat = *found;
 	const bool legacy = found == &s_legacy;
 	s_builtin = false;
+	// Tiberium Project @bugfix a mesh with no caster technique, in the shadow pass: W3D's fixed-function draw writes the
+	// depth, before any of the effect's textures are set (C&C4's water would copy the shadow map's target as its scene)
+	if (Sage2ShadowClass::Is_Rendering() && mat.shadowTechnique < 0)
+		return false;
 
 	// W3D's own state first (textures, shader states, vertex and index buffers), so what the effect
 	// sets on top is what the draw uses, and End() can put W3D's state back
