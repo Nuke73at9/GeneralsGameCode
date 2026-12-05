@@ -2226,6 +2226,438 @@ namespace
 		}
 	}
 
+	//-----------------------------------------------------------------------------------------------
+	// Tiberium Project @feature (11.27) C&C4's control groups bar (its TacticalHUDControlGroupsBar, TacticalControlGroupButton
+	// and TacticalControlGroupObjectButton screens): at the screen's right edge above the build panel, a tile a control
+	// group of the player's with its number, lit while the selection is that group, and at the bottom the tile of its units
+	// in no group (C&C4's "bottom group"); each group's units as pictures to its tile's left, framed in yellow while
+	// selected, dimmed while being decommissioned. A click on a tile selects the group as its key does (again at once: the
+	// view to it, as the key pressed twice); on a picture, that unit (Shift: it added or taken off; twice: the view to it)
+	//-----------------------------------------------------------------------------------------------
+	/// in C&C4's units (its screen 768 tall): its tile 39 by 40 (the group button's shape), at the screen's right edge, the
+	/// bottom tile's foot 229.3 above the screen's (the 21 Nov recording at 1440 lines: 72 by 74 pixels, x 2488 to 2559, y 936
+	/// to 1010), the others above it; a unit's picture (the object button's frame, 39 square there) drawn smaller, in a row
+	const Real CGROUP_W = 39.0f, CGROUP_H = 40.0f, CGROUP_FOOT = 229.3f, CGROUP_GAP = 2.0f;
+	const Real CGROUP_PICTURE = 30.0f, CGROUP_PICTURE_GAP = 2.0f;
+	const Int CGROUP_MAX_PICTURES = 12;		///< pictures a row; past them "+N"
+	const Int CGROUP_PICTURE_HIT = 1000;	///< a picture's hit: this + its row * 64 + its place
+
+	struct ControlGroupRow
+	{
+		Int number;										///< the key's group (0 to 9), or -1: the player's units in no group
+		std::vector<ObjectID> units;	///< what the key would select (alive, selectable), by kind
+		Bool selected;								///< the selection is the group's units
+	};
+
+	struct ControlGroupLayout
+	{
+		Int x, y, w, h;								///< the bar (its window)
+		Int tileW, tileH, gap;
+		Int picture, pictureGap;
+		Int right, foot;							///< the tiles' right edge, the bottom tile's foot
+	};
+
+	std::vector<ControlGroupRow> s_controlGroups;
+	GameWindow *s_controlGroupWin = nullptr;
+	Int s_hoverControlGroup = -1;			///< the tile (its row) or a picture (CGROUP_PICTURE_HIT on) under the mouse
+	UnsignedInt s_lastPictureClick = 0;	///< (real time) the last click on a unit's picture, and whose
+	ObjectID s_lastPictureUnit = INVALID_ID;
+	DisplayString *s_groupNumber = nullptr;
+	Int s_groupNumberHeight = 0;
+
+	/// one for the bottom group: the player's units (C&C4: "all units that are not assigned to a control group"), not its
+	/// structures
+	Bool isArmyUnit( const Object *obj )
+	{
+		return !obj->isKindOf( KINDOF_STRUCTURE ) && ( obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE ) || obj->isKindOf( KINDOF_AIRCRAFT ) );
+	}
+
+	/// by kind (its name), then by id: a row's pictures of one kind together, in a steady order
+	struct ByKind
+	{
+		Bool operator()( ObjectID a, ObjectID b ) const
+		{
+			const Object *oa = TheGameLogic->findObjectByID( a ), *ob = TheGameLogic->findObjectByID( b );
+			const int c = oa != nullptr && ob != nullptr ? strcmp( oa->getTemplate()->getName().str(), ob->getTemplate()->getName().str() ) : 0;
+			return c != 0 ? c < 0 : a < b;
+		}
+	};
+
+	/// whether the selection is a row's units (all of them selected, and nothing else), as it is now
+	Bool controlGroupLit( const ControlGroupRow &row )
+	{
+		Int lit = 0;
+		for( size_t k = 0; k < row.units.size(); ++k )
+		{
+			const Object *obj = TheGameLogic->findObjectByID( row.units[k] );
+			if( obj != nullptr && obj->getDrawable() != nullptr && obj->getDrawable()->isSelected() )
+				++lit;
+		}
+		return lit > 0 && lit == (Int)row.units.size() && TheInGameUI != nullptr && lit == TheInGameUI->getSelectCount();
+	}
+
+	/** the player's control groups now: 1 to 9, then 0 (the keys' order), each with the units its key would select, then
+		its units in none. Read only: each group's squad is asked whether an object is on it (Squad::getLiveObjects prunes
+		the logic's list as it reads) */
+	void gatherControlGroups( std::vector<ControlGroupRow> *rows )
+	{
+		rows->clear();
+		const Player *me = localPlayer();
+		if( me == nullptr || TheGameLogic == nullptr )
+			return;
+		ControlGroupRow byKey[NUM_HOTKEY_SQUADS];
+		ControlGroupRow rest;
+		rest.number = -1;
+		for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+		{
+			if( obj->getControllingPlayer() != me || !obj->isSelectable() )
+				continue;
+			const Int n = me->getSquadNumberForObject( obj );
+			if( n >= 0 && n < NUM_HOTKEY_SQUADS )
+				byKey[n].units.push_back( obj->getID() );
+			else if( isArmyUnit( obj ) )
+				rest.units.push_back( obj->getID() );
+		}
+		for( Int k = 1; k <= NUM_HOTKEY_SQUADS; ++k )
+		{
+			const Int n = k % NUM_HOTKEY_SQUADS;
+			if( byKey[n].units.empty() )
+				continue;
+			byKey[n].number = n;
+			rows->push_back( byKey[n] );
+		}
+		if( !rest.units.empty() )
+			rows->push_back( rest );
+		for( size_t r = 0; r < rows->size(); ++r )
+		{
+			ControlGroupRow &row = ( *rows )[r];
+			std::sort( row.units.begin(), row.units.end(), ByKind() );
+			row.selected = controlGroupLit( row );
+		}
+	}
+
+	/// how many pictures a row shows (the rest as "+N")
+	Int picturesShown( const ControlGroupRow &row )
+	{
+		return min( (Int)row.units.size(), CGROUP_MAX_PICTURES );
+	}
+
+	void controlGroupLayout( const HUDLayout &L, const std::vector<ControlGroupRow> &rows, ControlGroupLayout *G )
+	{
+		G->tileW = max( 16, (Int)( CGROUP_W * L.b + 0.5f ) );
+		G->tileH = max( 16, (Int)( CGROUP_H * L.b + 0.5f ) );
+		G->gap = max( 1, (Int)( CGROUP_GAP * L.b + 0.5f ) );
+		G->picture = max( 12, (Int)( CGROUP_PICTURE * L.b + 0.5f ) );
+		G->pictureGap = max( 1, (Int)( CGROUP_PICTURE_GAP * L.b + 0.5f ) );
+		G->right = L.sw;
+		G->foot = L.sh - (Int)( CGROUP_FOOT * L.b + 0.5f );
+		Int widest = G->tileW;
+		for( size_t r = 0; r < rows.size(); ++r )
+		{
+			const Int places = picturesShown( rows[r] ) + ( (Int)rows[r].units.size() > CGROUP_MAX_PICTURES ? 1 : 0 );
+			widest = max( widest, G->tileW + G->gap + places * ( G->picture + G->pictureGap ) );
+		}
+		const Int n = (Int)rows.size();
+		G->w = widest;
+		G->h = n > 0 ? n * ( G->tileH + G->gap ) - G->gap : 0;
+		G->x = G->right - G->w;
+		G->y = G->foot - G->h;
+	}
+
+	/// a row's tile (row 0 the top one; the last, the bottom group or the last group, at the foot)
+	void controlGroupTile( const ControlGroupLayout &G, Int rows, Int r, Int *x, Int *y )
+	{
+		*x = G.right - G.tileW;
+		*y = G.foot - G.tileH - ( rows - 1 - r ) * ( G.tileH + G.gap );
+	}
+
+	/// a row's k-th place to its tile's left (a picture, or the "+N" past them)
+	void controlGroupPicture( const ControlGroupLayout &G, Int rows, Int r, Int k, Int *x, Int *y )
+	{
+		Int tx, ty;
+		controlGroupTile( G, rows, r, &tx, &ty );
+		*x = tx - G.gap - ( k + 1 ) * ( G.picture + G.pictureGap ) + G.pictureGap;
+		*y = ty + ( G.tileH - G.picture ) / 2;
+	}
+
+	/// what of the bar is at a point: a tile (its row; the "+N" counts as its row's tile), a picture
+	/// (CGROUP_PICTURE_HIT + row * 64 + place), else -1
+	Int controlGroupHit( Int mx, Int my )
+	{
+		if( s_controlGroups.empty() )
+			return -1;
+		HUDLayout L;
+		computeLayout( &L );
+		ControlGroupLayout G;
+		controlGroupLayout( L, s_controlGroups, &G );
+		const Int rows = (Int)s_controlGroups.size();
+		for( Int r = 0; r < rows; ++r )
+		{
+			Int x, y;
+			controlGroupTile( G, rows, r, &x, &y );
+			if( mx >= x && mx < x + G.tileW && my >= y && my < y + G.tileH )
+				return r;
+			const Int shown = picturesShown( s_controlGroups[r] );
+			const Bool more = (Int)s_controlGroups[r].units.size() > shown;
+			for( Int k = 0; k < shown + ( more ? 1 : 0 ); ++k )
+			{
+				controlGroupPicture( G, rows, r, k, &x, &y );
+				if( mx >= x && mx < x + G.picture && my >= y && my < y + G.picture )
+					return k < shown ? CGROUP_PICTURE_HIT + r * 64 + k : r;
+			}
+		}
+		return -1;
+	}
+
+	/// the selection made these units (the panel's way: as a click on them would)
+	void selectUnits( const std::vector<ObjectID> &ids )
+	{
+		std::vector<Drawable *> keep;
+		for( size_t i = 0; i < ids.size(); ++i )
+		{
+			Object *obj = TheGameLogic->findObjectByID( ids[i] );
+			if( obj != nullptr && obj->getDrawable() != nullptr && obj->isSelectable() )
+				keep.push_back( obj->getDrawable() );
+		}
+		if( keep.empty() )
+			return;
+		TheInGameUI->deselectAllDrawables();
+		GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND );
+		msg->appendBooleanArgument( TRUE );
+		for( size_t i = 0; i < keep.size(); ++i )
+		{
+			TheInGameUI->selectDrawable( keep[i] );
+			msg->appendObjectIDArgument( keep[i]->getObject()->getID() );
+		}
+	}
+
+	/// a click on the bar: a tile selects its group as its key does (the bottom group, its units); a picture, that unit
+	/// (Shift: it added to the selection, or taken off it; twice at once: the view to it)
+	void clickControlGroup( Int hit, Bool shift )
+	{
+		if( hit < 0 )
+			return;
+		if( hit < CGROUP_PICTURE_HIT )
+		{
+			if( hit >= (Int)s_controlGroups.size() )
+				return;
+			const ControlGroupRow &row = s_controlGroups[hit];
+			if( row.number >= 0 )
+				TheMessageStream->appendMessage( (GameMessage::Type)( GameMessage::MSG_META_SELECT_TEAM0 + row.number ) );
+			else
+				selectUnits( row.units );
+			return;
+		}
+		const Int r = ( hit - CGROUP_PICTURE_HIT ) / 64, k = ( hit - CGROUP_PICTURE_HIT ) % 64;
+		if( r >= (Int)s_controlGroups.size() || k >= (Int)s_controlGroups[r].units.size() )
+			return;
+		const ObjectID id = s_controlGroups[r].units[k];
+		const Object *obj = TheGameLogic->findObjectByID( id );
+		if( obj == nullptr || obj->getDrawable() == nullptr )
+			return;
+		const UnsignedInt now = timeGetTime();
+		const Bool twice = id == s_lastPictureUnit && now - s_lastPictureClick < TheGlobalData->m_doubleClickTimeMS;
+		s_lastPictureUnit = id;
+		s_lastPictureClick = now;
+		if( twice && !shift )
+		{
+			if( TheTacticalView != nullptr )
+				TheTacticalView->userLookAt( obj->getPosition() );
+			return;
+		}
+		std::vector<ObjectID> ids;
+		if( shift )
+		{
+			const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+			for( DrawableList::const_iterator it = selected->begin(); it != selected->end(); ++it )
+				if( ( *it )->getObject() != nullptr && ( *it )->getObject()->getID() != id )
+					ids.push_back( ( *it )->getObject()->getID() );
+			if( !obj->getDrawable()->isSelected() )
+				ids.push_back( id );
+			if( ids.empty() )
+			{
+				TheInGameUI->deselectAllDrawables();
+				TheMessageStream->appendMessage( GameMessage::MSG_DESTROY_SELECTED_GROUP );
+				return;
+			}
+		}
+		else
+			ids.push_back( id );
+		selectUnits( ids );
+	}
+
+	/// the tooltip over a tile or a picture
+	void controlGroupCard( Int hit, TiberiumTooltip::Card *card )
+	{
+		card->clear();
+		if( hit < CGROUP_PICTURE_HIT )
+		{
+			const ControlGroupRow &row = s_controlGroups[hit];
+			UnicodeString line;
+			if( row.number >= 0 )
+			{
+				card->title.format( L"%ls %d", TiberiumTooltip::text( "NAME:ControlGroup", L"Control Group" ).str(), row.number );
+				card->description = TiberiumTooltip::text( "DESC:ControlGroup", L"Select this group by pressing its number key.  Center the camera by pressing the number key twice." );
+			}
+			else
+			{
+				card->title = TiberiumTooltip::text( "NAME:DefaultControlGroup", L"Control Groups" );
+				card->description = TiberiumTooltip::text( "DESC:DefaultControlGroup", L"Set control groups by selecting any number of units, holding the CTRL key, and pressing a number key. This bottom group shows all units that are not assigned to a control group." );
+			}
+			line.format( L"%ls %d", TiberiumTooltip::text( "GUI:TiberiumGroupUnits", L"Units:" ).str(), (Int)row.units.size() );
+			card->facts.push_back( line );
+			return;
+		}
+		const Int r = ( hit - CGROUP_PICTURE_HIT ) / 64, k = ( hit - CGROUP_PICTURE_HIT ) % 64;
+		const Object *obj = TheGameLogic->findObjectByID( s_controlGroups[r].units[k] );
+		if( obj == nullptr )
+			return;
+		card->title = nameOf( obj->getTemplate() );
+		const BodyModuleInterface *body = obj->getBodyModule();
+		if( body != nullptr )
+		{
+			UnicodeString line;
+			line.format( L"%d / %d", (Int)( body->getHealth() + 0.5f ), (Int)( body->getMaxHealth() + 0.5f ) );
+			card->facts.push_back( line );
+		}
+		if( TiberiumStart::isBeingDecommissioned( obj ) )
+			card->why.reasons.push_back( TiberiumTooltip::text( "GUI:TiberiumGroupDecommissioning", L"Being decommissioned" ) );
+	}
+
+	void drawControlGroups( GameWindow *, WinInstanceData * )
+	{
+		if( s_hidden || s_controlGroups.empty() )
+			return;
+		HUDLayout L;
+		computeLayout( &L );
+		ensureStrings( L );
+		Art a;
+		getArt( &a );
+		ControlGroupLayout G;
+		controlGroupLayout( L, s_controlGroups, &G );
+		if( s_groupNumber == nullptr || s_groupNumberHeight != L.sh )
+		{
+			if( s_groupNumber == nullptr )
+				s_groupNumber = TheDisplayStringManager->newDisplayString();
+			s_groupNumberHeight = L.sh;
+			s_groupNumber->setFont( TheFontLibrary->getFont( AsciiString( "Arial" ), max( 10, (Int)( 15.0f * L.b ) ), TRUE ) );
+		}
+		const Bool nod = isNod();
+		const char *side = nod ? "Nod" : "GDI";
+		const Image *tile = findImage( "TibHUD_CGroup", side );
+		const Image *tileOn = findImage( "TibHUD_CGroup", nod ? "NodOn" : "GDIOn" );
+		const Image *tileOff = findImage( "TibHUD_CGroup", nod ? "NodOff" : "GDIOff" );
+		const Image *frame = findImage( "TibHUD_CGroupUnit", "" );
+		const Image *frameOn = findImage( "TibHUD_CGroupUnit", "On" );
+		const Color yellow = GameMakeColor( 255, 214, 40, 255 );
+		const Int rows = (Int)s_controlGroups.size();
+		for( Int r = 0; r < rows; ++r )
+		{
+			ControlGroupRow &row = s_controlGroups[r];
+			row.selected = controlGroupLit( row );	// (the selection as it is while drawing, as the units' frames)
+			Int x, y;
+			controlGroupTile( G, rows, r, &x, &y );
+			const Image *art = row.number < 0 ? tileOff : ( row.selected ? tileOn : tile );
+			if( art != nullptr )
+				TheDisplay->drawImage( art, x, y, x + G.tileW, y + G.tileH );
+			else
+			{
+				// (without C&C4's pictures: the tile in the side's colours)
+				TheDisplay->drawFillRect( x, y, G.tileW, G.tileH, row.number < 0 ? GameMakeColor( 30, 38, 48, 220 ) : a.accentDim );
+				TheDisplay->drawOpenRect( x, y, G.tileW, G.tileH, 1.0f, row.selected ? yellow : a.accent );
+			}
+			if( s_hoverControlGroup == r )
+				TheDisplay->drawOpenRect( x + 1, y + 1, G.tileW - 2, G.tileH - 2, 1.0f, GameMakeColor( 255, 255, 255, 200 ) );
+			if( row.number >= 0 )
+			{
+				UnicodeString digit;
+				digit.format( L"%d", row.number );
+				s_groupNumber->setText( digit );
+				Int tw = 0, th = 0;
+				s_groupNumber->getSize( &tw, &th );
+				s_groupNumber->draw( x + ( G.tileW - tw ) / 2, y + ( G.tileH - th ) / 2, GameMakeColor( 255, 255, 255, 255 ), GameMakeColor( 0, 0, 0, 220 ) );
+			}
+			const Int shown = picturesShown( row );
+			for( Int k = 0; k < shown; ++k )
+			{
+				const Object *obj = TheGameLogic->findObjectByID( row.units[k] );
+				if( obj == nullptr )
+					continue;
+				Int px, py;
+				controlGroupPicture( G, rows, r, k, &px, &py );
+				const Bool lit = obj->getDrawable() != nullptr && obj->getDrawable()->isSelected();
+				TheDisplay->drawFillRect( px, py, G.picture, G.picture, GameMakeColor( 2, 8, 14, 200 ) );
+				const Image *picture = pictureOf( obj->getTemplate() );
+				const Int inset = max( 1, G.picture / 12 );
+				if( picture != nullptr )
+					TheDisplay->drawImage( picture, px + inset, py + inset, px + G.picture - inset, py + G.picture - inset );
+				if( TiberiumStart::isBeingDecommissioned( obj ) )
+					TheDisplay->drawFillRect( px, py, G.picture, G.picture, GameMakeColor( 0, 0, 0, 150 ) );
+				const Image *edge = lit ? frameOn : frame;
+				if( edge != nullptr )
+					TheDisplay->drawImage( edge, px, py, px + G.picture, py + G.picture );
+				else
+					TheDisplay->drawOpenRect( px, py, G.picture, G.picture, 1.0f, lit ? yellow : GameMakeColor( 220, 230, 240, 230 ) );
+				if( s_hoverControlGroup == CGROUP_PICTURE_HIT + r * 64 + k )
+					TheDisplay->drawOpenRect( px + 1, py + 1, G.picture - 2, G.picture - 2, 1.0f, GameMakeColor( 255, 255, 255, 200 ) );
+			}
+			if( (Int)row.units.size() > shown )
+			{
+				Int px, py;
+				controlGroupPicture( G, rows, r, shown, &px, &py );
+				UnicodeString more;
+				more.format( L"+%d", (Int)row.units.size() - shown );
+				s_text->setText( more );
+				Int tw = 0, th = 0;
+				s_text->getSize( &tw, &th );
+				drawText( s_text, more, px + G.picture - tw, py + ( G.picture - th ) / 2, a.text );
+			}
+		}
+		// the tooltip over what the mouse is on, to its row's left
+		const Int hover = s_hoverControlGroup;
+		const Int hoverRow = hover >= CGROUP_PICTURE_HIT ? ( hover - CGROUP_PICTURE_HIT ) / 64 : hover;
+		if( hover >= 0 && hoverRow < rows && ( hover < CGROUP_PICTURE_HIT || ( hover - CGROUP_PICTURE_HIT ) % 64 < (Int)s_controlGroups[hoverRow].units.size() ) )
+		{
+			TiberiumTooltip::Card card;
+			controlGroupCard( hover, &card );
+			const ControlGroupRow &row = s_controlGroups[hoverRow];
+			Int px, py;
+			controlGroupPicture( G, rows, hoverRow, picturesShown( row ) + ( (Int)row.units.size() > picturesShown( row ) ? 1 : 0 ) - 1, &px, &py );
+			Int tx, ty;
+			controlGroupTile( G, rows, hoverRow, &tx, &ty );
+			TiberiumTooltip::draw( card, min( px, tx ) - G.gap, ty + G.tileH, a.accent );
+		}
+	}
+
+	WindowMsgHandledType inputControlGroups( GameWindow *, UnsignedInt msg, WindowMsgData mData1, WindowMsgData )
+	{
+		const Int mx = (Short)( mData1 & 0xFFFF ), my = (Short)( ( mData1 >> 16 ) & 0xFFFF );
+		const Int hit = controlGroupHit( mx, my );
+		switch( msg )
+		{
+			case GWM_MOUSE_POS:
+				s_hoverControlGroup = hit;
+				return hit >= 0 ? MSG_HANDLED : MSG_IGNORED;
+			case GWM_MOUSE_LEAVING:
+				s_hoverControlGroup = -1;
+				return MSG_IGNORED;
+			case GWM_LEFT_UP:
+				if( hit < 0 )
+					return MSG_IGNORED;
+				clickControlGroup( hit, TheKeyboard != nullptr && TheKeyboard->isShift() );
+				return MSG_HANDLED;
+			case GWM_LEFT_DOWN:
+			case GWM_RIGHT_DOWN:
+			case GWM_RIGHT_UP:
+			case GWM_WHEEL_UP:
+			case GWM_WHEEL_DOWN:
+				// (between the rows, the game's view has the mouse)
+				return hit >= 0 ? MSG_HANDLED : MSG_IGNORED;
+			default:
+				return MSG_IGNORED;
+		}
+	}
+
 	WindowMsgHandledType inputColumn( GameWindow *, UnsignedInt msg, WindowMsgData mData1, WindowMsgData )
 	{
 		const Int mx = (Short)( mData1 & 0xFFFF ), my = (Short)( ( mData1 >> 16 ) & 0xFFFF );
@@ -2538,7 +2970,9 @@ void TiberiumHUD::update()
 		s_hold = TheWindowManager->winCreate( nullptr, WIN_STATUS_HIDDEN, 0, 0, 1, 1, nullptr, nullptr );
 		s_crawler = makeWindow( 0, 0, 1, 1, drawCrawler, inputCrawler );
 		s_jukebox = makeWindow( 0, 0, 1, 1, drawJukebox, inputJukebox );
-		if( s_column == nullptr || s_panel == nullptr || s_tier == nullptr || s_hold == nullptr || s_crawler == nullptr || s_jukebox == nullptr )
+		s_controlGroupWin = makeWindow( 0, 0, 1, 1, drawControlGroups, inputControlGroups );	// Tiberium Project @feature (11.27)
+		if( s_column == nullptr || s_panel == nullptr || s_tier == nullptr || s_hold == nullptr || s_crawler == nullptr || s_jukebox == nullptr
+				|| s_controlGroupWin == nullptr )
 		{
 			reset();
 			return;
@@ -2687,6 +3121,16 @@ void TiberiumHUD::update()
 	}
 	s_jukebox->winHide( !music || s_hidden );
 
+	// Tiberium Project @feature (11.27) C&C4's control groups bar, as the groups are now
+	gatherControlGroups( &s_controlGroups );
+	if( !s_controlGroups.empty() )
+	{
+		ControlGroupLayout G;
+		controlGroupLayout( L, s_controlGroups, &G );
+		fit( s_controlGroupWin, G.x, G.y, G.w, G.h );
+	}
+	s_controlGroupWin->winHide( s_controlGroups.empty() || s_hidden );
+
 	placeTooltip( L );
 }
 
@@ -2710,9 +3154,15 @@ void TiberiumHUD::reset()
 			TheWindowManager->winDestroy( s_crawler );
 		if( s_jukebox != nullptr )
 			TheWindowManager->winDestroy( s_jukebox );
+		if( s_controlGroupWin != nullptr )
+			TheWindowManager->winDestroy( s_controlGroupWin );
 	}
 	s_moved.clear();
-	s_column = s_panel = s_tier = s_hold = s_crawler = s_jukebox = nullptr;
+	s_column = s_panel = s_tier = s_hold = s_crawler = s_jukebox = s_controlGroupWin = nullptr;
+	s_controlGroups.clear();
+	s_hoverControlGroup = -1;
+	s_lastPictureUnit = INVALID_ID;
+	s_lastPictureClick = 0;
 	s_hoverJukebox = -1;
 	s_powerList.clear();
 	s_powerListFrame = 0xFFFFFFFFu;
@@ -2735,6 +3185,10 @@ void TiberiumHUD::reset()
 		TheDisplayStringManager->freeDisplayString( s_text );
 		TheDisplayStringManager->freeDisplayString( s_body );
 	}
+	if( s_groupNumber != nullptr && TheDisplayStringManager != nullptr )
+		TheDisplayStringManager->freeDisplayString( s_groupNumber );
+	s_groupNumber = nullptr;
+	s_groupNumberHeight = 0;
 	s_name = s_text = s_body = nullptr;
 	s_fontHeight = 0;
 }
@@ -2778,6 +3232,25 @@ Bool TiberiumHUD::testClickPart( const char *part, Int index, Bool right )
 	if( strcmp( part, "group" ) == 0 && index < (Int)s_groups.size() )
 	{
 		clickPanel( index, right );
+		return TRUE;
+	}
+	if( strcmp( part, "cgroup" ) == 0 && index < (Int)s_controlGroups.size() )
+	{
+		// Tiberium Project @feature (11.27) a click on the control groups bar's index-th tile (from the top)
+		clickControlGroup( index, FALSE );
+		return TRUE;
+	}
+	if( ( strcmp( part, "cgroupunit" ) == 0 || strcmp( part, "cgroupunitshift" ) == 0 ) && index / 100 < (Int)s_controlGroups.size()
+			&& index % 100 < (Int)s_controlGroups[index / 100].units.size() && index % 100 < 64 )
+	{
+		// Tiberium Project @feature (11.27) a click on a unit's picture in the bar: row * 100 + its place (Shift: added or taken off)
+		clickControlGroup( CGROUP_PICTURE_HIT + ( index / 100 ) * 64 + index % 100, part[10] == 's' );
+		return TRUE;
+	}
+	if( strcmp( part, "cgrouphover" ) == 0 )
+	{
+		// (the mouse over the bar: a tile by its row, a picture by row * 100 + its place, -1 off it; its tooltip drawn)
+		s_hoverControlGroup = index >= 100 ? CGROUP_PICTURE_HIT + ( index / 100 ) * 64 + index % 100 : index;
 		return TRUE;
 	}
 	if( ( strcmp( part, "groupctrl" ) == 0 || strcmp( part, "groupshift" ) == 0 ) && index < (Int)s_groups.size() )
@@ -3009,6 +3482,60 @@ void TiberiumHUD::describe( char *buffer, Int size )
 		if( used + 1 < (size_t)size )
 			snprintf( buffer + used, size - used, "; column %s%s%s at %d,%d", a.str(), dim ? " (dim)" : "", lit ? " (lit)" : "", (int)x, (int)y );
 	}
+	// Tiberium Project @feature (11.27) the control groups bar: each row's group (or "none"), its units by kind, lit while
+	// the selection is the group; a unit being decommissioned counted apart; the bar's place
+	std::string groups = "; control groups [";
+	for( size_t r = 0; r < s_controlGroups.size(); ++r )
+	{
+		const ControlGroupRow &row = s_controlGroups[r];
+		char head[48];
+		snprintf( head, sizeof( head ), "%s%s: %d", r == 0 ? "" : ", ", row.number >= 0 ? std::string( 1, (char)( '0' + row.number ) ).c_str() : "none",
+			(int)row.units.size() );
+		groups += head;
+		std::string kinds;
+		const ThingTemplate *kind = nullptr;
+		Int count = 0, leaving = 0;
+		for( size_t k = 0; k <= row.units.size(); ++k )
+		{
+			const Object *obj = k < row.units.size() ? TheGameLogic->findObjectByID( row.units[k] ) : nullptr;
+			const ThingTemplate *t = obj != nullptr ? obj->getTemplate() : nullptr;
+			if( kind != nullptr && t != kind )
+			{
+				char one[96];
+				snprintf( one, sizeof( one ), "%s%s x%d", kinds.empty() ? "" : " ", kind->getName().str(), (int)count );
+				kinds += one;
+				count = 0;
+			}
+			if( t != nullptr )
+			{
+				kind = t;
+				++count;
+				if( TiberiumStart::isBeingDecommissioned( obj ) )
+					++leaving;
+			}
+		}
+		groups += " (" + kinds + ")";
+		if( leaving > 0 )
+		{
+			char tail[48];
+			snprintf( tail, sizeof( tail ), " %d decommissioning", (int)leaving );
+			groups += tail;
+		}
+		if( row.selected )
+			groups += " lit";
+	}
+	groups += "]";
+	if( !s_controlGroups.empty() )
+	{
+		ControlGroupLayout G;
+		controlGroupLayout( L, s_controlGroups, &G );
+		char at[64];
+		snprintf( at, sizeof( at ), " at %d,%d %dx%d", (int)G.x, (int)G.y, (int)G.w, (int)G.h );
+		groups += at;
+	}
+	const size_t usedGroups = strlen( buffer );
+	if( usedGroups + 1 < (size_t)size )
+		snprintf( buffer + usedGroups, size - usedGroups, "%s", groups.c_str() );
 }
 
 //-------------------------------------------------------------------------------------------------

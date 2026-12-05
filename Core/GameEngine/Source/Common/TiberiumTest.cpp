@@ -380,7 +380,7 @@ namespace
 //-------------------------------------------------------------------------------------------------
 void TiberiumTest::log( const char *format, ... )
 {
-	char line[1024];
+	char line[4096];	// Tiberium Project @tweak (11.27) the HUD's line with the control groups ran past 1024
 	va_list args;
 	va_start( args, format );
 	vsnprintf( line, sizeof(line), format, args );
@@ -2882,7 +2882,7 @@ void TiberiumTest::update()
 			Bool took = FALSE;
 			if ( clicked )
 				took = TiberiumHUD::testClickPart( f[0].c_str(), f.size() > 1 ? atoi( f[1].c_str() ) : 0, f.size() > 2 && f[2] == "right" );
-			char what[2048];	// (Tiberium Project: with the card's rows, 11.26)
+			char what[4096];	// (Tiberium Project: with the card's rows, 11.26, and the control groups, 11.27)
 			TiberiumHUD::describe( what, sizeof( what ) );
 			log( "frame %d: ui: hud%s%s%s: %s", (int)s_frame, clicked ? " click " : "", clicked ? step.arg.c_str() : "",
 				clicked ? ( took ? " (taken)" : " (missed)" ) : "", what );
@@ -3550,10 +3550,12 @@ void TiberiumTest::update()
 		else if ( step.action == "rawkey" && TheMessageStream != nullptr )
 		{
 			// Tiberium Project @feature (the test) "rawkey=NAME[,shift|ctrl|alt]": a key pressed and let go, as the keyboard puts
-			// it on the message stream (TAB, T, Y, U, I, O, W, DEL, SPACE), so every translator sees it in turn
+			// it on the message stream (TAB, T, Y, U, I, O, W, DEL, SPACE, the digits 0 to 9), so every translator sees it in turn
 			std::vector<std::string> f = split( step.arg.c_str(), ',' );
 			static const struct { const char *name; Int key; } keys[] = { { "TAB", KEY_TAB }, { "T", KEY_T }, { "Y", KEY_Y },
-				{ "U", KEY_U }, { "I", KEY_I }, { "O", KEY_O }, { "W", KEY_W }, { "DEL", KEY_DEL }, { "SPACE", KEY_SPACE } };
+				{ "U", KEY_U }, { "I", KEY_I }, { "O", KEY_O }, { "W", KEY_W }, { "DEL", KEY_DEL }, { "SPACE", KEY_SPACE },
+				{ "0", KEY_0 }, { "1", KEY_1 }, { "2", KEY_2 }, { "3", KEY_3 }, { "4", KEY_4 }, { "5", KEY_5 }, { "6", KEY_6 },
+				{ "7", KEY_7 }, { "8", KEY_8 }, { "9", KEY_9 } };
 			Int key = -1;
 			for ( size_t k = 0; k < sizeof( keys ) / sizeof( keys[0] ) && !f.empty(); ++k )
 				if ( f[0] == keys[k].name )
@@ -3563,12 +3565,28 @@ void TiberiumTest::update()
 				mods |= f[k] == "shift" ? KEY_STATE_LSHIFT : ( f[k] == "ctrl" ? KEY_STATE_LCONTROL : ( f[k] == "alt" ? KEY_STATE_LALT : 0 ) );
 			if ( key >= 0 )
 			{
+				// (Tiberium Project @bugfix (11.27) the modifier's own key first and last, as a keyboard sends them: the meta
+				// translator takes a change of modifiers as an event of its own, Ctrl's force attack, and ate a key that
+				// brought the change with it, so a Ctrl+1 after a plain key made no group)
+				const Int modKey = ( mods & KEY_STATE_LCONTROL ) ? KEY_LCTRL : ( ( mods & KEY_STATE_LSHIFT ) ? KEY_LSHIFT : ( ( mods & KEY_STATE_LALT ) ? KEY_LALT : -1 ) );
+				if ( modKey >= 0 )
+				{
+					GameMessage *modDown = TheMessageStream->appendMessage( GameMessage::MSG_RAW_KEY_DOWN );
+					modDown->appendIntegerArgument( modKey );
+					modDown->appendIntegerArgument( KEY_STATE_DOWN | mods );
+				}
 				GameMessage *down = TheMessageStream->appendMessage( GameMessage::MSG_RAW_KEY_DOWN );
 				down->appendIntegerArgument( key );
 				down->appendIntegerArgument( KEY_STATE_DOWN | mods );
 				GameMessage *up = TheMessageStream->appendMessage( GameMessage::MSG_RAW_KEY_UP );
 				up->appendIntegerArgument( key );
 				up->appendIntegerArgument( KEY_STATE_UP | mods );
+				if ( modKey >= 0 )
+				{
+					GameMessage *modUp = TheMessageStream->appendMessage( GameMessage::MSG_RAW_KEY_UP );
+					modUp->appendIntegerArgument( modKey );
+					modUp->appendIntegerArgument( KEY_STATE_UP );
+				}
 			}
 			log( "frame %d: ui: raw key %s%s", (int)s_frame, step.arg.c_str(), key >= 0 ? " sent" : " (unknown)" );
 		}

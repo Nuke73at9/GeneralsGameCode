@@ -695,6 +695,53 @@ void TiberiumTooltip::cardForPower( const CommandButton *button, const SpecialPo
 /** C&C4's tooltip: a box in the side's colour with a bright edge and a soft glow; the name, then what it still needs under
 	"Requires:", the reasons, the time and price, the description; its right edge at 'right', its foot at 'bottom' */
 //-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @tweak (11.27) a text broken into lines no wider than width in that string's font, at its spaces: the
+	renderer's own wrap draws the space it breaks at as the next line's first character. A word wider than a line keeps a
+	line of its own (the renderer's wrap still breaks it) */
+//-------------------------------------------------------------------------------------------------
+static UnicodeString brokenIntoLines( DisplayString *measure, const UnicodeString &text, Int width )
+{
+	UnicodeString out, line, word;
+	for( const WideChar *c = text.str(); ; ++c )
+	{
+		if( *c != 0 && *c != L' ' && *c != L'\n' )
+		{
+			word.concat( *c );
+			continue;
+		}
+		if( !word.isEmpty() )
+		{
+			UnicodeString candidate = line;
+			if( !candidate.isEmpty() )
+				candidate.concat( L' ' );
+			candidate.concat( word );
+			measure->setText( candidate );
+			Int w = 0, h = 0;
+			measure->getSize( &w, &h );
+			if( w > width && !line.isEmpty() )
+			{
+				out.concat( line );
+				out.concat( L'\n' );
+				line = word;
+			}
+			else
+				line = candidate;
+			word.clear();
+		}
+		if( *c == L'\n' )
+		{
+			out.concat( line );
+			out.concat( L'\n' );
+			line.clear();
+		}
+		if( *c == 0 )
+			break;
+	}
+	out.concat( line );
+	return out;
+}
+
 void TiberiumTooltip::draw( const Card &card, Int right, Int bottom, Color accent )
 {
 	if( TheDisplay == nullptr || TheDisplayStringManager == nullptr || TheFontLibrary == nullptr || card.title.isEmpty() )
@@ -736,6 +783,18 @@ void TiberiumTooltip::draw( const Card &card, Int right, Int bottom, Color accen
 		lines.push_back( l );
 	}
 	const Int count = min( (Int)lines.size(), (Int)MOST_LINES );
+	// Tiberium Project @tweak (11.27) a wrapped line's runs of spaces made one: C&C4's texts put two after a full stop, and
+	// the wrap, breaking at the first, began the next line with the second
+	for( Int i = 0; i < count; ++i )
+	{
+		if( !lines[i].wrap || wcsstr( lines[i].text.str(), L"  " ) == nullptr )
+			continue;
+		UnicodeString one;
+		for( const WideChar *c = lines[i].text.str(); *c != 0; ++c )
+			if( !( *c == L' ' && c[1] == L' ' ) )
+				one.concat( *c );
+		lines[i].text = one;
+	}
 
 	// its width: the widest line, no wider than a fifth of the screen or so; then each line's height at that width
 	Int boxW = 0;
@@ -752,6 +811,9 @@ void TiberiumTooltip::draw( const Card &card, Int right, Int bottom, Color accen
 	Int boxH = 2 * pad;
 	for( Int i = 0; i < count; ++i )
 	{
+		// (broken into lines here, a few pixels inside the renderer's wrap, so that it breaks none itself)
+		if( lines[i].wrap )
+			lines[i].text = brokenIntoLines( s_measure[i], lines[i].text, boxW - 2 * pad - lines[i].indent - 4 );
 		s_lines[i]->setText( lines[i].text );
 		s_lines[i]->setWordWrap( lines[i].wrap ? boxW - 2 * pad - lines[i].indent : 0 );
 		Int w = 0, h = 0;
