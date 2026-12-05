@@ -97,6 +97,9 @@
 #if RTS_ZEROHOUR
 #include "GameClient/TiberiumStartView.h"
 #include "GameClient/TiberiumZoneView.h"
+#include "GameClient/TiberiumMinimap.h"
+#include "Common/GameUtility.h"
+#include "Common/Radar.h"
 #include "GameLogic/TiberiumStart.h"
 #include "GameLogic/TiberiumZones.h"
 #if RTS_ZEROHOUR
@@ -2896,6 +2899,63 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: zones mode %d, %d zones, shown %d:%s", (int)s_frame, (int)TiberiumZones::getMode(),
 				(int)TiberiumZones::getCount(), (int)TiberiumZoneView::isShown(), all.c_str() );
+		}
+		else if ( step.action == "minimap" && TheRadar != nullptr && TheWindowManager != nullptr && TheTacticalView != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12, 11.24) C&C4's minimap: what it drew last and whether the local player
+			// has the radar; "click,fx,fy[,right]": a click on the radar at fx,fy (fractions of its window); "drag,fx0,fy0,
+			// fx1,fy1": the left button held from one point to the other; "ping,kind[,dx,dy]": a radar event at the view's
+			// centre + dx,dy (kind: info, attack, beacon)
+			std::vector<std::string> f = split( step.arg.c_str(), ',' );
+			static const NameKeyType radarID = NAMEKEY( "ControlBar.wnd:LeftHUD" );
+			GameWindow *radar = TheWindowManager->winGetWindowFromId( nullptr, radarID );
+			const Coord3D before = TheTacticalView->getPosition();
+			if ( radar != nullptr && f.size() >= 3 && ( f[0] == "click" || f[0] == "drag" ) )
+			{
+				ICoord2D pos, size;
+				radar->winGetScreenPosition( &pos.x, &pos.y );
+				radar->winGetSize( &size.x, &size.y );
+				auto at = [&]( Real fx, Real fy ) -> WindowMsgData
+				{
+					const Int x = pos.x + (Int)( fx * size.x ), y = pos.y + (Int)( fy * size.y );
+					return (WindowMsgData)( ( x & 0xFFFF ) | ( y << 16 ) );
+				};
+				const Real x0 = (Real)atof( f[1].c_str() ), y0 = (Real)atof( f[2].c_str() );
+				if ( f[0] == "click" )
+				{
+					const Bool right = f.size() > 3 && f[3] == "right";
+					TheWindowManager->winSendInputMsg( radar, right ? GWM_RIGHT_DOWN : GWM_LEFT_DOWN, at( x0, y0 ), 0 );
+					TheWindowManager->winSendInputMsg( radar, right ? GWM_RIGHT_UP : GWM_LEFT_UP, at( x0, y0 ), 0 );
+				}
+				else if ( f.size() >= 5 )
+				{
+					const Real x1 = (Real)atof( f[3].c_str() ), y1 = (Real)atof( f[4].c_str() );
+					TheWindowManager->winSendInputMsg( radar, GWM_LEFT_DOWN, at( x0, y0 ), 0 );
+					for ( Int k = 1; k <= 8; ++k )
+						TheWindowManager->winSendInputMsg( radar, GWM_LEFT_DRAG, at( x0 + ( x1 - x0 ) * k / 8.0f, y0 + ( y1 - y0 ) * k / 8.0f ), 0 );
+					TheWindowManager->winSendInputMsg( radar, GWM_LEFT_UP, at( x1, y1 ), 0 );
+				}
+			}
+			else if ( f.size() >= 2 && f[0] == "template" && TheThingFactory != nullptr )
+			{
+				const ThingTemplate *tmpl = TheThingFactory->findTemplate( f[1].c_str() );
+				log( "frame %d: ui: minimap template %s: %s, icon '%s' %s", (int)s_frame, f[1].c_str(), tmpl != nullptr ? "found" : "not found",
+					tmpl != nullptr ? tmpl->getMinimapIconName().str() : "", tmpl != nullptr && tmpl->getMinimapIcon() != nullptr ? "(image found)" : "(no image)" );
+			}
+			else if ( f.size() >= 2 && f[0] == "ping" )
+			{
+				Coord3D at = before;
+				at.x += f.size() > 3 ? (Real)atof( f[2].c_str() ) : 0.0f;
+				at.y += f.size() > 3 ? (Real)atof( f[3].c_str() ) : 0.0f;
+				const RadarEventType type = f[1] == "attack" ? RADAR_EVENT_UNDER_ATTACK : ( f[1] == "beacon" ? RADAR_EVENT_BEACON_PULSE : RADAR_EVENT_INFORMATION );
+				TheRadar->createEvent( &at, type );
+			}
+			const Coord3D after = TheTacticalView->getPosition();
+			char what[1536];
+			TiberiumMinimap::describe( what, sizeof( what ) );
+			const Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
+			log( "frame %d: ui: minimap %s: radar %d (player's %d); camera %.0f %.0f -> %.0f %.0f; %s", (int)s_frame, step.arg.c_str(),
+				(int)rts::localPlayerHasRadar(), me != nullptr ? (int)me->hasRadar() : -1, before.x, before.y, after.x, after.y, what );
 		}
 		else if ( step.action == "spawnzones" )
 		{

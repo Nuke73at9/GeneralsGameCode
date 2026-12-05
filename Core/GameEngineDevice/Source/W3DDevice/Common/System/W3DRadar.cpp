@@ -57,11 +57,20 @@
 #include "WW3D2/texture.h"
 #include "WW3D2/dx8caps.h"
 #include "WWMath/vector2i.h"
+#if RTS_ZEROHOUR
+#include "GameClient/TiberiumMinimap.h"	// Tiberium Project
+#endif
 
 
 
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 enum { OVERLAY_REFRESH_RATE = 6 };  ///< over updates once this many frames
+
+#if RTS_ZEROHOUR
+// Tiberium Project @feature C&C4's minimap (TiberiumMinimap): its objects are drawn over the radar, so the overlay texture
+// holds the zones' fill, made again only when it changes (this stamp; 0: not made since the radar was cleared)
+static UnsignedInt s_minimapZoneStamp = 0;
+#endif
 
 //-------------------------------------------------------------------------------------------------
 /** Is the point legal, that is, inside the resolution of the radar cells */
@@ -296,6 +305,11 @@ void W3DRadar::drawViewBox( Int pixelX, Int pixelY, Int width, Int height )
 	Real lineWidth = 1.0f;
 	Color topColor = GameMakeColor( 225, 225, 0, 255 );
 	Color bottomColor = GameMakeColor( 158, 158, 0, 255 );
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature C&C4's minimap: the view as C&C4 draws it (TiberiumMinimap::drawViewLine)
+	const Bool minimap = TiberiumMinimap::isOn();
+	const Int minimapSide = max( width, height );
+#endif
 
 	//
 	// setup the clipping region ... note that this clipping region is not over just the
@@ -341,8 +355,15 @@ void W3DRadar::drawViewBox( Int pixelX, Int pixelY, Int width, Int height )
 	radar.y = ulRadar.y + m_viewBox[ 1 ].y;
 	radarToPixel( &radar, &pixelEnd, pixelX, pixelY, width, height );
 	if( ClipLine2D( &pixelStart, &pixelEnd, &clipStart, &clipEnd, &clipRegion ) )
+	{
+#if RTS_ZEROHOUR
+		if( minimap )
+			TiberiumMinimap::drawViewLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y, minimapSide );
+		else
+#endif
 		TheDisplay->drawLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y,
 													lineWidth, topColor );
+	}
 
   // right line
 	pixelStart = pixelEnd;
@@ -350,8 +371,15 @@ void W3DRadar::drawViewBox( Int pixelX, Int pixelY, Int width, Int height )
 	radar.y += m_viewBox[ 2 ].y;
 	radarToPixel( &radar, &pixelEnd, pixelX, pixelY, width, height );
 	if( ClipLine2D( &pixelStart, &pixelEnd, &clipStart, &clipEnd, &clipRegion ) )
+	{
+#if RTS_ZEROHOUR
+		if( minimap )
+			TiberiumMinimap::drawViewLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y, minimapSide );
+		else
+#endif
 		TheDisplay->drawLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y,
 													lineWidth, topColor, bottomColor );
+	}
 
   // bottom line
 	pixelStart = pixelEnd;
@@ -359,15 +387,29 @@ void W3DRadar::drawViewBox( Int pixelX, Int pixelY, Int width, Int height )
 	radar.y += m_viewBox[ 3 ].y;
 	radarToPixel( &radar, &pixelEnd, pixelX, pixelY, width, height );
 	if( ClipLine2D( &pixelStart, &pixelEnd, &clipStart, &clipEnd, &clipRegion ) )
+	{
+#if RTS_ZEROHOUR
+		if( minimap )
+			TiberiumMinimap::drawViewLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y, minimapSide );
+		else
+#endif
 		TheDisplay->drawLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y,
 													lineWidth, bottomColor );
+	}
 
   // left line
 	pixelStart = pixelEnd;
 	pixelEnd = ulPixel;
 	if( ClipLine2D( &pixelStart, &pixelEnd, &clipStart, &clipEnd, &clipRegion ) )
+	{
+#if RTS_ZEROHOUR
+		if( minimap )
+			TiberiumMinimap::drawViewLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y, minimapSide );
+		else
+#endif
 		TheDisplay->drawLine( clipStart.x, clipStart.y, clipEnd.x, clipEnd.y,
 													lineWidth, bottomColor, topColor );
+	}
 
 }
 
@@ -593,6 +635,21 @@ void W3DRadar::drawEvents( Int pixelX, Int pixelY, Int width, Int height )
 
 			m_event[ i ].soundPlayed = TRUE;
 
+#if RTS_ZEROHOUR
+			// Tiberium Project @feature C&C4's minimap: each event as C&C4's ping, in the event's colour
+			if( TiberiumMinimap::isOn() )
+			{
+				const RadarEvent &event = m_event[ i ];
+				const UnsignedInt now = TheGameLogic->getFrame();
+				const UnsignedInt age = now > event.createFrame ? now - event.createFrame : 0;
+				const UnsignedInt life = event.dieFrame > event.createFrame ? event.dieFrame - event.createFrame : 0;
+				const UnsignedInt fadeAge = event.fadeFrame > event.createFrame ? event.fadeFrame - event.createFrame : life;
+				TiberiumMinimap::drawPing( &event.worldLoc, age, life, fadeAge,
+					GameMakeColor( event.color1.red, event.color1.green, event.color1.blue, 255 ) );
+				continue;
+			}
+#endif
+
 			if ( m_event[ i ].type == RADAR_EVENT_BEACON_PULSE )
 				drawSingleBeaconEvent( pixelX, pixelY, width, height, i );
 			else
@@ -629,6 +686,41 @@ void W3DRadar::drawIcons( Int pixelX, Int pixelY, Int width, Int height )
 //-------------------------------------------------------------------------------------------------
 void W3DRadar::updateObjectTexture(TextureClass *texture)
 {
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature C&C4's minimap: the zones' fill in place of the objects (drawn over the radar by
+	// TiberiumMinimap::drawMarks), made again only when it changes
+	if( TiberiumMinimap::isOn() )
+	{
+		if( TiberiumMinimap::zonesChanged( &s_minimapZoneStamp ) )
+		{
+			SurfaceClass *zones = texture->Get_Surface_Level();
+			if( zones == nullptr )
+				return;
+			SurfaceClass::SurfaceDescription zonesDesc;
+			zones->Get_Description( zonesDesc );
+			int zonesPitch;
+			void *zonesBits = zones->Lock( &zonesPitch );
+			const unsigned int zonesPixelSize = Get_Bytes_Per_Pixel( zonesDesc.Format );
+			for( Int y = 0; y < m_textureHeight; ++y )
+				for( Int x = 0; x < m_textureWidth; ++x )
+				{
+					ICoord2D radarPoint;
+					radarPoint.x = x;
+					radarPoint.y = y;
+					Coord3D world;
+					radarToWorld2D( &radarPoint, &world );
+					// the middle of the radar cell
+					world.x += m_mapExtent.width() / static_cast<float>(RADAR_CELL_WIDTH) * 0.5f;
+					world.y += m_mapExtent.height() / static_cast<float>(RADAR_CELL_HEIGHT) * 0.5f;
+					const Color fill = TiberiumMinimap::zoneColorAt( world.x, world.y );
+					zones->Draw_Pixel( x, y, ARGB_Color_To_WW3D_Color( zonesDesc.Format, fill ), zonesPixelSize, zonesBits, zonesPitch );
+				}
+			zones->Unlock();
+			REF_PTR_RELEASE( zones );
+		}
+		return;
+	}
+#endif
 	// reset the overlay texture
 	SurfaceClass *surface = texture->Get_Surface_Level();
 	surface->Clear();
@@ -1044,6 +1136,9 @@ void W3DRadar::reset()
 		surface->Clear();
 		REF_PTR_RELEASE(surface);
 	}
+#if RTS_ZEROHOUR
+	s_minimapZoneStamp = 0;	// Tiberium Project: the zones' fill is to be made again
+#endif
 
 	// don't call Clear(); that wips to transparent. do this instead.
 	//gs Dude, it's called CLEARshroud.  It needs to clear the shroud.
@@ -1313,6 +1408,12 @@ void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 
 			}
 
+#if RTS_ZEROHOUR
+			// Tiberium Project @feature C&C4's minimap: the ground in one colour, its brightness kept (MinimapTerrainColor)
+			if( TiberiumMinimap::tintsTerrain() )
+				TiberiumMinimap::tintTerrain( &color );
+#endif
+
 			// draw the pixel for the terrain at this point, note that because of the orientation
 			// of our world we draw it with positive y in the "up" direction
 			const Color argbColor = GameMakeColor( color.red * 255, color.green * 255, color.blue * 255, 255 );
@@ -1413,6 +1514,11 @@ void W3DRadar::setShroudLevel(Int shroudX, Int shroudY, CellShroudStatus setting
 		alpha = 127;///< @todo placeholder to get feedback on logic work while graphic side being decided
 	else
 		alpha = 0;
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature C&C4's minimap: its own darkness for the fog and the ground never seen
+	if( TiberiumMinimap::isOn() )
+		alpha = TiberiumMinimap::shroudAlpha( setting );
+#endif
 
 	if (m_shroudSurface == nullptr)
 	{
@@ -1556,6 +1662,12 @@ void W3DRadar::draw( Int pixelX, Int pixelY, Int width, Int height )
 	{
 		TheDisplay->drawImage( m_shroudImage, ul.x, ul.y, lr.x, lr.y );
 	}
+
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature C&C4's minimap: the objects, their icons and the nodes' numbers as C&C4 draws them
+	if( TiberiumMinimap::isOn() )
+		TiberiumMinimap::drawMarks( m_objectList, m_localObjectList, ul.x, ul.y, lr.x, lr.y, max( width, height ) );
+#endif
 
 	// draw any icons
 	drawIcons( ul.x, ul.y, scaledWidth, scaledHeight );

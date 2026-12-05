@@ -36,6 +36,7 @@
 #include "GameClient/TiberiumMusic.h"	// Tiberium Project
 #include "GameClient/TiberiumStartView.h"	// Tiberium Project
 #include "GameClient/TiberiumZoneView.h"	// Tiberium Project
+#include "GameClient/TiberiumMinimap.h"	// Tiberium Project
 #include "GameLogic/TiberiumZones.h"	// Tiberium Project
 #include "GameLogic/Module/BaseConstructionUpdate.h"	// Tiberium Project
 #include <stdio.h>
@@ -2366,6 +2367,8 @@ void InGameUI::update()
 	TiberiumHUD::update();
 	// Tiberium Project @feature C&C4's zones on the radar (after the HUD has placed it)
 	TiberiumZoneView::update();
+	// Tiberium Project @feature C&C4's minimap: the objects it draws as icons, the nodes' holders
+	TiberiumMinimap::update();
 	// Tiberium Project @feature C&C4's match start and redeployment: the class box and the buttons
 	TiberiumStartView::update();
 
@@ -2435,6 +2438,7 @@ void InGameUI::reset()
 	TiberiumSidebar::reset();
 	TiberiumMusic::reset();
 	TiberiumZoneView::reset();
+	TiberiumMinimap::reset();
 	TiberiumStartView::reset();
 
 	// Abram's Personal Test @feature Close the team menu with the game.

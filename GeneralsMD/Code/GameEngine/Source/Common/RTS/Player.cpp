@@ -3503,6 +3503,11 @@ Bool Player::hasRadar() const
 	if( isRadarJammed() )
 		return FALSE;
 
+	// Tiberium Project @feature a faction with its radar from the start (PlayerTemplate RadarAlwaysOn: C&C4's minimap, which
+	// no structure gives). Drawing only: nothing in the game asks whether a player has its radar
+	if( m_playerTemplate != nullptr && m_playerTemplate->isRadarAlwaysOn() )
+		return TRUE;
+
 	// Otherwise, check if I actually do have it.
 	return m_radarCount > 0;
 }

@@ -54,6 +54,9 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/ScriptEngine.h"
+#if RTS_ZEROHOUR
+#include "GameClient/TiberiumMinimap.h"	// Tiberium Project
+#endif
 
 //external declarations of the Gadgets the callbacks can use
 WindowLayout *popupCommunicatorLayout = nullptr;
@@ -318,6 +321,31 @@ WindowMsgHandledType LeftHUDInput( GameWindow *window, UnsignedInt msg,
 	break;
 
 		}
+
+#if RTS_ZEROHOUR
+		// ------------------------------------------------------------------------
+		// Tiberium Project @feature C&C4's minimap: dragging over it with the button that moved the camera keeps moving it
+		// (the left button with nothing selected, or with the alternate mouse); held beyond the radar, at its edge
+		case GWM_LEFT_DRAG:
+		{
+			if( !TiberiumMinimap::isOn() )
+				return MSG_IGNORED;
+			const DrawableList *drawableList = TheInGameUI->getAllSelectedLocalDrawables();
+			if( !drawableList->empty() && !TheGlobalData->m_useAlternateMouse )
+				return MSG_HANDLED;
+			ICoord2D mouse, size, screenPos, radar;
+			Coord3D world;
+			window->winGetSize( &size.x, &size.y );
+			window->winGetScreenPosition( &screenPos.x, &screenPos.y );
+			mouse.x = (Int)( mData1 & 0xFFFF ) - screenPos.x;
+			mouse.y = (Int)( mData1 >> 16 ) - screenPos.y;
+			mouse.x = max( 0, min( mouse.x, size.x - 1 ) );
+			mouse.y = max( 0, min( mouse.y, size.y - 1 ) );
+			if( TheRadar->localPixelToRadar( &mouse, &radar ) && TheRadar->radarToWorld( &radar, &world ) )
+				TheTacticalView->userLookAt( &world );
+			return MSG_HANDLED;
+		}
+#endif
 
 		// ------------------------------------------------------------------------
 		default:

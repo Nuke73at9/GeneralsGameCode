@@ -914,6 +914,24 @@ GlobalData::GlobalData()
 	m_placementGridColors[ PLACEMENT_CELL_INVALID ] = GameMakeColor( 255, 0, 0, 255 );
 	m_placementGridColors[ PLACEMENT_CELL_MARGIN ] = GameMakeColor( 155, 155, 155, 255 );
 	m_placementGridColors[ PLACEMENT_CELL_MARGIN_INVALID ] = GameMakeColor( 155, 0, 0, 255 );
+	// Tiberium Project @feature C&C4's minimap: off until a mod's TiberiumGameData asks; C&C4's values (its UIRadarObjectsLayer:
+	// MinUnitDotSize, MinStructureDotSize; PlayerColor for one's own, GDI's IconColor for allies, Nod's for enemies, Neutral's),
+	// and as the 21 Nov GDI recording shows it at 2560x1440: the zones pure blue and red at about 45%, the camera's view gold
+	m_minimap = FALSE;
+	m_minimapUnitSize = 3.0f;
+	m_minimapStructureSize = 5.0f;
+	m_minimapOwnColor = GameMakeColor( 0, 255, 0, 255 );
+	m_minimapAllyColor = GameMakeColor( 0, 127, 220, 255 );
+	m_minimapEnemyColor = GameMakeColor( 255, 0, 0, 255 );
+	m_minimapNeutralColor = GameMakeColor( 160, 160, 160, 255 );
+	m_minimapTerrainColor = 0;
+	m_minimapAllyZoneColor = GameMakeColor( 0, 0, 255, 115 );
+	m_minimapEnemyZoneColor = GameMakeColor( 255, 0, 0, 105 );
+	m_minimapViewColor = GameMakeColor( 225, 170, 70, 255 );
+	m_minimapNumbers.clear();
+	m_minimapGarrisonIcon.clear();
+	m_minimapFogAlpha = 127;		// Zero Hour's radar's (C&C4's minimap shows neither: its maps are seen whole)
+	m_minimapShroudAlpha = 255;
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1395,6 +1413,21 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "PlacementGridMarginInvalidColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_placementGridColors[ PLACEMENT_CELL_MARGIN_INVALID ] ) },
 		{ "MaxCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_maxCameraHeight ) },
 		{ "MinCameraHeight",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minCameraHeight ) },
+		{ "Minimap",						INI::parseBool,		nullptr,	offsetof( GlobalData, m_minimap ) },
+		{ "MinimapUnitSize",		INI::parseReal,		nullptr,	offsetof( GlobalData, m_minimapUnitSize ) },
+		{ "MinimapStructureSize",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_minimapStructureSize ) },
+		{ "MinimapOwnColor",		INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapOwnColor ) },
+		{ "MinimapAllyColor",		INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapAllyColor ) },
+		{ "MinimapEnemyColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapEnemyColor ) },
+		{ "MinimapNeutralColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapNeutralColor ) },
+		{ "MinimapTerrainColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapTerrainColor ) },
+		{ "MinimapAllyZoneColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapAllyZoneColor ) },
+		{ "MinimapEnemyZoneColor",	INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapEnemyZoneColor ) },
+		{ "MinimapViewColor",		INI::parseColorInt,	nullptr,	offsetof( GlobalData, m_minimapViewColor ) },
+		{ "MinimapNumbers",			INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_minimapNumbers ) },
+		{ "MinimapGarrisonIcon",	INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_minimapGarrisonIcon ) },
+		{ "MinimapFogAlpha",		INI::parseInt,		nullptr,	offsetof( GlobalData, m_minimapFogAlpha ) },
+		{ "MinimapShroudAlpha",	INI::parseInt,		nullptr,	offsetof( GlobalData, m_minimapShroudAlpha ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },
 		{ "ZoneHomeRadius",			INI::parseReal,		nullptr,	offsetof( GlobalData, m_zoneHomeRadius ) },
 		{ "ZoneExpansionRadius",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_zoneExpansionRadius ) },

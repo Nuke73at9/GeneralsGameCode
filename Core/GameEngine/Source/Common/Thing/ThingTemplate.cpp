@@ -186,6 +186,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "ButtonImage",						INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_buttonImageName ) },
 	{ "VeterancyIcons",					ThingTemplate::parseVeterancyIcons,	nullptr,		0 },	// Tiberium Project @feature
 	{ "LevelUpFX",							INI::parseFXList,				nullptr,		offsetof( ThingTemplate, m_levelUpFX ) },	// Tiberium Project @feature
+	{ "MinimapIcon",						INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_minimapIconName ) },	// Tiberium Project @feature
 
 	//Code renderer handles these states now.
 	//{ "InventoryImageEnabled",	INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_inventoryImage[ INV_IMAGE_ENABLED ] ) },
@@ -774,6 +775,8 @@ const FieldParse* ThingTemplate::getExtendFieldParse()
 	static const FieldParse extendFieldParse[] =
 	{
 		{ "AddModule", ThingTemplate::parseAddModule, nullptr, 0 },
+		// Tiberium Project @feature (11.24) C&C4's minimap mark on an object another archive defines
+		{ "MinimapIcon", INI::parseAsciiString, nullptr, offsetof( ThingTemplate, m_minimapIconName ) },
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	return extendFieldParse;
@@ -1159,6 +1162,7 @@ ThingTemplate::ThingTemplate() :
 		m_veterancyIcons[ level ] = nullptr;	// Tiberium Project @feature
 	m_levelUpFX = nullptr;
 	m_hasVeterancyIcons = FALSE;
+	m_minimapIcon = nullptr;	// Tiberium Project @feature
 
 	m_shadowType = SHADOW_NONE;
 	m_shadowSizeX = 0.0f;
@@ -1453,6 +1457,8 @@ void ThingTemplate::resolveNames()
 			if( m_veterancyIcons[ level ] != nullptr )
 				m_hasVeterancyIcons = TRUE;
 		}
+		// Tiberium Project @feature its mark on C&C4's minimap (MinimapIcon)
+		m_minimapIcon = m_minimapIconName.isNotEmpty() ? TheMappedImageCollection->findImageByName( m_minimapIconName ) : nullptr;
 	}
 
 }

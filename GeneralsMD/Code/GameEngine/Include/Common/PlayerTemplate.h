@@ -158,6 +158,9 @@ public:
 	/// total. Each such player's cap is its team's total shared out among them. None: no cap.
 	Int getTeamCommandPointRows() const { return m_teamCommandPointCount; }
 	Int getTeamCommandPoints( Int playersOnTeam ) const;
+	/// Tiberium Project @feature the radar from the start, with no structure that gives it (RadarAlwaysOn: C&C4's minimap,
+	/// which no object of C&C4 gives); one disabled or jammed is still off
+	Bool isRadarAlwaysOn() const { return m_radarAlwaysOn; }
 
 	static const FieldParse* getFieldParse();
 
@@ -212,6 +215,7 @@ private:
 	Int								m_crawlerPowerNodes;								///< Tiberium Project: the nodes held for its Tier V (0: none)
 	Int								m_teamCommandPoints[MAX_TEAM_COMMAND_POINT_ROWS];	///< Tiberium Project: a team's command points by its size
 	Int								m_teamCommandPointCount;							///< Tiberium Project: rows given (0: no command points)
+	Bool							m_radarAlwaysOn;										///< Tiberium Project: the radar with no structure for it
 
 	Int								m_intrinsicSPP;
 

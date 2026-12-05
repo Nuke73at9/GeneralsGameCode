@@ -44,6 +44,7 @@
 #include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameClient/TiberiumMinimap.h"
 #include "GameClient/TiberiumStartView.h"
 #include "GameLogic/TiberiumZones.h"
 
@@ -232,6 +233,9 @@ namespace
 		if( s_radarDraw != nullptr )
 			s_radarDraw( window, instData );
 		if( !TiberiumZones::isOn() || TheRadar == nullptr || TheDisplay == nullptr || TheTerrainLogic == nullptr )
+			return;
+		// Tiberium Project @feature C&C4's minimap (11.24) fills the zones and draws the nodes itself
+		if( TiberiumMinimap::isOn() )
 			return;
 		if( TheInGameUI->videoBuffer() != nullptr || !rts::localPlayerHasRadar() )
 			return;

@@ -254,6 +254,29 @@ public:
 	Real m_placementGridOpacity;
 	Int m_placementGridMargin;
 	Color m_placementGridColors[ PLACEMENT_CELL_KINDS ];
+	/// Tiberium Project @feature C&C4's minimap (TiberiumGameData Minimap; TiberiumMinimap.h): the radar as C&C4 shows it.
+	/// MinimapUnitSize and MinimapStructureSize: a unit's and a structure's square, pixels across on C&C4's minimap (392 at
+	/// 1440 lines);
+	/// the sides' colours; MinimapTerrainColor: the ground in that colour, its brightness kept (none: Zero Hour's colours);
+	/// MinimapAllyZoneColor and MinimapEnemyZoneColor: the zones' fill (with its alpha); MinimapViewColor: the camera's
+	/// view; MinimapNumbers: the prefix of the zones' nodes' numbers (1, 2 ...); MinimapGarrisonIcon: a structure that
+	/// takes a garrison, without a MinimapIcon of its own; MinimapFogAlpha and MinimapShroudAlpha: how dark the fog and the
+	/// ground never seen are on it, 0 to 255
+	Bool m_minimap;
+	Real m_minimapUnitSize;
+	Real m_minimapStructureSize;
+	Color m_minimapOwnColor;
+	Color m_minimapAllyColor;
+	Color m_minimapEnemyColor;
+	Color m_minimapNeutralColor;
+	Color m_minimapTerrainColor;
+	Color m_minimapAllyZoneColor;
+	Color m_minimapEnemyZoneColor;
+	Color m_minimapViewColor;
+	AsciiString m_minimapNumbers;
+	AsciiString m_minimapGarrisonIcon;
+	Int m_minimapFogAlpha;
+	Int m_minimapShroudAlpha;
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

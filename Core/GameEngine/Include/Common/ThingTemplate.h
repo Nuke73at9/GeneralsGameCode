@@ -598,7 +598,7 @@ public:
 	/// get us the table to parse the fields for thing templates
 	const FieldParse* getFieldParse() const { return s_objectFieldParseTable; }
 	const FieldParse* getReskinFieldParse() const { return s_objectReskinFieldParseTable; }
-	static const FieldParse* getExtendFieldParse();	///< Tiberium Project: an ObjectExtend block's (AddModule only)
+	static const FieldParse* getExtendFieldParse();	///< Tiberium Project: an ObjectExtend block's (AddModule, MinimapIcon)
 
 	Bool isBuildFacility() const { return m_isBuildFacility; }
 	Real getPlacementViewAngle() const { return m_placementViewAngle; }
@@ -637,6 +637,10 @@ public:
 	/// Tiberium Project @feature C&C4's promotion effect (LevelUpFX: its badge, flash and sound), played on every promotion in
 	/// place of Zero Hour's rising star and promotion sound (Object::createVeterancyLevelFX)
 	const FXList* getLevelUpFX() const { return m_levelUpFX; }
+	/// Tiberium Project @feature its mark on C&C4's minimap (MinimapIcon, a mapped image drawn in its side's colour: C&C4's
+	/// special icons, a Crawler, a hub, a tower, a pad, a crystal), in place of its square (TiberiumMinimap)
+	const Image* getMinimapIcon() const { return m_minimapIcon; }
+	const AsciiString& getMinimapIconName() const { return m_minimapIconName; }
 
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
@@ -695,6 +699,7 @@ private:
 	AsciiString				m_selectedPortraitImageName;
 	AsciiString				m_buttonImageName;
 	AsciiString				m_veterancyIconNames[LEVEL_COUNT];	///< Tiberium Project @feature VeterancyIcons (nothing for regular)
+	AsciiString				m_minimapIconName;								///< Tiberium Project @feature MinimapIcon
 	AsciiString				m_upgradeCameoUpgradeNames[MAX_UPGRADE_CAMEO_UPGRADES];	///< Use these to find the upgrade images to display on the control bar
 	AsciiString				m_shadowTextureName;					///< name of texture to use for shadow decal
 	AsciiString				m_moduleBeingReplacedName;		///< used only during map.ini loading... name (not tag) of Module being replaced, or empty if not inside ReplaceModule block
@@ -742,6 +747,7 @@ private:
 	const Image	*					m_buttonImage;
 	const Image *					m_veterancyIcons[LEVEL_COUNT];	///< Tiberium Project @feature VeterancyIcons, found (resolveNames)
 	const FXList *				m_levelUpFX;								///< Tiberium Project @feature LevelUpFX (none: Zero Hour's star)
+	const Image *					m_minimapIcon;							///< Tiberium Project @feature MinimapIcon, found (resolveNames)
 
 	// ---- Real-sized things
 	Real					m_fenceWidth;								///< Fence width for fence type objects.
