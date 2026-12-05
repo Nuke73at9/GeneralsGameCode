@@ -2882,7 +2882,7 @@ void TiberiumTest::update()
 			Bool took = FALSE;
 			if ( clicked )
 				took = TiberiumHUD::testClickPart( f[0].c_str(), f.size() > 1 ? atoi( f[1].c_str() ) : 0, f.size() > 2 && f[2] == "right" );
-			char what[1024];
+			char what[2048];	// (Tiberium Project: with the card's rows, 11.26)
 			TiberiumHUD::describe( what, sizeof( what ) );
 			log( "frame %d: ui: hud%s%s%s: %s", (int)s_frame, clicked ? " click " : "", clicked ? step.arg.c_str() : "",
 				clicked ? ( took ? " (taken)" : " (missed)" ) : "", what );

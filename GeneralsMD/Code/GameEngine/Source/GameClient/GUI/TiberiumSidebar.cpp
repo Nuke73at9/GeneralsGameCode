@@ -2510,6 +2510,19 @@ Bool TiberiumSidebar::testClickPart( const char *part, Int index, Bool right )
 }
 
 //-------------------------------------------------------------------------------------------------
+void TiberiumSidebar::getUnitKinds( std::vector<const ThingTemplate *> *out )
+{
+	out->clear();
+	if( s_window == nullptr )
+		return;
+	const std::vector<SidebarItem> &items = s_items[TAB_UNITS];
+	for( size_t i = 0; i < items.size(); ++i )
+		if( items[i].thing != nullptr && items[i].special == SPECIAL_NONE
+				&& std::find( out->begin(), out->end(), items[i].thing ) == out->end() )
+			out->push_back( items[i].thing );
+}
+
+//-------------------------------------------------------------------------------------------------
 void TiberiumSidebar::describeTip( char *buffer, Int size )
 {
 	if( buffer == nullptr || size <= 0 )

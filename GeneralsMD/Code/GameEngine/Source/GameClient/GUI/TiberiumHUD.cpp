@@ -75,8 +75,16 @@
 #include "Common/Energy.h"	// Tiberium Project: the tier bar's power
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameClient/TiberiumTooltip.h"	// Tiberium Project @feature (11.25)
+#include "GameLogic/Armor.h"	// Tiberium Project @feature (11.26) the card's counter units
+#include "GameLogic/AttributeModifier.h"
+#include "GameLogic/TiberiumStart.h"
+#include "GameLogic/Weapon.h"
+#include "GameLogic/WeaponSet.h"
+#include "GameLogic/Module/UpgradeModule.h"
 
 #include <ctype.h>
+#include <algorithm>
+#include <string>
 #include <map>
 #include <vector>
 
@@ -459,6 +467,171 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
+	// Tiberium Project @feature (11.26) the card's lines from C&C4's info panel: what is in force on the unit (chips), the
+	// upgrades it has (their pictures, as C&C4's unit cards show refire, range and speed), the units of the player's that
+	// counter an enemy (C&C4's "DEFENSE COUNTER UNITS:"), and what a transport carries ("CONTAINED UNITS:")
+	//-----------------------------------------------------------------------------------------------
+	struct Chip
+	{
+		UnicodeString text;
+		Color color;
+	};
+
+	/// what is in force on it: C&C4's buff kinds (its pips' meaning), what disables it, its stealth
+	void statusChips( const Object *obj, std::vector<Chip> *out )
+	{
+		out->clear();
+		const Color good = GameMakeColor( 40, 110, 200, 225 ), bad = GameMakeColor( 175, 45, 35, 225 ), neutral = GameMakeColor( 70, 82, 92, 225 );
+		Chip c;
+		if( obj->hasAttributeModifiers() )
+		{
+			static const struct { AttributeModifierBuff buff; const char *label; const wchar_t *english; Bool good; } BUFFS[] = {
+				{ MODIFIER_BUFF_OFFENSE_POSITIVE, "GUI:TiberiumChipAttackUp", L"Attack up", TRUE },
+				{ MODIFIER_BUFF_DEFENSE_POSITIVE, "GUI:TiberiumChipDefenseUp", L"Defense up", TRUE },
+				{ MODIFIER_BUFF_OFFENSE_NEGATIVE, "GUI:TiberiumChipAttackDown", L"Attack down", FALSE },
+				{ MODIFIER_BUFF_DEFENSE_NEGATIVE, "GUI:TiberiumChipDefenseDown", L"Defense down", FALSE } };
+			const UnsignedInt kinds = obj->getAttributeModifierBuffs();
+			for( size_t i = 0; i < sizeof( BUFFS ) / sizeof( BUFFS[0] ); ++i )
+			{
+				if( ( kinds & ( 1u << BUFFS[i].buff ) ) == 0 )
+					continue;
+				c.text = TiberiumTooltip::text( BUFFS[i].label, BUFFS[i].english );
+				c.color = BUFFS[i].good ? good : bad;
+				out->push_back( c );
+			}
+		}
+		const DisabledMaskType flags = obj->getDisabledFlags();
+		static const struct { DisabledType type; const char *label; const wchar_t *english; } DISABLED[] = {
+			{ DISABLED_UNDERPOWERED, "GUI:TiberiumChipNoPower", L"No power" }, { DISABLED_EMP, "GUI:TiberiumChipEMP", L"EMP" },
+			{ DISABLED_HACKED, "GUI:TiberiumChipHacked", L"Hacked" }, { DISABLED_SUBDUED, "GUI:TiberiumChipSubdued", L"Subdued" },
+			{ DISABLED_PARALYZED, "GUI:TiberiumChipParalyzed", L"Paralyzed" } };
+		for( size_t i = 0; i < sizeof( DISABLED ) / sizeof( DISABLED[0] ); ++i )
+		{
+			if( !flags.test( DISABLED[i].type ) )
+				continue;
+			c.text = TiberiumTooltip::text( DISABLED[i].label, DISABLED[i].english );
+			c.color = bad;
+			out->push_back( c );
+		}
+		if( obj->testStatus( OBJECT_STATUS_STEALTHED ) )
+		{
+			const Bool seen = obj->testStatus( OBJECT_STATUS_DETECTED );
+			c.text = seen ? TiberiumTooltip::text( "GUI:TiberiumChipDetected", L"Detected" ) : TiberiumTooltip::text( "GUI:TiberiumChipStealthed", L"Stealthed" );
+			c.color = seen ? bad : neutral;
+			out->push_back( c );
+		}
+	}
+
+	/// an upgrade's picture: that of a button that buys it (C&C4's upgrades have theirs on their buttons only), else its own
+	/// (Zero Hour's default upgrade gives every upgrade a stand-in picture of its own)
+	const Image *upgradeImage( const UpgradeTemplate *up )
+	{
+		static std::map<const UpgradeTemplate *, const Image *> s_upgradeImages;
+		std::map<const UpgradeTemplate *, const Image *>::const_iterator it = s_upgradeImages.find( up );
+		if( it != s_upgradeImages.end() )
+			return it->second;
+		const Image *found = nullptr;
+		for( const CommandButton *b = TheControlBar->getCommandButtons(); b != nullptr && found == nullptr; b = b->getNext() )
+			if( ( b->getCommandType() == GUI_COMMAND_PLAYER_UPGRADE || b->getCommandType() == GUI_COMMAND_OBJECT_UPGRADE )
+					&& b->getUpgradeTemplate() == up )
+				found = b->getButtonImage();
+		if( found == nullptr )
+			found = up->getButtonImage();
+		s_upgradeImages[up] = found;
+		return found;
+	}
+
+	/// whether one of its upgrade modules has answered to that upgrade (Object::affectedByUpgrade asks whether one still would:
+	/// no once it has); not one that needs no upgrade at all (it answers to any, having none to wait for)
+	Bool answeredTo( const Object *obj, const UpgradeTemplate *up )
+	{
+		const UpgradeMaskType none;
+		for( BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m )
+		{
+			const UpgradeModuleInterface *u = (*m)->getUpgrade();
+			if( u != nullptr && u->isAlreadyUpgraded() && !u->testUpgradeConditions( none ) && u->testUpgradeConditions( up->getUpgradeMask() ) )
+				return TRUE;
+		}
+		return FALSE;
+	}
+
+	/// the upgrades it has that changed it (an object's own, its player's that it answered to), C&C4's tech tiers left out;
+	/// their pictures (one each picture), and for the test's log their names
+	void upgradeImages( const Object *obj, std::vector<const Image *> *out, std::string *names = nullptr )
+	{
+		out->clear();
+		const Player *owner = obj->getControllingPlayer();
+		if( owner == nullptr || TheUpgradeCenter == nullptr )
+			return;
+		for( const UpgradeTemplate *up = TheUpgradeCenter->firstUpgradeTemplate(); up != nullptr; up = up->friend_getNext() )
+		{
+			const Bool has = up->getUpgradeType() == UPGRADE_TYPE_PLAYER ? owner->hasUpgradeComplete( up ) : obj->hasUpgrade( up );
+			if( !has || !answeredTo( obj, up ) || strstr( up->getUpgradeName().str(), "Tech_Up_Rank" ) != nullptr )
+				continue;
+			const Image *image = upgradeImage( up );
+			if( names != nullptr )
+			{
+				*names += names->empty() ? "" : " ";
+				*names += up->getUpgradeName().str();
+				*names += image != nullptr ? std::string( "=" ) + image->getName().str() : std::string( "(no picture)" );
+			}
+			if( image != nullptr && std::find( out->begin(), out->end(), image ) == out->end() )
+				out->push_back( image );
+		}
+	}
+
+	/// the player's units that counter it: a weapon of theirs of a kind its armour is weak to (C&C4's CombatChain: the
+	/// weapon's CounterCategory among the armour's CounteredBy), among what the player's producers make now
+	void counterUnits( const Object *obj, std::vector<const ThingTemplate *> *out )
+	{
+		out->clear();
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const ArmorTemplate *armor = body != nullptr ? body->getCurrentArmorTemplate() : nullptr;
+		if( armor == nullptr || armor->m_counteredBy == 0 )
+			return;
+		std::vector<const ThingTemplate *> kinds;
+		TiberiumSidebar::getUnitKinds( &kinds );
+		for( size_t k = 0; k < kinds.size(); ++k )
+		{
+			const WeaponTemplateSetVector &sets = kinds[k]->getWeaponTemplateSets();
+			Bool counters = FALSE;
+			for( size_t i = 0; i < sets.size() && !counters; ++i )
+				for( Int slot = 0; slot < WEAPONSLOT_COUNT && !counters; ++slot )
+				{
+					const WeaponTemplate *w = sets[i].getNth( (WeaponSlotType)slot );
+					counters = w != nullptr && w->getCounterCategory() >= 0 && ( armor->m_counteredBy & ( 1u << w->getCounterCategory() ) ) != 0;
+				}
+			if( counters )
+				out->push_back( kinds[k] );
+		}
+	}
+
+	/// C&C4's caption over the counters, by the player's class ("DEFENSE COUNTER UNITS:"; Offense is "Heavy" in its labels)
+	UnicodeString counterCaption()
+	{
+		Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
+		const Int chosen = me != nullptr ? TiberiumStart::getChosen( me ) : -1;
+		const ThingTemplate *crawler = chosen >= 0 ? TiberiumStart::getChoice( me, chosen ) : nullptr;
+		AsciiString word;
+		if( crawler != nullptr )
+		{
+			AsciiString name;
+			name.translate( crawler->getDisplayName() );
+			const char *n = name.str();
+			while( *n != 0 && *n != ' ' )
+				word.concat( *n++ );
+		}
+		static const struct { const char *word; const char *label; const wchar_t *english; } CLASSES[] = {
+			{ "Offense", "GUI:SelectionDetails_CountersCaption_Heavy", L"OFFENSE COUNTER UNITS:" },
+			{ "Defense", "GUI:SelectionDetails_CountersCaption_Defense", L"DEFENSE COUNTER UNITS:" },
+			{ "Support", "GUI:SelectionDetails_CountersCaption_Support", L"SUPPORT COUNTER UNITS:" } };
+		for( size_t i = 0; i < sizeof( CLASSES ) / sizeof( CLASSES[0] ); ++i )
+			if( word.compareNoCase( CLASSES[i].word ) == 0 )
+				return TiberiumTooltip::text( CLASSES[i].label, CLASSES[i].english );
+		return TiberiumTooltip::text( "GUI:TiberiumCountersCaption", L"COUNTER UNITS:" );
+	}
+
+	//-----------------------------------------------------------------------------------------------
 	const Image *portraitOf( const ThingTemplate *t )
 	{
 		const Image *image = t->getSelectedPortraitImage();
@@ -470,6 +643,92 @@ namespace
 			image = b != nullptr ? b->getButtonImage() : nullptr;
 		}
 		return image;
+	}
+
+	//-----------------------------------------------------------------------------------------------
+	/** Tiberium Project @feature (11.26) what is in force on it (chips: blue for a buff, red for a debuff or what disables it,
+		grey for its stealth) and the upgrades it has (their pictures), a row at y; the y under it (y itself: nothing) */
+	Int drawChipRow( const Art &a, const Object *obj, Int x, Int y, Int right, Real s )
+	{
+		std::vector<Chip> chips;
+		statusChips( obj, &chips );
+		std::vector<const Image *> ups;
+		upgradeImages( obj, &ups );
+		if( chips.empty() && ups.empty() )
+			return y;
+		const Int h = max( 12, (Int)( 16.0f * s ) ), pad = max( 2, (Int)( 4.0f * s ) ), gap = max( 2, (Int)( 4.0f * s ) );
+		const Int icon = max( 16, (Int)( 22.0f * s ) );	// (an upgrade's picture a little taller than a chip)
+		const Int rowH = ups.empty() ? h : max( h, icon );
+		Int cx = x;
+		for( size_t i = 0; i < chips.size(); ++i )
+		{
+			s_text->setText( chips[i].text );
+			const Int w = s_text->getWidth() + 2 * pad;
+			if( cx + w > right )
+				break;
+			const Int cy = y + ( rowH - h ) / 2;
+			TheDisplay->drawFillRect( cx, cy, w, h, chips[i].color );
+			drawText( s_text, chips[i].text, cx + pad, cy + ( h - s_text->getFont()->height ) / 2, 0xFFFFFFFF );
+			cx += w + gap;
+		}
+		for( size_t i = 0; i < ups.size() && cx + icon <= right; ++i )
+		{
+			TheDisplay->drawImage( ups[i], cx, y, cx + icon, y + icon );
+			TheDisplay->drawOpenRect( cx, y, icon, icon, 1.0f, a.accentDim );
+			cx += icon + gap;
+		}
+		return y + rowH + (Int)( 4.0f * s );
+	}
+
+	/// a kind's picture for the card's rows: its build button's, else its own, else its portrait
+	const Image *pictureOf( const ThingTemplate *t )
+	{
+		const CommandButton *b = buildButtonOf( t );
+		if( b != nullptr && b->getButtonImage() != nullptr )
+			return b->getButtonImage();
+		return t->getButtonImage() != nullptr ? t->getButtonImage() : portraitOf( t );
+	}
+
+	/** Tiberium Project @feature (11.26) an enemy's counters (the caption by the player's class: C&C4 shows it with an empty row
+		when none of the class's units counters it, as for a hub), else what it carries: a caption and a row of pictures at
+		*y, *y moved under them; whether it drew (the card then leaves its description out) */
+	Bool drawPictureRow( const Art &a, const Object *obj, Int x, Int *y, Int right, Real s )
+	{
+		const Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
+		UnicodeString caption;
+		std::vector<const ThingTemplate *> kinds;
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const ArmorTemplate *armor = body != nullptr ? body->getCurrentArmorTemplate() : nullptr;
+		if( me != nullptr && obj->getTeam() != nullptr && me->getRelationship( obj->getTeam() ) == ENEMIES && armor != nullptr && armor->m_counteredBy != 0 )
+		{
+			counterUnits( obj, &kinds );
+			caption = counterCaption();
+		}
+		else if( obj->getContain() != nullptr && obj->getContain()->getContainCount() > 0 && obj->getContain()->getContainedItemsList() != nullptr )
+		{
+			const ContainedItemsList *items = obj->getContain()->getContainedItemsList();
+			for( ContainedItemsList::const_iterator it = items->begin(); it != items->end(); ++it )
+				if( *it != nullptr )
+					kinds.push_back( (*it)->getTemplate() );
+			caption = TiberiumTooltip::text( "GUI:SelectionDetails_ContainedUnitsCaption", L"CONTAINED UNITS:" );
+		}
+		if( caption.isEmpty() )
+			return FALSE;
+		drawText( s_text, caption, x, *y, a.text );
+		*y += s_text->getFont()->height + 2;
+		const Int size = max( 14, (Int)( 26.0f * s ) ), gap = max( 2, (Int)( 3.0f * s ) );
+		Int cx = x;
+		for( size_t i = 0; i < kinds.size() && cx + size <= right; ++i )
+		{
+			const Image *image = pictureOf( kinds[i] );
+			TheDisplay->drawFillRect( cx, *y, size, size, GameMakeColor( 2, 8, 14, 200 ) );
+			if( image != nullptr )
+				TheDisplay->drawImage( image, cx + 1, *y + 1, cx + size - 1, *y + size - 1 );
+			TheDisplay->drawOpenRect( cx, *y, size, size, 1.0f, a.accentDim );
+			cx += size + gap;
+		}
+		*y += size + (Int)( 4.0f * s );
+		return TRUE;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -842,7 +1101,10 @@ namespace
 				{
 					const CommandButton *b = (const CommandButton *)GadgetButtonGetData( TheControlBar->getCommandWindow( s_row[i] ) );
 					if( b != nullptr && b->getCommandType() == order[k] )
+					{
 						s_structureButtons.push_back( s_row[i] );
+						break;	// Tiberium Project @bugfix (11.26) one of each: a set with two Sells (C&C4's and Zero Hour's) showed both
+					}
 				}
 			}
 		}
@@ -1365,17 +1627,14 @@ namespace
 			const Real frac = hpMost > 0.0f ? hp / hpMost : 0.0f;
 			const Color hpColor = frac > 0.5f ? GameMakeColor( 80, 220, 110, 255 ) : ( frac > 0.25f ? GameMakeColor( 240, 200, 60, 255 ) : GameMakeColor( 230, 60, 50, 255 ) );
 			Int y = L.py + (Int)( 56.0f * s );
-			drawBar( a.bar, textX, y, barW, barH, frac, hpColor );
 			UnicodeString line;
-			line.format( L"%d / %d", (Int)( hp + 0.5f ), (Int)( hpMost + 0.5f ) );
-			drawText( s_text, line, labelX, y + ( barH - s_text->getFont()->height ) / 2, a.text );
 
+			// Tiberium Project @feature (11.26) the shield's bar above the health's, as C&C4's info panel has it
 			Real left = 0.0f, full = 0.0f;
 			Bool up = FALSE;
-			y += (Int)( 18.0f * s );
 			if( ShieldSphereUpdate::getShieldOf( obj, &left, &full, &up ) )
 			{
-				drawBar( a.bar, textX, y, barW, barH, up ? left / full : 0.0f, GameMakeColor( 80, 170, 255, 255 ) );
+				drawBar( a.bar, textX, y, barW, barH, up && full > 0.0f ? left / full : 0.0f, GameMakeColor( 80, 170, 255, 255 ) );
 				if( up )
 					line.format( L"Shield %d", (Int)( left + 0.5f ) );
 				else
@@ -1383,6 +1642,13 @@ namespace
 				drawText( s_text, line, labelX, y + ( barH - s_text->getFont()->height ) / 2, up ? a.text : a.textDim );
 				y += (Int)( 18.0f * s );
 			}
+			drawBar( a.bar, textX, y, barW, barH, frac, hpColor );
+			line.format( L"%d / %d", (Int)( hp + 0.5f ), (Int)( hpMost + 0.5f ) );
+			drawText( s_text, line, labelX, y + ( barH - s_text->getFont()->height ) / 2, a.text );
+			y += (Int)( 18.0f * s );
+
+			// Tiberium Project @feature (11.26) what is in force on it and the upgrades it has, a row
+			y = drawChipRow( a, obj, textX, y, textRight, s );
 
 			// the rank, or the building of it, or what it is building
 			Int x = textX;
@@ -1437,9 +1703,14 @@ namespace
 			if( rankLine )
 				y += (Int)( 20.0f * s );
 
+			// Tiberium Project @feature (11.26) an enemy's counters among the player's units (C&C4's "DEFENSE COUNTER UNITS:"), else
+			// what it carries ("CONTAINED UNITS:"): pictures under a caption, in place of its description
+			const Bool pictured = drawPictureRow( a, obj, textX, &y, textRight, s );
+
 			// what it is (its build button's description), in the lines left (words wrapped, the rest cut)
-			const CommandButton *b = buildButtonOf( t );
-			if( b != nullptr && b->getDescriptionLabel().isNotEmpty() )
+			const CommandButton *b = pictured ? nullptr : buildButtonOf( t );
+			// (Tiberium Project @tweak 11.26: not a text that only says its name again)
+			if( b != nullptr && b->getDescriptionLabel().isNotEmpty() && TheGameText->fetch( b->getDescriptionLabel() ) != nameOf( t ) )
 			{
 				const UnicodeString text = TheGameText->fetch( b->getDescriptionLabel() );
 				s_body->setWordWrap( 0 );	// (its own lines: the string must not fold them again)
@@ -2640,6 +2911,48 @@ void TiberiumHUD::describe( char *buffer, Int size )
 	const size_t written = strlen( buffer );
 	if( written + 1 < (size_t)size )
 		snprintf( buffer + written, size - written, "; tier bar '%s'", cp.str() );
+	// Tiberium Project @feature (11.26) the card's chips, upgrade pictures, and counters or contained units
+	if( obj != nullptr )
+	{
+		std::vector<Chip> chips;
+		statusChips( obj, &chips );
+		std::vector<const Image *> ups;
+		std::string upNames;
+		upgradeImages( obj, &ups, &upNames );
+		std::string card = "; card chips [";
+		for( size_t k = 0; k < chips.size(); ++k )
+		{
+			AsciiString c;
+			c.translate( chips[k].text );
+			card += k == 0 ? "" : ", ";
+			card += c.str();
+		}
+		char more[64];
+		snprintf( more, sizeof( more ), "], %d upgrade pictures (", (int)ups.size() );
+		card += more;
+		card += upNames + ")";
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const ArmorTemplate *armor = body != nullptr ? body->getCurrentArmorTemplate() : nullptr;
+		if( me != nullptr && obj->getTeam() != nullptr && me->getRelationship( obj->getTeam() ) == ENEMIES && armor != nullptr && armor->m_counteredBy != 0 )
+		{
+			std::vector<const ThingTemplate *> kinds;
+			counterUnits( obj, &kinds );
+			AsciiString caption;
+			caption.translate( counterCaption() );
+			card += std::string( ", '" ) + caption.str() + "' [";
+			for( size_t k = 0; k < kinds.size(); ++k )
+				card += ( k == 0 ? "" : " " ) + std::string( kinds[k]->getName().str() );
+			card += "]";
+		}
+		else if( obj->getContain() != nullptr && obj->getContain()->getContainCount() > 0 )
+		{
+			snprintf( more, sizeof( more ), ", contained %d", (int)obj->getContain()->getContainCount() );
+			card += more;
+		}
+		const size_t at = strlen( buffer );
+		if( at + 1 < (size_t)size )
+			snprintf( buffer + at, size - at, "%s", card.c_str() );
+	}
 	// Tiberium Project @feature the lit kind of several, the cards' page, a structure's own buttons
 	{
 		AsciiString sb;

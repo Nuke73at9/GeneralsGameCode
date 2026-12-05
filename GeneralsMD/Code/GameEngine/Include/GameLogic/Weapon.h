@@ -503,6 +503,8 @@ public:
 	/// Tiberium Project @feature whether the victim's armour is one its kind of weapon counters (C&C4's CombatChain: its
 	/// CounterCategory among the armour's CounteredBy)
 	Bool isStrongCounterAgainst(const Object *victim) const;
+	/// Tiberium Project @feature (11.26) its kind of weapon (CounterCategory: an index of TheWeaponCounterCategoryNames; -1: none)
+	Int getCounterCategory() const { return m_counterCategory; }
 	const AsciiString& getLaserBoneName() const { return m_laserBoneName; }
 	/// Tiberium Project @feature RenewLaser: while the laser the weapon's last shot made lives, each shot renews
 	/// it (its life starts over, its end moves to the new target) instead of making one more beside it. C&C3 and

@@ -41,6 +41,10 @@
 
 #pragma once
 
+#include <vector>
+
+class ThingTemplate;
+
 class GameMessageTranslator;
 class GameWindow;
 class INI;
@@ -65,6 +69,9 @@ public:
 	static void describe( char *buffer, Int size );
 	/// Tiberium Project @feature (11.25) test runs: the tooltip over the cell the cursor rests on ("none")
 	static void describeTip( char *buffer, Int size );
+	/// Tiberium Project @feature (11.26) the units the player's producers make now (the Units tab's items, C&C4's buttons left
+	/// out): the card's counter units are found among them
+	static void getUnitKinds( std::vector<const ThingTemplate *> *out );
 	/// test runs: the clicks that follow are as with shift held (five at a time, hold and cancel)
 	static void setTestShift( Bool shift );
 	/// TiberiumGameData's BuildAreaCursor: how the base's build areas are drawn on the ground while a
