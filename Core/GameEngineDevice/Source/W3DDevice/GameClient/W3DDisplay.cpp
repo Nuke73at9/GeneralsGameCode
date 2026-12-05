@@ -117,6 +117,7 @@ static void drawFramerateBar();
 #include "WW3D2/sage2/sage2ssao.h"
 #include "WW3D2/sage2/sage2outline.h"	// Tiberium Project @feature C&C4's selection outline
 #include "WW3D2/sage2/sage2shroud.h"	// Tiberium Project @feature C&C4's shroud
+#include "WW3D2/sage2/sage2distortion.h"	// Tiberium Project @feature C&C4's distortion pass
 #include "WW3D2/sage2/sage2raytracing.h"
 #include "WW3D2/sage2/sage2material.h"
 static void feedSceneLights();
@@ -1014,6 +1015,10 @@ void W3DDisplay::init()
 			// fogged ground is drawn: 1 at the game's own fog level, 0 as clear (C&C4's multiplayer draws no fog)
 			Sage2ShroudClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2Shroud", TRUE));
 			Sage2ShroudClass::Set_Fog_Strength(prefs.getReal("Sage2ShroudFog", 1.0f));
+			// Tiberium Project @feature C&C4's distortion pass (its distortion particles and the shroud's edges bend
+			// what is behind them); drawn with the heat effects (GameLOD UseHeatEffects, Options.ini HeatEffects)
+			Sage2DistortionClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2Distortion", TRUE));
+			Sage2DistortionClass::Set_Debug(prefs.getBool("Sage2DistortionDebug", FALSE));
 			// Tiberium Project @feature the occlusion ray-traced against the terrain and the meshes where
 			// DXVK's Vulkan device traces rays (the GPU and our DXVK): on, how far the rays reach (world
 			// units), how many a pixel, how dark a closed-off point gets

@@ -57,6 +57,12 @@ public:
 	///< returns the number of particles shown on screen per frame
 	virtual Int getOnScreenParticleCount() override { return m_onScreenParticleCount; }
 
+	/// Tiberium Project @feature C&C4's distortion particles (ParticleSystemTemplate::isDistortion): doParticles leaves
+	/// them out; whether any was on screen in its last run, and drawing them into C&C4's distortion pass (between
+	/// Sage2DistortionClass::Begin and End; the Direct3D 9 renderer)
+	Bool hasDistortionInView() const { return m_distortionInView; }
+	void renderDistortion();
+
 private:
 	Bool finishedBatch(const ParticleSystem& system, const RefCountPtr<TextureClass>& texture);
 	void initializeBatch(const ParticleSystem& system, const RefCountPtr<TextureClass>& texture);
@@ -119,4 +125,6 @@ private:
 	ParticleSystemInfo::ParticleAlignmentType m_batchParticleAlignment;
 	Bool m_batchBright;									///< Tiberium Project @feature the batch's colours drawn twice as bright (BrightColors)
 	UnsignedInt m_batchGrid;								///< Tiberium Project @feature the batch texture's frame grid (1: none)
+	Bool m_batchSoft;										///< Tiberium Project @feature the batch's particles fade where they meet the scene (SoftParticles)
+	Bool m_distortionInView;								///< Tiberium Project @feature a distortion particle was on screen in the last doParticles
 };

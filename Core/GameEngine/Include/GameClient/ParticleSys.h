@@ -698,6 +698,16 @@ public:
 	UnsignedInt getTrailLength() const { return m_trailLength; }
 	enum { MAX_TRAIL_POINTS = 24 };	///< the points kept of a trail (a longer one keeps every few frames)
 
+	/// Tiberium Project @feature C&C4's and Kane's Wrath's distortion particles (GPUParticleDistortion.fx: heat haze,
+	/// shock waves, exhausts): drawn into C&C4's distortion pass instead of the scene, the texture a normal map whose
+	/// bend, turned with the particle and times its colour (0.5 none, 1 the bend, 0 against it) and alpha, shifts
+	/// what is behind it. Not drawn at all without the pass (heat effects off, no pixel shader 2.0), as at C&C4's
+	/// lowest detail. Distortion = Yes. Drawing only.
+	Bool isDistortion() const { return m_distortion; }
+	/// Tiberium Project @feature soft particles: the particles fade where they meet the scene behind them (C&C4's
+	/// EnableSoftParticles; it draws a few systems hard). SoftParticles = No. Drawing only.
+	Bool isSoftParticles() const { return m_softParticles; }
+
 	/// Tiberium Project @feature the emission volume moved off the system's origin (C&C4's volume
 	/// Offset: smoke rising from a vehicle's back, sparks off to one side), in the system's own
 	/// axes; outward velocities still point away from the volume's centre. Drawing only.
@@ -820,6 +830,9 @@ protected:
 	// Tiberium Project @feature attached particles and particle trails (on the template only)
 	Bool m_attachParticles;				///< AttachParticles
 	UnsignedInt m_trailLength;			///< TrailLength (frames; 0: no trail)
+	// Tiberium Project @feature distortion particles and hard-edged particles (on the template only)
+	Bool m_distortion;					///< Distortion
+	Bool m_softParticles;				///< SoftParticles (Yes by default)
 
 	// template attribute data inherited from ParticleSystemInfo class
 };

@@ -93,7 +93,11 @@ default: DXVK next to the game, on Vulkan), `native` (Windows' own, on the graph
 | `Sage2SoftParticles` | `yes` | Particles fade where they meet the ground, units and buildings. |
 | `Sage2SoftParticleFade` | `10` | The shortest distance they fade over, in world units; larger particles fade over their own radius. |
 | `Sage2TreeLight` | `yes` | Trees lit in linear light, as the effects light the rest. |
-| `HeatEffects` | (Zero Hour's) | Zero Hour's heat haze, which C&C4's heat distortions are converted to. |
+| `HeatEffects` | (Zero Hour's) | The heat effects: Zero Hour's heat haze, and with the C&C4 renderer C&C4's distortion pass. Read only at custom detail; the other detail levels set it themselves. |
+| `Sage2Distortion` | `yes` | C&C4's distortion pass: its distortion particles (heat haze, shock waves, exhausts) and the shroud's edges bend what is behind them. Drawn with the heat effects; without it, distortion particles are not drawn, as at C&C4's lowest detail. |
+| `Sage2DistortionDebug` | `no` | Show the distortion pass's shifts in place of the frame. |
+| `Sage2Shroud` | `yes` | C&C4's shroud over the scene (soft edges, drifting clouds, black past the playable edge) in place of Zero Hour's. Set by the settings panel's Shroud row. |
+| `Sage2ShroudFog` | `1` | How dark ground out of sight is under C&C4's shroud: 1 as C&C4's campaign, 0 as bright as ground in sight (its multiplayer). |
 
 Zero Hour's own lines (`Resolution`, `UseShadowVolumes`, `DynamicLOD` and the rest) work as before.
 `DynamicLOD = yes` drops particles when frames get slow.

@@ -55,6 +55,7 @@
 #include "WW3D2/sage2/sage2lighting.h"
 #include "WW3D2/sage2/sage2scene.h"
 #include "WW3D2/sage2/sage2raytracing.h"	// Tiberium Project @bugfix model particles stay out of the ray-traced scene
+#include "WW3D2/sage2/sage2distortion.h"	// Tiberium Project @feature C&C4's distortion particles
 #endif
 
 
@@ -79,6 +80,8 @@ W3DParticleSystemManager::W3DParticleSystemManager()
 	m_frameBuffer = nullptr;
 	m_batchGrid = 1;
 	m_batchBright = FALSE;
+	m_batchSoft = TRUE;
+	m_distortionInView = FALSE;
 	m_readyToRender = false;
 
 	m_onScreenParticleCount = 0;
@@ -427,6 +430,13 @@ static Bool isBright(const ParticleSystem& sys)
 	return t != nullptr && t->isBrightColors();
 }
 
+// Tiberium Project @feature whether the particles fade where they meet the scene (the template's SoftParticles)
+static Bool isSoft(const ParticleSystem& sys)
+{
+	const ParticleSystemTemplate* t = sys.getTemplate();
+	return t == nullptr || t->isSoftParticles();
+}
+
 // the sprite shader with the texture times twice the colour
 static ShaderClass brightShader(const ShaderClass& preset)
 {
@@ -486,6 +496,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	//reset each frame
 	/// @todo lorenzen sez: this should be debug only:
 	m_onScreenParticleCount = 0;
+	m_distortionInView = FALSE;	// Tiberium Project @feature C&C4's distortion particles
 
  	const FrustumClass & frustum = rinfo.Camera.Get_Frustum();
 	AABoxClass bbox;
@@ -621,6 +632,15 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 					smudge->m_draw = true;
 				}
 			}
+			continue;
+		}
+
+		// Tiberium Project @feature C&C4's distortion particles: not drawn in the scene; the distortion pass draws them
+		// (renderDistortion), so they are only noted here, culled as the others
+		if (sys->isUsingParticles() && sys->getTemplate() != nullptr && sys->getTemplate()->isDistortion())
+		{
+			m_distortionInView = TRUE;
+			m_onScreenParticleCount += particleCount;
 			continue;
 		}
 
@@ -1055,7 +1075,7 @@ UnsignedInt W3DParticleSystemManager::renderGeometryParticles(ParticleSystem& sy
 			break;
 	}
 #ifdef RTS_RENDERER_D3D9
-	DX8Wrapper::Set_Soft_Particle(true, radiusSum / (Real)drawn);
+	DX8Wrapper::Set_Soft_Particle(t.isSoftParticles() != FALSE, radiusSum / (Real)drawn);	// Tiberium Project @feature (SoftParticles)
 #endif
 	PointGroupClass::Render_World_Quads(&s_loc[0], &s_color[0], &s_uv[0], (int)s_loc.size(), shader, texture.Peek());
 #ifdef RTS_RENDERER_D3D9
@@ -1171,7 +1191,7 @@ UnsignedInt W3DParticleSystemManager::renderTrailParticles(ParticleSystem& sys, 
 	// (an additive trail is drawn at once, not sorted: it looks the same in any order, and its many vertices are kept out
 	// of the sorting renderer's pool, which brings Linux's software Vulkan down past some tens of thousands a frame)
 #ifdef RTS_RENDERER_D3D9
-	DX8Wrapper::Set_Soft_Particle(true, radiusSum / (Real)drawn);
+	DX8Wrapper::Set_Soft_Particle(t.isSoftParticles() != FALSE, radiusSum / (Real)drawn);	// Tiberium Project @feature (SoftParticles)
 #endif
 	PointGroupClass::Render_World_Quads(&s_loc[0], &s_color[0], &s_uv[0], (int)s_loc.size(), shader, texture.Peek(), !additive);
 #ifdef RTS_RENDERER_D3D9
@@ -1186,7 +1206,8 @@ Bool W3DParticleSystemManager::finishedBatch(const ParticleSystem& system, const
 		system.getShaderType() != m_batchShaderType ||
 		system.getParticleAlignment() != m_batchParticleAlignment ||
 		textureGrid(system) != m_batchGrid ||
-		isBright(system) != m_batchBright;
+		isBright(system) != m_batchBright ||
+		isSoft(system) != m_batchSoft;
 }
 
 void W3DParticleSystemManager::initializeBatch(const ParticleSystem& system, const RefCountPtr<TextureClass>& texture)
@@ -1196,6 +1217,7 @@ void W3DParticleSystemManager::initializeBatch(const ParticleSystem& system, con
 	m_batchParticleAlignment = system.getParticleAlignment();
 	m_batchGrid = textureGrid(system);
 	m_batchBright = isBright(system);
+	m_batchSoft = isSoft(system);
 }
 
 void W3DParticleSystemManager::flushParticleBatch(RenderInfoClass& rinfo, UnsignedInt& pointCount)
@@ -1237,7 +1259,7 @@ void W3DParticleSystemManager::flushParticleBatch(RenderInfoClass& rinfo, Unsign
 			float sum = 0.0f;
 			for (UnsignedInt i = 0; i < pointCount; ++i)
 				sum += sizes[i];
-			DX8Wrapper::Set_Soft_Particle(m_batchParticleAlignment == ParticleSystemInfo::PARTICLE_ALIGNMENT_BILLBOARD,
+			DX8Wrapper::Set_Soft_Particle(m_batchParticleAlignment == ParticleSystemInfo::PARTICLE_ALIGNMENT_BILLBOARD && m_batchSoft,
 				0.5f * sum / (float)pointCount);
 		}
 #endif
@@ -1254,4 +1276,61 @@ void W3DParticleSystemManager::flushParticleBatch(RenderInfoClass& rinfo, Unsign
 	m_batchShaderType = ParticleSystemInfo::INVALID_SHADER;
 	m_batchGrid = 1;
 	m_batchBright = FALSE;
+	m_batchSoft = TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature C&C4's distortion particles: each system's particles on screen as C&C4's distortion pass
+// takes them (their colour's red and green as its 2c - 1, their alpha, their frame of the texture), the system's
+// texture their normal map
+void W3DParticleSystemManager::renderDistortion()
+{
+#ifdef RTS_RENDERER_D3D9
+	if (!m_distortionInView)
+		return;
+	static std::vector<Sage2DistortionParticle> s_list;
+	ParticleSystemManager::ParticleSystemList &particleSysList = getAllParticleSystems();
+	for (ParticleSystemManager::ParticleSystemListIt it = particleSysList.begin(); it != particleSysList.end(); ++it)
+	{
+		ParticleSystem *sys = (*it);
+		if (sys == nullptr || !sys->isUsingParticles())
+			continue;
+		const ParticleSystemTemplate *t = sys->getTemplate();
+		if (t == nullptr || !t->isDistortion())
+			continue;
+		const UnsignedInt grid = textureGrid(*sys);
+		s_list.clear();
+		for (Particle *p = sys->getFirstParticle(); p; p = p->m_systemNext)
+		{
+			if (p->isCulled())
+				continue;
+			const Coord3D *pos = p->getPosition();
+			const RGBColor *color = p->getColor();
+			Sage2DistortionParticle d;
+			d.x = pos->x;
+			d.y = pos->y;
+			d.z = pos->z;
+			d.size = p->getSize();
+			d.angle = p->getAngle();
+			d.shiftX = color->red * 2.0f - 1.0f;
+			d.shiftY = color->green * 2.0f - 1.0f;
+			d.alpha = p->getAlpha();
+			d.u0 = 0.0f;
+			d.v0 = 0.0f;
+			d.cell = 1.0f;
+			if (grid > 1)
+			{
+				const UnsignedInt frame = particleFrame(*t, *p, grid);
+				d.cell = 1.0f / (Real)grid;
+				d.u0 = (Real)(frame % grid) * d.cell;
+				d.v0 = (Real)(frame / grid) * d.cell;
+			}
+			d.soft = t->isSoftParticles() != FALSE;
+			s_list.push_back(d);
+		}
+		if (s_list.empty())
+			continue;
+		Sage2DistortionClass::Draw_Particles(&s_list[0], (int)s_list.size(), sys->getParticleTypeName().str());
+	}
+#endif
 }

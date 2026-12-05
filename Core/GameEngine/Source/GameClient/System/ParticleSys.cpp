@@ -3449,6 +3449,9 @@ const FieldParse ParticleSystemTemplate::m_fieldParseTable[] =
 	// Tiberium Project @feature attached particles and particle trails
 	{ "AttachParticles",				INI::parseBool,					nullptr,	offsetof( ParticleSystemTemplate, m_attachParticles ) },
 	{ "TrailLength",						INI::parseUnsignedInt,	nullptr,	offsetof( ParticleSystemTemplate, m_trailLength ) },
+	// Tiberium Project @feature C&C4's distortion particles and its hard-edged particles
+	{ "Distortion",							INI::parseBool,					nullptr,	offsetof( ParticleSystemTemplate, m_distortion ) },
+	{ "SoftParticles",					INI::parseBool,					nullptr,	offsetof( ParticleSystemTemplate, m_softParticles ) },
 
 
 	{ nullptr,											nullptr,																					nullptr,		0 },
@@ -3582,6 +3585,8 @@ ParticleSystemTemplate::ParticleSystemTemplate( const AsciiString &name ) :
 	m_groundCollisionOrientFX = FALSE;
 	m_attachParticles = FALSE;
 	m_trailLength = 0;
+	m_distortion = FALSE;
+	m_softParticles = TRUE;
 }
 
 // ------------------------------------------------------------------------------------------------

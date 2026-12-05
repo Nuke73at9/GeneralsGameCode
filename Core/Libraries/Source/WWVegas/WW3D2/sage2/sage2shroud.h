@@ -53,8 +53,15 @@ public:
 	static void Set_Map_Extent(float width, float height, float border);
 	/// Called by W3DShroud each frame it leaves its texture white: Apply() is to draw the shroud
 	static void Draw_This_Frame();
-	/// Over the scene just drawn (RTS3DScene::Flush, after the particles), in its view, by its camera
-	static void Apply(CameraClass& camera);
+	/// Over the scene just drawn (RTS3DScene::Flush, after the particles), in its view, by its camera. True: drawn.
+	static bool Apply(CameraClass& camera);
+	/// Tiberium Project @feature C&C4's shroud distortion (ShroudEffect.fx, ShroudDistortion): where the blurred
+	/// shroud is part-way (0.22 to 0.95: the edges of what is seen, and fogged ground), three drifting layers of its
+	/// filtered noise as shifts. Has_Distortion: the veil was drawn this frame, and the noise texture
+	/// (filtered_noise) is in the mod. Draw_Distortion: into the distortion pass's target, in the veil's view
+	/// (between Sage2DistortionClass::Begin and End).
+	static bool Has_Distortion();
+	static void Draw_Distortion();
 
 	static void Release_Resources();
 	static void Shutdown();

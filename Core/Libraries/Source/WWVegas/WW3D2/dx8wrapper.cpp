@@ -67,6 +67,7 @@
 #include "sage2/sage2ssao.h"
 #include "sage2/sage2outline.h"
 #include "sage2/sage2shroud.h"
+#include "sage2/sage2distortion.h"
 #include "sage2/sage2terrainatlas.h"
 #include "sage2/sage2globals.h"	// Sage2_Log
 #include "postprocess.h"
@@ -1223,6 +1224,7 @@ bool DX8Wrapper::Reset_Device(bool reload_assets)
 		Sage2SSAOClass::Release_Resources();	// Tiberium Project @feature SSAO targets
 		Sage2OutlineClass::Release_Resources();	// Tiberium Project @feature selection outline targets
 		Sage2ShroudClass::Release_Resources();	// Tiberium Project @feature C&C4's shroud
+		Sage2DistortionClass::Release_Resources();	// Tiberium Project @feature C&C4's distortion pass
 		Sage2RayTracingClass::Release_Resources();	// Tiberium Project @feature ray-traced passes' targets
 #endif
 
@@ -1292,6 +1294,7 @@ void DX8Wrapper::Release_Device()
 		Sage2SSAOClass::Shutdown();	// Tiberium Project @feature SSAO
 		Sage2OutlineClass::Shutdown();	// Tiberium Project @feature selection outline
 		Sage2ShroudClass::Shutdown();	// Tiberium Project @feature C&C4's shroud
+		Sage2DistortionClass::Shutdown();	// Tiberium Project @feature C&C4's distortion pass
 		Sage2RayTracingClass::Shutdown();	// Tiberium Project @feature ray-traced passes (before the device goes)
 		Sage2TerrainAtlasClass::Release();	// Tiberium Project @feature C&C4 terrain texture atlases
 #endif

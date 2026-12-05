@@ -29,6 +29,7 @@
 #include "sage2texture.h"
 #include "ww3d.h"
 #include "../shaders/shroud_overlay_ps.h"	// from shaders/shroud_overlay.asm (shaders/d3dasm.py)
+#include "../shaders/shroud_distortion_ps.h"	// from shaders/shroud_distortion.asm
 
 namespace
 {
@@ -49,12 +50,20 @@ namespace
 	const unsigned BLUR_WEIGHTS[2 * BLUR_RADIUS + 1] = { 1, 10, 45, 120, 210, 252, 210, 120, 45, 10, 1 };	// a binomial, sum 1024
 	const char* const CLOUD_TEXTURE_A = "ShroudCloudA";
 	const char* const CLOUD_TEXTURE_B = "ShroudCloudB";
+	// Tiberium Project @feature C&C4's shroud distortion (ShroudEffect.fx, ShroudDistortion; Common.scrapeh binds
+	// WW3D.FilteredNoise to the static stream's filtered_noise): three layers of its noise, drifting
+	const char* const NOISE_TEXTURE = "filtered_noise";
+	const float NOISE_FROM = 0.22f, NOISE_TO = 0.95f;	// where the shroud is part-way
+	const float NOISE_EASE = 0.9f;						// eased back to no shift by smoothstep(0, 0.9, shroud)
+	const float NOISE_SCALE[3][2] = { { 24.0f, 24.0f }, { 24.0f, 24.0f }, { 30.0f, 15.0f } };
+	const float NOISE_DRIFT[3][2] = { { 0.025f, 0.0125f }, { -0.025f, 0.0125f }, { -0.005f, -0.01f } };	// a second
 	const unsigned MISSES_TO_GIVE_UP = 2;		// frames whose scene was drawn without the shroud
 
 	bool s_enabled = false;
 	float s_fogStrength = 1.0f;
 	InitState s_state = NOT_TRIED;
 	IDirect3DPixelShader9* s_shader = nullptr;
+	IDirect3DPixelShader9* s_distortionShader = nullptr;	// Tiberium Project @feature (none: no shroud distortion)
 	IDirect3DTexture9* s_texture = nullptr;		// the blurred shroud (managed: it outlives a device reset)
 	IDirect3DStateBlock9* s_savedState = nullptr;
 	std::vector<unsigned char> s_grid;			// the levels as the texture lays them out
@@ -69,6 +78,12 @@ namespace
 	unsigned s_misses = 0;
 	bool s_failed = false;		// drawing was missed: Zero Hour's own shroud until the device is reset
 	bool s_loggedOn = false;
+	// Tiberium Project @feature the view the veil was last drawn in, for the distortion drawn after it
+	bool s_drawnThisFrame = false;
+	float s_viewConstants[6][4];	// c0 to c5 of the veil: the inverse view and projection, depth, shroud
+	D3DVIEWPORT9 s_lastView;
+	float s_lastFrameWidth = 1.0f, s_lastFrameHeight = 1.0f;
+	bool s_loggedDistortion = false;
 
 	template <class T> void Release(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
@@ -85,6 +100,12 @@ namespace
 			s_shader = nullptr;
 			Sage2_Log("shroud: the shader could not be made; Zero Hour's shroud");
 			return false;
+		}
+		// Tiberium Project @feature the shroud's distortion: a shader of its own; without it, none
+		if (FAILED(device->CreatePixelShader(ShroudDistortionPixelShader, &s_distortionShader)))
+		{
+			s_distortionShader = nullptr;
+			Sage2_Log("shroud: the distortion shader could not be made; no distortion at the shroud's edges");
 		}
 		s_state = READY;
 		return true;
@@ -315,18 +336,19 @@ void Sage2ShroudClass::Draw_This_Frame()
 }
 
 //-------------------------------------------------------------------------------------------------
-void Sage2ShroudClass::Apply(CameraClass& camera)
+bool Sage2ShroudClass::Apply(CameraClass& camera)
 {
 	++s_flushes;
+	s_drawnThisFrame = false;
 	if (!s_pending || s_texture == nullptr || s_state != READY)
-		return;
+		return false;
 	IDirect3DDevice8* device8 = DX8Wrapper::_Get_D3D_Device8();
 	if (device8 == nullptr)
-		return;
+		return false;
 	IDirect3DTexture9* depthTexture = device8->Get_Readable_Depth();
 	IDirect3DSurface9* depthSurface = device8->Get_Readable_Depth_Surface();
 	if (depthTexture == nullptr || depthSurface == nullptr)
-		return;
+		return false;
 	IDirect3DDevice9* device = device8->Get_D3D9();
 	// only over the scene drawn with that depth buffer (not a pass into a texture)
 	IDirect3DSurface9* currentDepth = nullptr;
@@ -335,20 +357,20 @@ void Sage2ShroudClass::Apply(CameraClass& camera)
 	if (currentDepth != nullptr)
 		currentDepth->Release();
 	if (!ours)
-		return;
+		return false;
 	IDirect3DSurface9* frame = nullptr;
 	if (FAILED(device->GetRenderTarget(0, &frame)) || frame == nullptr)
-		return;
+		return false;
 	D3DSURFACE_DESC frameDesc, depthDesc;
 	frame->GetDesc(&frameDesc);
 	depthTexture->GetLevelDesc(0, &depthDesc);
 	frame->Release();
 	if (frameDesc.Width != depthDesc.Width || frameDesc.Height != depthDesc.Height)
-		return;
+		return false;
 	if (s_savedState == nullptr && FAILED(device->CreateStateBlock(D3DSBT_ALL, &s_savedState)))
 	{
 		s_savedState = nullptr;
-		return;
+		return false;
 	}
 
 	// the scene's view and its camera's transforms (as the device takes them: the sorted passes
@@ -369,7 +391,7 @@ void Sage2ShroudClass::Apply(CameraClass& camera)
 			viewProjection[r * 4 + c] = v[r * 4 + 0] * p[0 * 4 + c] + v[r * 4 + 1] * p[1 * 4 + c] + v[r * 4 + 2] * p[2 * 4 + c] + v[r * 4 + 3] * p[3 * 4 + c];
 	double inverse[16];
 	if (!Invert(viewProjection, inverse))
-		return;
+		return false;
 	s_pending = false;
 	s_misses = 0;
 
@@ -470,6 +492,105 @@ void Sage2ShroudClass::Apply(CameraClass& camera)
 	device->SetDepthStencilSurface(depthSurface);
 	s_savedState->Apply();
 	DX8Wrapper::Invalidate_Shader_Constants();
+
+	// Tiberium Project @feature the view kept for the shroud's distortion, drawn next in the distortion pass
+	memcpy(s_viewConstants, constants, sizeof(s_viewConstants));
+	s_lastView = view;
+	s_lastFrameWidth = W;
+	s_lastFrameHeight = H;
+	s_drawnThisFrame = true;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+bool Sage2ShroudClass::Has_Distortion()
+{
+	return s_drawnThisFrame && s_distortionShader != nullptr && Sage2TextureClass::Get(NOISE_TEXTURE) != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Sage2ShroudClass::Draw_Distortion()
+{
+	if (!Has_Distortion())
+		return;
+	IDirect3DDevice8* device8 = DX8Wrapper::_Get_D3D_Device8();
+	IDirect3DTexture9* depthTexture = device8 != nullptr ? device8->Get_Readable_Depth() : nullptr;
+	IDirect3DSurface9* depthSurface = device8 != nullptr ? device8->Get_Readable_Depth_Surface() : nullptr;
+	if (depthTexture == nullptr || depthSurface == nullptr)
+		return;
+	IDirect3DDevice9* device = device8->Get_D3D9();
+	IDirect3DBaseTexture9* noise = Sage2TextureClass::Get(NOISE_TEXTURE);
+
+	// c0 to c5 as the veil had them; the noise's layers, each (u scale, v scale, v offset, u offset) as .wzyx reads
+	// it, their drift kept within one repeat of the wrapped texture
+	float constants[12][4];
+	memset(constants, 0, sizeof(constants));
+	memcpy(constants, s_viewConstants, sizeof(s_viewConstants));
+	const double seconds = (double)WW3D::Get_Sync_Time() * 0.001;
+	for (int layer = 0; layer < 3; ++layer)
+	{
+		constants[6 + layer][0] = NOISE_SCALE[layer][0];
+		constants[6 + layer][1] = NOISE_SCALE[layer][1];
+		constants[6 + layer][2] = (float)fmod(seconds * NOISE_DRIFT[layer][1], 1.0);
+		constants[6 + layer][3] = (float)fmod(seconds * NOISE_DRIFT[layer][0], 1.0);
+	}
+	constants[9][0] = 0.33f;
+	constants[9][1] = 0.5f;
+	constants[9][2] = 0.25f;
+	constants[9][3] = 1.0f / NOISE_EASE;
+	constants[10][0] = -2.0f;
+	constants[10][1] = 3.0f;
+	constants[10][2] = 0.5f;
+	constants[10][3] = NOISE_FROM;
+	constants[11][0] = NOISE_TO;
+	constants[11][1] = 1.0f;
+	if (!s_loggedDistortion)
+	{
+		s_loggedDistortion = true;
+		Sage2_Log("shroud: C&C4's distortion at its edges (%.2f to %.2f), noise %s", NOISE_FROM, NOISE_TO, NOISE_TEXTURE);
+	}
+
+	// the depth buffer is read, not bound, for this quad; the distortion pass's states otherwise (its End puts
+	// everything back)
+	device->SetDepthStencilSurface(nullptr);
+	device->SetVertexShader(nullptr);
+	device->SetPixelShader(s_distortionShader);
+	device->SetPixelShaderConstantF(0, &constants[0][0], 12);
+	device->SetRenderState(D3DRS_ZENABLE, FALSE);
+	device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+	device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+	device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+	device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+	device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+	device->SetRenderState(D3DRS_COLORWRITEENABLE, 0x0F);
+	Bind(device, 0, depthTexture, D3DTEXF_POINT, D3DTADDRESS_CLAMP);
+	Bind(device, 1, s_texture, D3DTEXF_LINEAR, D3DTADDRESS_CLAMP);
+	Bind(device, 2, noise, D3DTEXF_POINT, D3DTADDRESS_WRAP);
+
+	struct Vertex { float x, y, z, rhw; float u0, v0, u1, v1; };
+	const D3DVIEWPORT9& view = s_lastView;
+	const float W = s_lastFrameWidth, H = s_lastFrameHeight;
+	const float x0 = (float)view.X - 0.5f, y0 = (float)view.Y - 0.5f;
+	const float x1 = (float)(view.X + view.Width) - 0.5f, y1 = (float)(view.Y + view.Height) - 0.5f;
+	const float u0 = (float)view.X / W, v0 = (float)view.Y / H;
+	const float u1 = (float)(view.X + view.Width) / W, v1 = (float)(view.Y + view.Height) / H;
+	const Vertex quad[4] =
+	{
+		{ x0, y0, 0.0f, 1.0f, u0, v0, -1.0f,  1.0f },
+		{ x1, y0, 0.0f, 1.0f, u1, v0,  1.0f,  1.0f },
+		{ x0, y1, 0.0f, 1.0f, u0, v1, -1.0f, -1.0f },
+		{ x1, y1, 0.0f, 1.0f, u1, v1,  1.0f, -1.0f },
+	};
+	for (DWORD s = 0; s < 2; ++s)
+	{
+		device->SetTextureStageState(s, D3DTSS_TEXCOORDINDEX, s);
+		device->SetTextureStageState(s, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+	}
+	device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX2);
+	device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex));
+	for (DWORD s = 0; s < 3; ++s)
+		device->SetTexture(s, nullptr);
+	device->SetDepthStencilSurface(depthSurface);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -487,10 +608,13 @@ void Sage2ShroudClass::Shutdown()
 	Release_Resources();
 	Release(s_texture);
 	Release(s_shader);
+	Release(s_distortionShader);
 	s_width = s_height = 0;
 	s_grid.clear();
 	s_across.clear();
 	s_blurred.clear();
 	s_state = NOT_TRIED;
 	s_loggedOn = false;
+	s_loggedDistortion = false;
+	s_drawnThisFrame = false;
 }
