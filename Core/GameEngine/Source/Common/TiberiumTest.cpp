@@ -3498,10 +3498,10 @@ void TiberiumTest::update()
 		else if ( step.action == "rawkey" && TheMessageStream != nullptr )
 		{
 			// Tiberium Project @feature (the test) "rawkey=NAME[,shift|ctrl|alt]": a key pressed and let go, as the keyboard puts
-			// it on the message stream (TAB, T, Y, U, I, O, W), so every translator sees it in turn
+			// it on the message stream (TAB, T, Y, U, I, O, W, DEL, SPACE), so every translator sees it in turn
 			std::vector<std::string> f = split( step.arg.c_str(), ',' );
 			static const struct { const char *name; Int key; } keys[] = { { "TAB", KEY_TAB }, { "T", KEY_T }, { "Y", KEY_Y },
-				{ "U", KEY_U }, { "I", KEY_I }, { "O", KEY_O }, { "W", KEY_W }, { "DEL", KEY_DEL } };
+				{ "U", KEY_U }, { "I", KEY_I }, { "O", KEY_O }, { "W", KEY_W }, { "DEL", KEY_DEL }, { "SPACE", KEY_SPACE } };
 			Int key = -1;
 			for ( size_t k = 0; k < sizeof( keys ) / sizeof( keys[0] ) && !f.empty(); ++k )
 				if ( f[0] == keys[k].name )

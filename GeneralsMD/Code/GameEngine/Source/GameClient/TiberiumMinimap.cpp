@@ -82,7 +82,8 @@ namespace
 	std::vector<Marked> s_marked;					///< the objects drawn as icons, found every FIND_EVERY frames
 	UnsignedInt s_markedFrame = 0xFFFFFFFF;
 	std::vector<ObjectID> s_nodes;				///< the zones' nodes, in the map's order
-	std::vector<Int> s_holders;						///< each one's holder when last looked at (-1: nobody's)
+	std::vector<ObjectID> s_watched;			///< every node (the zones' and the towers'), for its alerts
+	std::vector<Int> s_holders;						///< each watched one's holder when last looked at (-1: nobody's)
 	Bool s_holdersKnown = FALSE;
 	const Image *s_numbers[ MOST_NUMBERS + 1 ];
 	Bool s_numbersFound = FALSE;
@@ -365,7 +366,7 @@ namespace
 	{
 		findImages();
 		s_marked.clear();
-		std::vector<ObjectID> nodes;
+		std::vector<ObjectID> nodes, watched;
 		for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
 		{
 			if( obj->isEffectivelyDead() )
@@ -373,6 +374,8 @@ namespace
 			const Bool node = TiberiumZoneNodeUpdate::claimsZone( obj );
 			if( node )
 				nodes.push_back( obj->getID() );
+			if( TiberiumZoneNodeUpdate::isNode( obj ) )
+				watched.push_back( obj->getID() );
 			const Image *image = iconOf( obj );
 			if( image == nullptr && !node )
 				continue;
@@ -384,10 +387,12 @@ namespace
 			s_marked.push_back( m );
 		}
 		std::sort( nodes.begin(), nodes.end() );
-		if( nodes != s_nodes )
+		s_nodes = nodes;
+		std::sort( watched.begin(), watched.end() );
+		if( watched != s_watched )
 		{
-			s_nodes = nodes;
-			s_holders.assign( s_nodes.size(), -1 );
+			s_watched = watched;
+			s_holders.assign( s_watched.size(), -1 );
 			s_holdersKnown = FALSE;
 		}
 		for( size_t i = 0; i < s_marked.size(); ++i )
@@ -400,15 +405,16 @@ namespace
 		std::stable_sort( s_marked.begin(), s_marked.end(), []( const Marked &a, const Marked &b ) { return a.node && !b.node; } );
 	}
 
-	/// a zone's node taken by the viewer's side or lost by it: an alert on the radar (information; under attack)
+	/// a node (a zone's or a tower's) taken by the viewer's side or lost by it: an alert on the radar (information; under
+	/// attack), which Space goes to as to any (Zero Hour's VIEW_LAST_RADAR_EVENT: C&C4's "View last EVA event")
 	void watchHolders()
 	{
 		const Player *me = viewer();
 		if( me == nullptr || TheRadar == nullptr )
 			return;
-		for( size_t i = 0; i < s_nodes.size(); ++i )
+		for( size_t i = 0; i < s_watched.size(); ++i )
 		{
-			const Object *node = TheGameLogic->findObjectByID( s_nodes[i] );
+			const Object *node = TheGameLogic->findObjectByID( s_watched[i] );
 			if( node == nullptr )
 				continue;
 			const Int holder = holderIndex( node );
@@ -801,6 +807,7 @@ void TiberiumMinimap::reset()
 	s_marked.clear();
 	s_markedFrame = 0xFFFFFFFF;
 	s_nodes.clear();
+	s_watched.clear();
 	s_holders.clear();
 	s_holdersKnown = FALSE;
 	s_numbersFound = FALSE;
