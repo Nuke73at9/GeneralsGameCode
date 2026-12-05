@@ -9903,6 +9903,18 @@ void Pathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &cente
 		iRadius = 0;
 		return;
 	}
+#if RTS_ZEROHOUR
+	// Tiberium Project @bugfix (4/12) an object that holds no cells (a C&C3 squad, whose size is its whole formation's, for
+	// selecting it) is no body that needs room: it finds its way and where to stop as the smallest unit does (a squad sent
+	// to a barracks' face stopped where its 5 by 5 fitted, 31 off the face; now 21)
+	const AIUpdateInterface *ai = obj->getAI();
+	if (ai != nullptr && !ai->holdsPathfindCells())
+	{
+		center = true;
+		iRadius = 0;
+		return;
+	}
+#endif
 	Real diameter = 2*obj->getGeometryInfo().getBoundingCircleRadius();
 	if (diameter>PATHFIND_CELL_SIZE_F && diameter<2.0f*PATHFIND_CELL_SIZE_F) {
 		diameter = 2.0f*PATHFIND_CELL_SIZE_F;
@@ -9934,6 +9946,14 @@ void Pathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLay
 
 	AIUpdateInterface *ai = obj->getAIUpdateInterface();
 	if (!ai) return; // only consider ai objects.
+#if RTS_ZEROHOUR
+	// Tiberium Project @bugfix (4/12) an object that is no body on the ground (a C&C3 squad, which stood in the middle of
+	// its soldiers) takes no goal cells: its soldiers and others may go there
+	if (!ai->holdsPathfindCells()) {
+		removeGoal(obj);
+		return;
+	}
+#endif
 	if (!ai->isDoingGroundMovement()) {
 #if RTS_GENERALS && RETAIL_COMPATIBLE_PATHFINDING
 		Bool isUnmannedHelicopter = false;
@@ -10156,7 +10176,12 @@ void Pathfinder::updatePos( Object *obj, const Coord3D *newPos)
 		return; // only consider ai objects.
 
 	ICoord2D curCell = *ai->getCurPathfindCell();
+#if RTS_ZEROHOUR
+	// Tiberium Project @bugfix (4/12) nor cells where it stands, so nothing paths round it (see updateGoal)
+	if (!ai->isDoingGroundMovement() || !ai->holdsPathfindCells())
+#else
 	if (!ai->isDoingGroundMovement())
+#endif
 	{
 		if (curCell.x>=0 && curCell.y>=0)
 		{

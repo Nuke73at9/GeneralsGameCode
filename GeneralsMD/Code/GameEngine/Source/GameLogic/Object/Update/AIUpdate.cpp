@@ -249,6 +249,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_pathExtraDistance = 0;
 	m_pathfindGoalCell.x = m_pathfindGoalCell.y = -1;
 	m_pathfindCurCell.x = m_pathfindCurCell.y = -1;
+	m_holdsPathfindCells = TRUE;	// Tiberium Project @bugfix (4/12) as every ground unit, unless a module says otherwise
 	m_blockedFrames = 0;
 	m_curMaxBlockedSpeed = 0;
 	m_bumpSpeedLimit = FAST_AS_POSSIBLE;

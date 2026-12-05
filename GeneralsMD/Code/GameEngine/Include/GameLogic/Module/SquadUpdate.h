@@ -24,11 +24,15 @@
 // soldier (SquadMemberUpdate) takes the first free Position, turned with the squad, as it joins.
 //   - the squad moved (or attack-moved): each soldier goes (or attack-moves) to its place at the goal,
 //     the formation turned towards it;
-//   - the squad stands: an idle soldier away from its place goes back to it;
+//   - the squad stands: an idle soldier away from its place goes back to it (Tiberium Project, 4/12:
+//     when the pathfinder would take him nearer to it);
 //   - its soldiers fight (their own targets, or the squad's, which SpawnBehavior hands them): they
 //     leave their places, and the squad follows the middle of those fighting when it is farther
 //     than FollowRadius, so they form up round it again once the fight is over.
 // The squad's stance is its soldiers'. Selecting a soldier selects the squad (SquadMemberUpdate).
+// Tiberium Project @bugfix (4/12, 03.10) the squad is no body on the ground: it holds no cells in the
+// pathfinder's map and finds its way as its smallest unit would; its soldiers out of a transport or a
+// building again, it stands among them.
 //
 //
 // Tiberium Project @feature reinforcement (03.01): a squad short of soldiers gets them back, one after another, while it
@@ -144,6 +148,11 @@ public:
 	virtual UpdateSleepTime update() override;
 	/// the squad changed hands (captured, a script): its soldiers go with it
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
+	/// Tiberium Project @bugfix (4/12) the squad is no body on the ground: it takes no cells in the pathfinder's map, where it
+	/// stands or where it goes (it held 5 by 5 in its soldiers' middle, where none of them could stand: 03.10)
+	virtual void onObjectCreated() override;
+	/// (the test) where one of its soldiers would stand now, the squad standing where it is; FALSE: not one of its soldiers
+	Bool getPlaceOf( const Object *member, Coord3D *at ) const;
 
 	/// a soldier joins (SquadMemberUpdate::onEnslave): the first place nobody living holds
 	void addMember( const Object *member );
@@ -197,4 +206,7 @@ private:
 	Int m_rfStatus;										///< (SquadReinforceStatus) what a structure last found
 	UnsignedInt m_rfStatusFrame;			///< when
 	Bool m_rfBegun;										///< the start of this reinforcement was announced
+	/// Tiberium Project @bugfix (4/12) the frame (+1) its soldiers began to come out of a transport or a building: it stands
+	/// among them once they are all out and stand, or 3 s on (0: none)
+	UnsignedInt m_regroupSince;
 };

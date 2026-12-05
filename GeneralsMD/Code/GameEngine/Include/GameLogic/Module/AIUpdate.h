@@ -567,6 +567,12 @@ public:
 	const ICoord2D *getCurPathfindCell() const {return &m_pathfindCurCell;}
 	const ICoord2D *getPathfindGoalCell() const {return &m_pathfindGoalCell;}
 
+	/// Tiberium Project @bugfix (4/12) whether it takes cells in the pathfinder's map where it stands and where it goes, as a
+	/// ground unit does. An object that is no body on the ground takes none (a C&C3 squad: SquadUpdate sets it), so others
+	/// path through it and stand where it is (not saved: its module sets it again as a loaded object is made)
+	Bool holdsPathfindCells() const { return m_holdsPathfindCells; }
+	void setHoldsPathfindCells(Bool holds) { m_holdsPathfindCells = holds; }
+
 	/// Return true if our path has higher priority.
 	Bool hasHigherPathPriority(AIUpdateInterface *otherAI) const;
 	void setFinalPosition(const Coord3D *pos) { m_finalPosition = *pos; m_doFinalPosition = false;}
@@ -772,6 +778,7 @@ private:
 	Real				m_pathExtraDistance;				///< If we are following a waypoint path, there will be extra distance beyond the current path.
 	ICoord2D		m_pathfindGoalCell;					///< Cell we are moving towards.
 	ICoord2D		m_pathfindCurCell;					///< Cell we are currently occupying.
+	Bool				m_holdsPathfindCells;				///< Tiberium Project: FALSE: it takes no cells in the pathfinder's map (not saved)
 	Int					m_blockedFrames;						///< Number of frames we've been blocked.
 	Real				m_curMaxBlockedSpeed;				///< Max speed we can have and not run into blocking things.
 	Real				m_bumpSpeedLimit;						///< Max speed after bumping a unit.

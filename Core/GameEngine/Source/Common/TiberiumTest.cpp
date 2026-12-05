@@ -2207,6 +2207,88 @@ void TiberiumTest::update()
 			if ( who.empty() )
 				log( "frame %d: cover %s: no such object", (int)s_frame, step.arg.c_str() );
 		}
+		else if ( step.action == "cells" && TheGameLogic != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 4/12) "cells=k": the pathfinder's cells the k-th spawned object holds where
+			// it stands and where it goes (the cells round it with it as their unit; 03.10), and its own cell and goal cell;
+			// for a squad (or one of its soldiers) the squad and each soldier, with how far a soldier stands from its place
+			const Int k = atoi( step.arg.c_str() );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			Object *squad = SquadUpdate::getSquadUpdate( obj ) != nullptr ? obj : SquadUpdate::getSquadOf( obj );
+			const SquadUpdate *su = SquadUpdate::getSquadUpdate( squad );
+			std::vector<Object *> who;
+			if ( su != nullptr )
+			{
+				who.push_back( squad );
+				std::vector<Object *> soldiers;
+				su->getSoldiers( soldiers );
+				who.insert( who.end(), soldiers.begin(), soldiers.end() );
+			}
+			else if ( obj != nullptr )
+				who.push_back( obj );
+			Pathfinder *pf = TheAI->pathfinder();
+			for ( size_t i = 0; i < who.size(); ++i )
+			{
+				const Object *o = who[i];
+				const AIUpdateInterface *ai = o->getAI();
+				ICoord2D at;
+				pf->worldToCell( o->getPosition(), &at );
+				const ICoord2D none = { -1, -1 };
+				const ICoord2D cur = ai != nullptr ? *ai->getCurPathfindCell() : none;
+				const ICoord2D goal = ai != nullptr ? *ai->getPathfindGoalCell() : none;
+				// (round where it stands and round its goal cell: a goal may be far off)
+				Int pos = 0, goals = 0;
+				const ICoord2D centers[2] = { at, goal };
+				for ( Int c = 0; c < 2; ++c )
+				{
+					if ( centers[c].x < 0 || ( c == 1 && abs( goal.x - at.x ) <= 16 && abs( goal.y - at.y ) <= 16 ) )
+						continue;
+					for ( Int x = centers[c].x - 8; x <= centers[c].x + 8; ++x )
+						for ( Int y = centers[c].y - 8; y <= centers[c].y + 8; ++y )
+						{
+							PathfindCell *cell = pf->getCell( o->getLayer(), x, y );
+							if ( cell == nullptr )
+								continue;
+							pos += cell->getPosUnit() == o->getID() ? 1 : 0;
+							goals += cell->getGoalUnit() == o->getID() ? 1 : 0;
+						}
+				}
+				char place[64] = "";
+				Coord3D spot;
+				if ( su != nullptr && o != squad && su->getPlaceOf( o, &spot ) )
+				{
+					const Real dx = spot.x - o->getPosition()->x, dy = spot.y - o->getPosition()->y;
+					snprintf( place, sizeof( place ), "; %.1f from its place %.1f %.1f", WWMath::Sqrt( dx * dx + dy * dy ), spot.x, spot.y );
+				}
+				log( "frame %d: cells #%u %s at %.1f %.1f (cell %d %d): holds %d where it stands, %d as its goal; its cell %d %d, goal cell %d %d%s; AI state %d%s%s%s%s",
+					(int)s_frame, (unsigned)o->getID(), o->getTemplate()->getName().str(), o->getPosition()->x, o->getPosition()->y,
+					(int)at.x, (int)at.y, (int)pos, (int)goals, (int)cur.x, (int)cur.y, (int)goal.x, (int)goal.y,
+					ai != nullptr && !ai->holdsPathfindCells() ? "; holds none by its module" : "", ai != nullptr ? (int)ai->getAIStateType() : -1,
+					ai != nullptr && ai->isIdle() ? ", idle" : "", ai != nullptr && ai->isMoving() ? ", moving" : "",
+					ai != nullptr && ai->isBlockedAndStuck() ? ", stuck" : "", place );
+				if ( ai != nullptr && !ai->isIdle() )
+				{
+					// (moving: its goal, its path's end and how far that is, against its locomotor's close-enough distance)
+					AIUpdateInterface *mai = who[i]->getAI();
+					PathNode *end = mai->getPath() != nullptr ? mai->getPath()->getLastNode() : nullptr;
+					const Coord3D *g = ai->getGoalPosition();
+					Real dx = 0.0f, dy = 0.0f;
+					if ( end != nullptr )
+					{
+						dx = end->getPosition()->x - o->getPosition()->x;
+						dy = end->getPosition()->y - o->getPosition()->y;
+					}
+					log( "frame %d: cells #%u: goal %.1f %.1f; %s; path's end %.1f %.1f, %.1f off (close enough %.1f); heading %s; blocked %d frames",
+						(int)s_frame, (unsigned)o->getID(), g != nullptr ? g->x : 0.0f, g != nullptr ? g->y : 0.0f,
+						ai->isWaitingForPath() ? "waiting for a path" : end != nullptr ? "on a path" : "no path",
+						end != nullptr ? end->getPosition()->x : 0.0f, end != nullptr ? end->getPosition()->y : 0.0f, WWMath::Sqrt( dx * dx + dy * dy ),
+						ai->getCurLocomotor() != nullptr ? ai->getCurLocomotor()->getCloseEnoughDist() : 0.0f,
+						ai->isHeadingForPosition() ? "for a position" : "for none", (int)ai->getNumFramesBlocked() );
+				}
+			}
+			if ( who.empty() )
+				log( "frame %d: cells %s: no such object", (int)s_frame, step.arg.c_str() );
+		}
 #endif
 		else if ( step.action == "foe" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{

@@ -47,22 +47,27 @@ namespace
 {
 	const UnsignedInt LOOK_EVERY = 5;		///< frames between the squad's looks at its soldiers (6 a second)
 
-	// Tiberium Project @bugfix (4/12) a standing soldier is sent back to his place only where he can stand: a place inside a
-	// structure, on a cliff, or where another unit stands or is going (a soldier in cover beside a building) had him ordered
-	// there again every look, getting nowhere (found with infantry cover, 08.24)
-	Bool canStandAt( const Object *member, const Coord3D &at )
+	Real dist2D( const Coord3D &a, const Coord3D &b )
 	{
-		const AIUpdateInterface *ai = member->getAI();
+		const Real dx = a.x - b.x, dy = a.y - b.y;
+		return WWMath::Sqrt( dx * dx + dy * dy );	// Tiberium Project @tweak (4/12) WWMath's, as logic math must be (was sqrtf)
+	}
+
+	// Tiberium Project @bugfix (4/12) a standing soldier is sent back to his place only when the pathfinder would take him
+	// nearer to it (by half a cell at least). A place inside a structure, on a cliff, or where another unit stands or is going
+	// (a soldier in cover beside a building; a comrade: the places lie closer together than a soldier's two cells) is moved
+	// by the pathfinder to where he already stands: he was ordered there again every look, never idle, so never taking cover
+	// and never answering fire by himself (found with infantry cover, 08.24, and the squad's cells, 03.10; this replaces the
+	// first check, of the place's one cell, which let a comrade's footprint through)
+	Bool isWorthSending( Object *member, const Coord3D &at )
+	{
+		AIUpdateInterface *ai = member->getAI();
 		if( TheAI == nullptr || TheAI->pathfinder() == nullptr || ai == nullptr )
 			return TRUE;
-		Pathfinder *pf = TheAI->pathfinder();
-		PathfindCell *cell = pf->getCell( member->getLayer(), &at );
-		if( cell == nullptr || !pf->validMovementPosition( member->getCrusherLevel() > 0, ai->getLocomotorSet().getValidSurfaces(), cell ) )
+		Coord3D dest = at;
+		if( !TheAI->pathfinder()->adjustDestination( member, ai->getLocomotorSet(), &dest ) )
 			return FALSE;
-		const ObjectID id = member->getID();
-		const ObjectID goal = cell->getGoalUnit();
-		const ObjectID there = cell->getPosUnit();
-		return ( goal == INVALID_ID || goal == id ) && ( there == INVALID_ID || there == id );
+		return dist2D( dest, at ) + 0.5f * PATHFIND_CELL_SIZE_F < dist2D( *member->getPosition(), at );
 	}
 
 	NameKeyType squadKey()
@@ -75,12 +80,6 @@ namespace
 	{
 		static const NameKeyType key = NAMEKEY( "SquadMemberUpdate" );
 		return key;
-	}
-
-	Real dist2D( const Coord3D &a, const Coord3D &b )
-	{
-		const Real dx = a.x - b.x, dy = a.y - b.y;
-		return sqrtf( dx * dx + dy * dy );
 	}
 
 	/// a state the squad's soldiers fight in by themselves (the squad's own attack is theirs: SpawnBehavior)
@@ -117,6 +116,7 @@ SquadUpdate::SquadUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateM
 	m_rfStatus = REINFORCE_FULL;
 	m_rfStatusFrame = 0;
 	m_rfBegun = FALSE;
+	m_regroupSince = 0;
 	// (the squads spread their looks over the frames by their IDs)
 	setWakeFrame( getObject(), UPDATE_SLEEP( 1 + ( (UnsignedInt)getObject()->getID() % LOOK_EVERY ) ) );
 }
@@ -458,6 +458,7 @@ UpdateSleepTime SquadUpdate::update()
 		}
 	if( inside != nullptr )
 	{
+		m_regroupSince = 0;	// Tiberium Project
 		if( me->isSelectable() )
 		{
 			TheGameLogic->deselectObject( me, PLAYERMASK_ALL, TRUE );
@@ -470,7 +471,10 @@ UpdateSleepTime SquadUpdate::update()
 		return UPDATE_SLEEP( LOOK_EVERY );
 	}
 	if( alive > 0 && !me->isSelectable() && me->getTemplate()->isKindOf( KINDOF_SELECTABLE ) )
+	{
 		me->setSelectable( TRUE );
+		m_regroupSince = TheGameLogic->getFrame() + 1;	// Tiberium Project @bugfix (4/12) (below; 0: none)
+	}
 	if( alive == 0 )
 		return UPDATE_SLEEP( LOOK_EVERY );
 
@@ -494,6 +498,7 @@ UpdateSleepTime SquadUpdate::update()
 		|| state == AI_FOLLOW_WAYPOINT_PATH_AS_INDIVIDUALS_EXACT || state == AI_FOLLOW_EXITPRODUCTION_PATH ) && ai->getGoalPosition() != nullptr;
 	if( moving )
 	{
+		m_regroupSince = 0;	// Tiberium Project: sent off, it does not stop to stand among its soldiers
 		const Coord3D goal = *ai->getGoalPosition();
 		if( !m_hadGoal || dist2D( goal, m_lastGoal ) > 1.0f )
 		{
@@ -531,6 +536,7 @@ UpdateSleepTime SquadUpdate::update()
 	m_hadGoal = FALSE;
 	if( isFightState( state ) )
 	{
+		m_regroupSince = 0;	// Tiberium Project
 		// the squad told to attack (by a script, its AI team or the player): its soldiers take on what it was told to, and the
 		// squad itself stands (it follows them, below), so that it never walks itself into its target
 		Object *victim = ai->getGoalObject();
@@ -630,6 +636,39 @@ UpdateSleepTime SquadUpdate::update()
 		return UPDATE_SLEEP( LOOK_EVERY );
 	}
 	m_selfMove = FALSE;
+	// Tiberium Project @bugfix (4/12) out of a transport or a building again: once all its soldiers are out and stand (or
+	// are out for 3 s), the squad stands among them. It stood where the transport was, its places under the transport, so
+	// none of its soldiers went back to his place (they stood where they got out)
+	if( m_regroupSince != 0 )
+	{
+		const Bool waited = TheGameLogic->getFrame() >= m_regroupSince + 3 * LOGICFRAMES_PER_SECOND;
+		Bool settled = TRUE;
+		Coord3D middle;
+		middle.zero();
+		for( size_t k = 0; k < m_members.size() && settled; ++k )
+		{
+			Object *m = m_members[k] != INVALID_ID ? TheGameLogic->findObjectByID( m_members[k] ) : nullptr;
+			if( m == nullptr || m->isEffectivelyDead() || m->getAI() == nullptr )
+				continue;
+			if( m->getContainedBy() != nullptr || ( !waited && !m->getAI()->isIdle() ) )
+				settled = FALSE;
+			else
+			{
+				middle.x += m->getPosition()->x;
+				middle.y += m->getPosition()->y;
+				middle.z += m->getPosition()->z;
+			}
+		}
+		if( settled )
+		{
+			middle.scale( 1.0f / (Real)alive );
+			me->setPosition( &middle );
+			m_regroupSince = 0;
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: squad %s #%u: out again, stands among its %d soldiers at %.0f %.0f", TheGameLogic->getFrame(),
+					me->getTemplate()->getName().str(), (unsigned)me->getID(), (int)alive, middle.x, middle.y );
+		}
+	}
 	const Real c = WWMath::CosTrig( me->getOrientation() ), s = WWMath::SinTrig( me->getOrientation() );
 	for( size_t k = 0; k < members.size(); ++k )
 	{
@@ -638,7 +677,7 @@ UpdateSleepTime SquadUpdate::update()
 		if( mai == nullptr || !mai->isIdle() || FindCoverBehavior::isTakingCover( members[k] ) )
 			continue;
 		Coord3D at = placeAt( (Int)k, pos, c, s );
-		if( dist2D( at, *members[k]->getPosition() ) > d->m_slotTolerance && canStandAt( members[k], at ) )
+		if( dist2D( at, *members[k]->getPosition() ) > d->m_slotTolerance && isWorthSending( members[k], at ) )
 			mai->aiMoveToPosition( &at, CMD_FROM_AI );
 	}
 	return UPDATE_SLEEP( LOOK_EVERY );
@@ -659,6 +698,32 @@ void SquadUpdate::onCapture( Player * /*oldOwner*/, Player * /*newOwner*/ )
 }
 
 //-------------------------------------------------------------------------------------------------
+void SquadUpdate::onObjectCreated()
+{
+	// Tiberium Project @bugfix (4/12) (made and loaded alike: a loaded squad is made again before its state is read)
+	Object *me = getObject();
+	AIUpdateInterface *ai = me->getAIUpdateInterface();
+	if( ai == nullptr )
+		return;
+	ai->setHoldsPathfindCells( FALSE );
+	if( TheAI != nullptr && TheAI->pathfinder() != nullptr )
+		TheAI->pathfinder()->removeUnitFromPathfindMap( me );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool SquadUpdate::getPlaceOf( const Object *member, Coord3D *at ) const
+{
+	const Object *me = getObject();
+	for( size_t k = 0; member != nullptr && k < m_members.size(); ++k )
+		if( m_members[k] == member->getID() )
+		{
+			*at = placeAt( (Int)k, *me->getPosition(), WWMath::CosTrig( me->getOrientation() ), WWMath::SinTrig( me->getOrientation() ) );
+			return TRUE;
+		}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void SquadUpdate::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
@@ -668,10 +733,11 @@ void SquadUpdate::crc( Xfer *xfer )
 // Version Info:
 // 1: Initial version
 // 2: Tiberium Project @feature reinforcement: the structure reinforcing it, its progress and status
+// 3: Tiberium Project @bugfix (4/12) when its soldiers came out of a transport or a building, to stand among them
 //-------------------------------------------------------------------------------------------------
 void SquadUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -699,6 +765,8 @@ void SquadUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_rfStatusFrame );
 		xfer->xferBool( &m_rfBegun );
 	}
+	if( version >= 3 )
+		xfer->xferUnsignedInt( &m_regroupSince );
 }
 
 //-------------------------------------------------------------------------------------------------
