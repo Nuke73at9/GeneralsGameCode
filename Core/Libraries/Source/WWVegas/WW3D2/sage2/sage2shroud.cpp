@@ -381,23 +381,25 @@ void Sage2ShroudClass::Apply(CameraClass& camera)
 	const float depthRange = view.MaxZ - view.MinZ;
 	constants[4][0] = depthRange > 0.0f ? 1.0f / depthRange : 1.0f;
 	constants[4][1] = depthRange > 0.0f ? -view.MinZ / depthRange : 0.0f;
-	// as Zero Hour maps the world onto its shroud texture: cell (0, 0) at texel (1, 1)
+	// as Zero Hour maps the world onto its shroud texture: cell (0, 0) at texel (1, 1). (Tiberium Project @bugfix
+	// each offset pair is stored v, u and read through the .wzyx swizzle: ps_2_0 has no .zwzw, and Direct3D 9
+	// refused the shader)
 	constants[5][0] = 1.0f / (s_cellWidth * (float)s_width);
 	constants[5][1] = 1.0f / (s_cellHeight * (float)s_height);
-	constants[5][2] = 1.0f / (float)s_width;
-	constants[5][3] = 1.0f / (float)s_height;
+	constants[5][2] = 1.0f / (float)s_height;
+	constants[5][3] = 1.0f / (float)s_width;
 	const double seconds = (double)WW3D::Get_Sync_Time() * 0.001;
 	constants[6][0] = constants[6][1] = CLOUD_TILING;
-	constants[6][2] = -(float)fmod(seconds * CLOUD_SPEED_A, 1.0);
+	constants[6][3] = -(float)fmod(seconds * CLOUD_SPEED_A, 1.0);
 	constants[7][0] = constants[7][1] = CLOUD_TILING;
-	constants[7][2] = -(float)fmod(seconds * CLOUD_SPEED_B, 1.0);
+	constants[7][3] = -(float)fmod(seconds * CLOUD_SPEED_B, 1.0);
 	for (int i = 0; i < 3; ++i)
 	{
 		constants[8][i] = COLOR_A * CLOUD_BRIGHTNESS;
 		constants[9][i] = COLOR_B * CLOUD_BRIGHTNESS;
 	}
-	Border_Curve(s_mapWidth, s_mapBorder, s_cellWidth, constants[10][0], constants[10][2]);
-	Border_Curve(s_mapHeight, s_mapBorder, s_cellHeight, constants[10][1], constants[10][3]);
+	Border_Curve(s_mapWidth, s_mapBorder, s_cellWidth, constants[10][0], constants[10][3]);
+	Border_Curve(s_mapHeight, s_mapBorder, s_cellHeight, constants[10][1], constants[10][2]);
 	constants[11][0] = BORDER_INNER;
 	constants[11][1] = 1.0f;
 	constants[11][2] = -1.0f / CLEAR_FROM;
