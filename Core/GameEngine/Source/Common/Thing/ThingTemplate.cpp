@@ -953,11 +953,13 @@ void ArmorTemplateSet::parseArmorTemplateSet( INI* ini )
 #if RTS_ZEROHOUR
 //-------------------------------------------------------------------------------------------------
 /** Tiberium Project @feature (14.03) "EvaEvent = DIE_ENEMY EnemyCrawlerDestroyed": an object's own announcement for a type
-	of news (SAGE's EvaEntry: dieOwner, dieAlly, dieEnemy, damagedOwner, genericallyCreated; and its decommission) */
+	of news (SAGE's EvaEntry: dieOwner, dieAlly, dieEnemy, damagedOwner, genericallyCreated, enemyObjectSighted; and its
+	decommission) */
 //-------------------------------------------------------------------------------------------------
 void ThingTemplate::parseEvaEvent( INI* ini, void *instance, void * /*store*/, const void * /*userData*/ )
 {
-	static const char *const s_types[] = { "DIE_OWNER", "DIE_ALLY", "DIE_ENEMY", "DAMAGED_OWNER", "CREATED", "DECOMMISSIONED", nullptr };
+	static const char *const s_types[] = { "DIE_OWNER", "DIE_ALLY", "DIE_ENEMY", "DAMAGED_OWNER", "CREATED", "DECOMMISSIONED", "ENEMY_SIGHTED",
+		nullptr };
 	static_assert( ARRAY_SIZE( s_types ) == OBJECT_EVA_COUNT + 1, "Incorrect array size" );
 	ThingTemplate *self = (ThingTemplate *)instance;
 	const Int type = INI::scanIndexList( ini->getNextToken(), s_types );

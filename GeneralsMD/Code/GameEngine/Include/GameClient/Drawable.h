@@ -786,6 +786,7 @@ private:
 	Bool m_hiddenByStealth;			///< drawable is hidden due to stealth
 	Bool m_instanceIsIdentity;	///< If true, instance matrix can be skipped
 	Bool m_drawableFullyObscuredByShroud;	///<drawable is hidden by shroud/fog
+	UnsignedInt m_madeFrame;	///< Tiberium Project @feature (14.03) the logic frame the drawable was made in (its first reveal, not a sighting)
   Bool m_ambientSoundEnabled;
   Bool m_ambientSoundEnabledFromScript;
 

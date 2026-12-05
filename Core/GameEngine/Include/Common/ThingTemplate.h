@@ -653,6 +653,7 @@ public:
 		OBJECT_EVA_DAMAGED_OWNER,		///< the player's own under attack, with the radar's warning (damagedOwner)
 		OBJECT_EVA_CREATED,					///< the player's own made, or out of its arrival's pod (genericallyCreated)
 		OBJECT_EVA_DECOMMISSIONED,	///< the player's own decommissioned (C&C4's RecycleLifetimeUpdate EvaEvent)
+		OBJECT_EVA_ENEMY_SIGHTED,		///< an enemy's come into the player's sight (enemyObjectSighted)
 		OBJECT_EVA_COUNT
 	};
 	enum { OBJECT_EVA_HEALTH_COUNT = 2 };

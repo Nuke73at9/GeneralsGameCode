@@ -124,6 +124,11 @@ enum EvaMessage CPP_11(: Int)
 	EVA_ControlNodeGained,
 	EVA_ControlNodeLost,
 	EVA_EnemyStealthUnitDiscovered,
+	// Tiberium Project @feature (14.03) an enemy's object come into sight (C&C4's enemyObjectSighted: ThingTemplate EvaEvent
+	// ENEMY_SIGHTED)
+	EVA_GenericEnemyUnitSighted,
+	EVA_EnemyCommandoDetected,
+	EVA_EnemyCrawlerDetected,
 
 	EVA_COUNT,
 	EVA_FIRST = 0,

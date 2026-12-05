@@ -118,6 +118,9 @@ const char *const TheEvaMessageNames[] =
 	"CONTROLNODEGAINED",
 	"CONTROLNODELOST",
 	"ENEMYSTEALTHUNITDISCOVERED",
+	"GENERICENEMYUNITSIGHTED",	// Tiberium Project @feature (14.03) an enemy's object come into sight
+	"ENEMYCOMMANDODETECTED",
+	"ENEMYCRAWLERDETECTED",
 
 	//****************************************************************************
 	//Kris: Don't forget to add another handler below -- it's ghey-ly implemented.
@@ -206,6 +209,9 @@ const ShouldPlayFunc Eva::s_shouldPlayFuncs[] =
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,	// Tiberium Project @feature (14.03) an enemy's object come into sight
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,
 };

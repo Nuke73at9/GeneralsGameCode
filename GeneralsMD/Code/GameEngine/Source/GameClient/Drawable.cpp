@@ -77,6 +77,7 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/DrawGroupInfo.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameClient/GameClient.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/InGameUI.h"
@@ -516,6 +517,7 @@ Drawable::Drawable( const ThingTemplate *thingTemplate, DrawableStatusBits statu
 	m_hiddenByStealth = false;
 	m_secondMaterialPassOpacity = 0.0f;
 	m_drawableFullyObscuredByShroud = false;
+	m_madeFrame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0;	// Tiberium Project (14.03)
 
   m_receivesDynamicLights = TRUE; // a good default... overridden by one of my draw modules if at all
 
@@ -1003,6 +1005,23 @@ void Drawable::setFullyObscuredByShroud(Bool fullyObscured)
 			(*dm)->setFullyObscuredByShroud(fullyObscured);
 		}
 		m_drawableFullyObscuredByShroud = fullyObscured;
+
+		// Tiberium Project @feature (14.03) an enemy's object come out of the fog into the player's sight: its own
+		// announcement (C&C4's enemyObjectSighted: an enemy unit, commando or Crawler sighted), never for one the player
+		// cannot see for its stealth, nor on a game's first frames. An object is shrouded until the partition has placed
+		// it in its cells (the logic frame it is made in, or the next), so a reveal then is one made in sight (produced
+		// there, a Crawler's other form), not one come into it
+		const Object *obj = getObject();
+		if (!fullyObscured && obj != nullptr && TheEva != nullptr && TheGameLogic != nullptr && TheGameLogic->getFrame() > 1
+			&& TheGameLogic->getFrame() > m_madeFrame + 1)
+		{
+			const Int sighted = obj->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_ENEMY_SIGHTED );
+			const Player *viewer = rts::getObservedOrLocalPlayer();
+			if (sighted != EVA_Invalid && viewer != nullptr && !obj->isEffectivelyDead()
+				&& viewer->getRelationship( obj->getTeam() ) == ENEMIES
+				&& !( obj->testStatus( OBJECT_STATUS_STEALTHED ) && !obj->testStatus( OBJECT_STATUS_DETECTED ) ))
+				TheEva->setShouldPlay( (EvaMessage)sighted );
+		}
 	}
 }
 
