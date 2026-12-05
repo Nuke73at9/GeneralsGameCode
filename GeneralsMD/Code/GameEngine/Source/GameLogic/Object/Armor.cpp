@@ -82,6 +82,7 @@ void ArmorTemplate::clear()
 	m_sideDamageScalar = 1.0f;
 	m_rearDamageScalar = 1.0f;
 	m_counteredBy = 0;
+	m_resists = 0;	// Tiberium Project @feature (14.01)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -224,6 +225,7 @@ const ArmorTemplate* ArmorStore::findArmorTemplate(const char* name) const
 		{ "SideDamageScalar", INI::parsePercentToReal, nullptr, offsetof(ArmorTemplate, m_sideDamageScalar) },	// Tiberium Project
 		{ "RearDamageScalar", INI::parsePercentToReal, nullptr, offsetof(ArmorTemplate, m_rearDamageScalar) },	// Tiberium Project
 		{ "CounteredBy", INI::parseBitString32, TheWeaponCounterCategoryNames, offsetof(ArmorTemplate, m_counteredBy) },	// Tiberium Project
+		{ "Resists", INI::parseBitString32, TheWeaponCounterCategoryNames, offsetof(ArmorTemplate, m_resists) },	// Tiberium Project @feature (14.01)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 

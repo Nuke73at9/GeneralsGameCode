@@ -780,6 +780,20 @@ Bool WeaponTemplate::isStrongCounterAgainst(const Object *victim) const
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (14.01) C&C4's weak counters (CombatChain WeakCounterArmor): the victim wears an armour that resists
+// its kind of weapon (its CounterCategory among the armour's Resists: a gun at heavy armour, a laser at light); for the
+// mismatch voice
+//-------------------------------------------------------------------------------------------------
+Bool WeaponTemplate::isWeakCounterAgainst(const Object *victim) const
+{
+	if (m_counterCategory < 0 || victim == nullptr)
+		return false;
+	const BodyModuleInterface *body = victim->getBodyModule();
+	const ArmorTemplate *armor = body != nullptr ? body->getCurrentArmorTemplate() : nullptr;
+	return armor != nullptr && (armor->m_resists & (1u << m_counterCategory)) != 0;
+}
+
+//-------------------------------------------------------------------------------------------------
 // Tiberium Project @feature
 Bool WeaponTemplate::isVictimKindAllowed(const Object *victim) const
 {

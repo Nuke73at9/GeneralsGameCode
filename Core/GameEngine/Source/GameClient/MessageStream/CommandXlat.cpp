@@ -551,6 +551,41 @@ static const AudioEventRTS *retreatVoiceOf( const Object *obj, const ThingTempla
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (14.01) C&C4's and Kane's Wrath's attack voices by what is attacked, the unit's per-unit ones:
+	what its weapon is weak against (VoiceAttackMismatch: C&C4's combat chain, the target's armour Resists the weapon's
+	category; C&C4's units have one mismatch voice each, for light, medium or heavy targets), then a structure
+	(VoiceAttackGarrisonedStructure with units inside it, else VoiceAttackStructure); nullptr for none. Read only, on the
+	client. */
+static const AudioEventRTS *attackVoiceOf( Object *obj, const ThingTemplate *templ, const Object *target )
+{
+#if RTS_ZEROHOUR
+	if (obj == nullptr || target == nullptr)
+		return nullptr;
+	const Weapon *weapon = obj->getCurrentWeapon();
+	if (weapon != nullptr && weapon->getTemplate() != nullptr && weapon->getTemplate()->isWeakCounterAgainst(target))
+	{
+		const AudioEventRTS *voice = templ->getPerUnitSound("VoiceAttackMismatch");
+		if (voice != nullptr && !voice->getEventName().isEmpty())
+			return voice;
+	}
+	if (target->isKindOf(KINDOF_STRUCTURE))
+	{
+		const ContainModuleInterface *contain = target->getContain();
+		if (contain != nullptr && contain->isGarrisonable() && contain->getContainCount() > 0)
+		{
+			const AudioEventRTS *voice = templ->getPerUnitSound("VoiceAttackGarrisonedStructure");
+			if (voice != nullptr && !voice->getEventName().isEmpty())
+				return voice;
+		}
+		const AudioEventRTS *voice = templ->getPerUnitSound("VoiceAttackStructure");
+		if (voice != nullptr && !voice->getEventName().isEmpty())
+			return voice;
+	}
+#endif
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type msgType, PickAndPlayInfo *info )
 {
 	if (!list)
@@ -813,6 +848,14 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 						soundToPlayPtr = templ->getVoiceAttackAir();
 					else
 						soundToPlayPtr = templ->getVoiceAttack();
+
+					// Tiberium Project @feature (14.01) an attack order's voice by what is attacked, when the unit has one
+					if( msgType == GameMessage::MSG_DO_ATTACK_OBJECT )
+					{
+						const AudioEventRTS *special = attackVoiceOf( obj, templ, target );
+						if( special != nullptr )
+							soundToPlayPtr = special;
+					}
 
 					objectWithSound = obj;
 				}

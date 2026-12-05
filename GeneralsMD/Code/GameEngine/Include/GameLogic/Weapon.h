@@ -503,6 +503,7 @@ public:
 	/// Tiberium Project @feature whether the victim's armour is one its kind of weapon counters (C&C4's CombatChain: its
 	/// CounterCategory among the armour's CounteredBy)
 	Bool isStrongCounterAgainst(const Object *victim) const;
+	Bool isWeakCounterAgainst(const Object *victim) const;	///< Tiberium Project @feature (14.01) the victim's armour resists its category
 	/// Tiberium Project @feature (11.26) its kind of weapon (CounterCategory: an index of TheWeaponCounterCategoryNames; -1: none)
 	Int getCounterCategory() const { return m_counterCategory; }
 	const AsciiString& getLaserBoneName() const { return m_laserBoneName; }

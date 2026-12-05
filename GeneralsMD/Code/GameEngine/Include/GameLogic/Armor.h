@@ -77,6 +77,7 @@ public:
 	Real						m_sideDamageScalar;		///< Tiberium Project: hits from the sides
 	Real						m_rearDamageScalar;		///< Tiberium Project: hits from behind
 	UnsignedInt			m_counteredBy;				///< Tiberium Project: the weapon categories strong against it (CounteredBy: bits of TheWeaponCounterCategoryNames)
+	UnsignedInt			m_resists;						///< Tiberium Project @feature (14.01) the weapon categories weak against it (Resists: C&C4's CombatChain WeakCounterArmor; the mismatch voice)
 
 protected:
 
