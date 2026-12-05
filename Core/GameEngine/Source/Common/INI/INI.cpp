@@ -158,6 +158,8 @@ static const BlockParse theTypeTable[] =
 	{ "TiberiumGameData",               INI::parseTiberiumGameDataDefinition },
 	// Tiberium Project @feature C&C4's dynamic music (TiberiumMusic), with the music tracks
 	{ "TiberiumMusic",                  INI::parseTiberiumMusicDefinition },
+	// Tiberium Project @feature (08.25) SAGE's large group audio: a group's crowd chatter (Data\INI\LargeGroupAudio)
+	{ "LargeGroupAudioMap",             INI::parseLargeGroupAudioMapDefinition },
 #endif
 	{ "Upgrade",                        INI::parseUpgradeDefinition },
 	{ "Video",                          INI::parseVideoDefinition },

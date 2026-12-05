@@ -63,6 +63,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/DrawGroupInfo.h"
 #include "GameClient/Eva.h"
+#include "GameClient/LargeGroupAudio.h"	// Tiberium Project (08.25)
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/GraphDraw.h"
@@ -242,6 +243,10 @@ GameClient::~GameClient()
 
 	delete TheEva;
 	TheEva = nullptr;
+
+	// Tiberium Project @feature (08.25) the group sounds
+	delete TheLargeGroupAudio;
+	TheLargeGroupAudio = nullptr;
 
 	delete TheSnowManager;
 	TheSnowManager = nullptr;
@@ -455,6 +460,11 @@ void GameClient::init()
 	TheEva->init();
  	TheEva->setName("TheEva");
 
+	// Tiberium Project @feature (08.25) the group sounds: a mod's Data\INI\LargeGroupAudio
+	TheLargeGroupAudio = MSGNEW("GameClientSubsystem") LargeGroupAudio;
+	TheLargeGroupAudio->init();
+	TheLargeGroupAudio->setName("TheLargeGroupAudio");
+
 	TheDisplayStringManager->postProcessLoad();
 
 	TheSnowManager = createSnowManager();
@@ -500,6 +510,8 @@ void GameClient::reset()
 	TheRayEffects->reset();
 	TheVideoPlayer->reset();
 	TheEva->reset();
+	if (TheLargeGroupAudio)
+		TheLargeGroupAudio->reset();	// Tiberium Project (08.25)
 	if (TheSnowManager)
 		TheSnowManager->reset();
 
@@ -719,6 +731,10 @@ void GameClient::update()
 			draw = next;
 		}
 	}
+
+	// Tiberium Project @feature (08.25) the group sounds, after the drawables' shroud is current
+	if (TheLargeGroupAudio)
+		TheLargeGroupAudio->UPDATE();
 
 #if defined(RTS_DEBUG)
 	// need to draw the first frame, then don't draw again until TheGlobalData->m_noDraw

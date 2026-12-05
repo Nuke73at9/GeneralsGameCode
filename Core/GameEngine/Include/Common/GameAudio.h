@@ -204,6 +204,10 @@ class AudioManager : public SubsystemInterface
 		/// streamed, another format, or a device without it): the caller then plays it when the piece ends
 		virtual Bool setMusicFollowUp( AudioHandle handle, const AsciiString &eventName, Bool loop );
 
+		/// Tiberium Project @feature (08.25) moves a playing positional sound (a group's crowd chatter follows its group).
+		/// FALSE where it is not playing or not positional, or the device can't; client only, never for game logic
+		virtual Bool setPlayingAudioPosition( AudioHandle handle, const Coord3D *pos );
+
 		// Device Dependent open and close functions
 		virtual void openDevice() = 0;
 		virtual void closeDevice() = 0;

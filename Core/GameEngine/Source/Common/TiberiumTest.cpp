@@ -98,6 +98,7 @@
 #if RTS_ZEROHOUR
 #include "GameClient/TiberiumStartView.h"
 #include "GameClient/TiberiumZoneView.h"
+#include "GameClient/LargeGroupAudio.h"	// Tiberium Project (08.25)
 #include "GameClient/TiberiumMinimap.h"
 #include "Common/GameUtility.h"
 #include "Common/Radar.h"
@@ -2895,6 +2896,22 @@ void TiberiumTest::update()
 			char what[4000];
 			TiberiumHUD::auditLayout( what, sizeof( what ) );
 			log( "frame %d: ui: hud audit: %s", (int)s_frame, what );
+		}
+#endif
+#if RTS_ZEROHOUR
+		else if ( step.action == "groupaudio" )
+		{
+			// Tiberium Project @feature (08.25, the test) "groupaudio": each group sound playing, its map, cell and place
+			std::vector<AsciiString> lines;
+			Int maps = 0, sounds = 0;
+			if ( TheLargeGroupAudio != nullptr )
+			{
+				TheLargeGroupAudio->describe( lines );
+				TheLargeGroupAudio->countDefinitions( maps, sounds );
+			}
+			log( "frame %d: ui: groupaudio: %d playing (%d maps, %d sounds)", (int)s_frame, (int)lines.size(), maps, sounds );
+			for ( size_t i = 0; i < lines.size(); ++i )
+				log( "frame %d: ui: groupaudio:   %s", (int)s_frame, lines[i].str() );
 		}
 #endif
 		else if ( step.action == "music" )

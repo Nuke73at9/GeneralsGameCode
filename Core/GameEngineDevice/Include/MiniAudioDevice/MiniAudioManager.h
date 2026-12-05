@@ -135,6 +135,7 @@ public:
 	///< Return whether the current audio is playing or not.
 	///< NOTE NOTE NOTE !!DO NOT USE THIS IN FOR GAMELOGIC PURPOSES!! NOTE NOTE NOTE
 	virtual Bool isCurrentlyPlaying(AudioHandle handle);
+	virtual Bool setPlayingAudioPosition(AudioHandle handle, const Coord3D *pos) override;	///< Tiberium Project @feature (08.25)
 	virtual Real getPlayingSeconds(AudioHandle handle, Bool *inFollowUp = nullptr) override;	///< Tiberium Project @feature the sound's cursor
 	virtual Bool setMusicFollowUp(AudioHandle handle, const AsciiString &eventName, Bool loop) override;	///< Tiberium Project @feature (4/12)
 

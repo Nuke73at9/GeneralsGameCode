@@ -59,6 +59,7 @@ static PoolSizeRec PoolSizes[] =
 	{ "SwayClientUpdate", 32, 32 },
 	{ "BeaconClientUpdate", 64, 32 },
 	{ "ConditionSoundClientUpdate", 512, 128 },	// Tiberium Project
+	{ "LargeGroupAudioClientUpdate", 512, 256 },	// Tiberium Project (08.25)
 	{ "AIGroupPool", 64, 32 },
 	{ "AIDockMachinePool", 256, 32 },
 	{ "AIGuardMachinePool", 32, 32 },

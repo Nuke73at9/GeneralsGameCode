@@ -1528,6 +1528,36 @@ Bool MilesAudioManager::isCurrentlyPlaying( AudioHandle handle )
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (08.25) a playing positional sound moved: the device takes its event's place every frame
+// (getCurrentPositionFromEvent), so the event's own place is all there is to change
+Bool MilesAudioManager::setPlayingAudioPosition(AudioHandle handle, const Coord3D *pos)
+{
+	if (pos == nullptr)
+		return FALSE;
+	for (std::list<PlayingAudio *>::iterator it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ++it) {
+		PlayingAudio *playing = *it;
+		if (playing && playing->m_audioEventRTS && playing->m_audioEventRTS->getPlayingHandle() == handle) {
+			if (!playing->m_audioEventRTS->isPositionalAudio())
+				return FALSE;
+			playing->m_audioEventRTS->setPosition(pos);
+			return TRUE;
+		}
+	}
+
+	// (a sound asked for this frame, not playing yet: its event takes the place, as it was to start there)
+	for (std::list<AudioRequest *>::iterator ait = m_audioRequests.begin(); ait != m_audioRequests.end(); ++ait) {
+		AudioRequest *req = *ait;
+		if (req && req->m_pendingEvent && req->m_pendingEvent->getPlayingHandle() == handle) {
+			if (!req->m_pendingEvent->isPositionalAudio())
+				return FALSE;
+			req->m_pendingEvent->setPosition(pos);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void MilesAudioManager::notifyOfAudioCompletion( UnsignedInt handle, UnsignedInt flags )
 {
 	PlayingAudio *playing = findPlayingAudioFrom(handle, flags);

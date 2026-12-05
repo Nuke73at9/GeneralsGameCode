@@ -683,6 +683,13 @@ Bool AudioManager::setMusicFollowUp( AudioHandle, const AsciiString &, Bool )
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (08.25) a device that can't move a playing sound
+Bool AudioManager::setPlayingAudioPosition( AudioHandle, const Coord3D * )
+{
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 UnsignedInt AudioManager::translateSpeakerTypeToUnsignedInt( const AsciiString& speakerType )
 {
 	for (UnsignedInt i = 0; TheSpeakerTypes[i]; ++i) {

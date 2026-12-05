@@ -329,6 +329,7 @@
 #include "GameClient/Module/SwayClientUpdate.h"
 #include "GameClient/Module/BeaconClientUpdate.h"
 #include "GameClient/Module/ConditionSoundClientUpdate.h"	// Tiberium Project
+#include "GameClient/Module/LargeGroupAudioClientUpdate.h"	// Tiberium Project (08.25)
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
 ModuleFactory *TheModuleFactory = nullptr;  ///< the module factory singleton
@@ -658,6 +659,7 @@ void ModuleFactory::init()
 	addModule( SwayClientUpdate );
 	addModule( BeaconClientUpdate );
 	addModule( ConditionSoundClientUpdate );	// Tiberium Project
+	addModule( LargeGroupAudioClientUpdate );	// Tiberium Project (08.25): a unit's part in the group sounds
 
 }
 

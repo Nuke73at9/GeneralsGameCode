@@ -187,6 +187,7 @@ class MilesAudioManager : public AudioManager
 		///< Return whether the current audio is playing or not.
 		///< NOTE NOTE NOTE !!DO NOT USE THIS IN FOR GAMELOGIC PURPOSES!! NOTE NOTE NOTE
 		virtual Bool isCurrentlyPlaying( AudioHandle handle ) override;
+		virtual Bool setPlayingAudioPosition( AudioHandle handle, const Coord3D *pos ) override;	///< Tiberium Project @feature (08.25)
 
 		virtual void notifyOfAudioCompletion( UnsignedInt handle, UnsignedInt flags ) override; ///< Is called on MSS Timer thread
 		virtual PlayingAudio *findPlayingAudioFrom( UnsignedInt handle, UnsignedInt flags );

@@ -157,6 +157,7 @@ set(GAMEENGINE_SRC
 #    Include/GameClient/DrawGroupInfo.h
 #    Include/GameClient/EstablishConnectionsMenu.h
     Include/GameClient/Eva.h
+    Include/GameClient/LargeGroupAudio.h
 #    Include/GameClient/ExtendedMessageBox.h
     Include/GameClient/FontDesc.h
 #    Include/GameClient/FXList.h
@@ -429,6 +430,7 @@ set(GAMEENGINE_SRC
     Include/GameLogic/Module/OrderAbilityUpdate.h
     Include/GameLogic/Module/AssembleStructureUpdate.h
     Include/GameClient/Module/ConditionSoundClientUpdate.h
+    Include/GameClient/Module/LargeGroupAudioClientUpdate.h
     Include/GameLogic/Module/AIAbilityUseUpdate.h
     Include/GameLogic/Module/AttributeModifierAuraUpdate.h
     Include/GameLogic/Module/ShieldSphereUpdate.h
@@ -754,6 +756,7 @@ set(GAMEENGINE_SRC
 #    Source/GameClient/Drawable/Update/SwayClientUpdate.cpp
 #    Source/GameClient/DrawGroupInfo.cpp
     Source/GameClient/Eva.cpp
+    Source/GameClient/LargeGroupAudio.cpp
 #    Source/GameClient/FXList.cpp
     Source/GameClient/GameClient.cpp
 #    Source/GameClient/GameClientDispatch.cpp
@@ -1143,6 +1146,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/Object/Update/OrderAbilityUpdate.cpp
     Source/GameLogic/Object/Update/AssembleStructureUpdate.cpp
     Source/GameClient/Drawable/Update/ConditionSoundClientUpdate.cpp
+    Source/GameClient/Drawable/Update/LargeGroupAudioClientUpdate.cpp
     Source/GameLogic/Object/Update/AIAbilityUseUpdate.cpp
     Source/GameLogic/Object/Update/AttributeModifierAuraUpdate.cpp
     Source/GameLogic/Object/Update/ShieldSphereUpdate.cpp
