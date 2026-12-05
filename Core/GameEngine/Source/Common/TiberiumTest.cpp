@@ -2903,13 +2903,16 @@ void TiberiumTest::update()
 		{
 			// Tiberium Project @feature (08.25, the test) "groupaudio": each group sound playing, its map, cell and place
 			std::vector<AsciiString> lines;
-			Int maps = 0, sounds = 0;
+			Int maps = 0, sounds = 0, units = 0, passes = 0;
+			Real lastMicros = 0.0f, meanMicros = 0.0f, mostMicros = 0.0f;
 			if ( TheLargeGroupAudio != nullptr )
 			{
 				TheLargeGroupAudio->describe( lines );
 				TheLargeGroupAudio->countDefinitions( maps, sounds );
+				TheLargeGroupAudio->describeCost( units, passes, lastMicros, meanMicros, mostMicros );
 			}
-			log( "frame %d: ui: groupaudio: %d playing (%d maps, %d sounds)", (int)s_frame, (int)lines.size(), maps, sounds );
+			log( "frame %d: ui: groupaudio: %d playing (%d maps, %d sounds; %d units; %d passes, the last %.0f us, on average %.0f, at most %.0f)",
+				(int)s_frame, (int)lines.size(), maps, sounds, units, passes, lastMicros, meanMicros, mostMicros );
 			for ( size_t i = 0; i < lines.size(); ++i )
 				log( "frame %d: ui: groupaudio:   %s", (int)s_frame, lines[i].str() );
 		}

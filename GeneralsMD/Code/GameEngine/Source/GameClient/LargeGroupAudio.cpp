@@ -41,6 +41,7 @@
 #include "WWMath/wwmath.h"
 
 #include <algorithm>
+#include <chrono>
 #include <stddef.h>
 
 LargeGroupAudio *TheLargeGroupAudio = nullptr;
@@ -135,7 +136,11 @@ void INI::parseLargeGroupAudioMapDefinition( INI *ini )
 //-------------------------------------------------------------------------------------------------
 LargeGroupAudio::LargeGroupAudio() :
 	m_lastFrame( 0 ),
-	m_haveLastFrame( FALSE )
+	m_haveLastFrame( FALSE ),
+	m_passes( 0 ),
+	m_lastPassMicros( 0.0f ),
+	m_sumPassMicros( 0.0f ),
+	m_mostPassMicros( 0.0f )
 {
 }
 
@@ -163,6 +168,8 @@ void LargeGroupAudio::reset()
 {
 	stopAll();
 	m_haveLastFrame = FALSE;
+	m_passes = 0;
+	m_lastPassMicros = m_sumPassMicros = m_mostPassMicros = 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -388,6 +395,7 @@ void LargeGroupAudio::update()
 	const Real elapsedSeconds = m_haveLastFrame ? (Real)( frame - m_lastFrame ) / (Real)LOGICFRAMES_PER_SECOND : 0.0f;
 	m_lastFrame = frame;
 	m_haveLastFrame = TRUE;
+	const std::chrono::steady_clock::time_point passStart = std::chrono::steady_clock::now();	// (its cost, for the test)
 
 	const Bool log = TiberiumTest::isActive();
 	CellMap cells;
@@ -562,6 +570,21 @@ void LargeGroupAudio::update()
 			}
 		}
 	}
+
+	m_lastPassMicros = (Real)std::chrono::duration<double, std::micro>( std::chrono::steady_clock::now() - passStart ).count();
+	m_sumPassMicros += m_lastPassMicros;
+	m_mostPassMicros = std::max( m_mostPassMicros, m_lastPassMicros );
+	++m_passes;
+}
+
+//-------------------------------------------------------------------------------------------------
+void LargeGroupAudio::describeCost( Int &units, Int &passes, Real &lastMicros, Real &meanMicros, Real &mostMicros ) const
+{
+	units = (Int)m_members.size();
+	passes = m_passes;
+	lastMicros = m_lastPassMicros;
+	meanMicros = m_passes > 0 ? m_sumPassMicros / (Real)m_passes : 0.0f;
+	mostMicros = m_mostPassMicros;
 }
 
 //-------------------------------------------------------------------------------------------------

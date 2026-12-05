@@ -105,6 +105,8 @@ public:
 	/// the harness's view: one line a playing sound
 	void describe( std::vector<AsciiString> &lines ) const;
 	void countDefinitions( Int &maps, Int &sounds ) const;	///< (the test: the group sounds the INI gave)
+	/// (the test: its cost) the units it follows, and its passes' times in microseconds since the last reset
+	void describeCost( Int &units, Int &passes, Real &lastMicros, Real &meanMicros, Real &mostMicros ) const;
 
 private:
 	struct Member
@@ -156,6 +158,10 @@ private:
 	std::vector<Playing> m_playing;
 	UnsignedInt m_lastFrame;					///< the logic frame of the last pass
 	Bool m_haveLastFrame;
+	Int m_passes;											///< (its cost, for the test) passes since the last reset, and their times
+	Real m_lastPassMicros;
+	Real m_sumPassMicros;
+	Real m_mostPassMicros;
 };
 
 extern LargeGroupAudio *TheLargeGroupAudio;
