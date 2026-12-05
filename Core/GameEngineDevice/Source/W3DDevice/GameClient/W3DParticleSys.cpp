@@ -235,6 +235,10 @@ W3DParticleSystemManager::ModelCopy *W3DParticleSystemManager::takeModelCopy(Mod
 		}
 		info->Release_Ref();
 	}
+#ifdef RTS_RENDERER_D3D9
+	// Tiberium Project @feature distortion model particles: its distortion meshes, for a Distortion system's particles
+	Sage2DistortionClass::Find_Meshes(robj, copy.distortionMeshes, copy.distortionMaterials);
+#endif
 	if (pool.copies.empty())
 	{
 		fprintf(stderr, "Tiberium: model particles: %s, %d meshes, %d materials\n", pool.name.str(), (int)copy.meshes.size(), (int)copy.materials.size());
@@ -246,6 +250,7 @@ W3DParticleSystemManager::ModelCopy *W3DParticleSystemManager::takeModelCopy(Mod
 
 void W3DParticleSystemManager::releaseModelPools()
 {
+	m_modelDistortions.clear();	// Tiberium Project @feature (the pools they name go)
 	for (size_t i = 0; i < m_modelPools.size(); ++i)
 	{
 		ModelPool *pool = m_modelPools[i];
@@ -261,6 +266,7 @@ void W3DParticleSystemManager::renderModelParticles(RenderInfoClass &rinfo)
 {
 	for (size_t i = 0; i < m_modelPools.size(); ++i)
 		m_modelPools[i]->used = 0;
+	m_modelDistortions.clear();
 
 	// (the particles have moved on into the logic frame this far: their sizes and angles follow)
 	const Real phase = TheFramePacer != nullptr ? TheFramePacer->getLogicFramePhase() : 0.0f;
@@ -284,8 +290,10 @@ void W3DParticleSystemManager::renderModelParticles(RenderInfoClass &rinfo)
 		ModelPool *pool = findModelPool(t->getModelName());
 		if (pool->missing)
 			continue;
-		// (an additive system keeps no alpha: its colours fade it instead)
-		const Bool fades = sys->getShaderType() != ParticleSystemInfo::ADDITIVE;
+		// (an additive system keeps no alpha: its colours fade it instead; a distortion system's alpha is how strong it
+		// bends what is behind it)
+		const Bool distortion = t->isDistortion();
+		const Bool fades = sys->getShaderType() != ParticleSystemInfo::ADDITIVE || distortion;
 		for (Particle *p = sys->getFirstParticle(); p != nullptr; p = p->m_systemNext)
 		{
 			const Real alpha = fades ? p->getAlpha() : 1.0f;
@@ -368,6 +376,22 @@ void W3DParticleSystemManager::renderModelParticles(RenderInfoClass &rinfo)
 			copy->robj->Set_ObjectScale(largest);
 			for (size_t m = 0; m < copy->meshes.size(); ++m)
 				copy->meshes[m]->Set_ObjectScale(largest);
+			// Tiberium Project @feature distortion model particles: not drawn in the scene; the distortion pass draws
+			// the copy's distortion meshes (renderDistortion), so it is only noted here
+			if (distortion)
+			{
+#ifdef RTS_RENDERER_D3D9
+				if (!copy->distortionMeshes.empty())
+				{
+					ModelDistortion d;
+					d.pool = pool;
+					d.copy = pool->used - 1;
+					d.alpha = alpha;
+					m_modelDistortions.push_back(d);
+				}
+#endif
+				continue;
+			}
 
 			// faded by its alpha, tinted by its colour
 			Vector3 tint(1.0f, 1.0f, 1.0f);
@@ -496,7 +520,7 @@ void W3DParticleSystemManager::doParticles(RenderInfoClass &rinfo)
 	//reset each frame
 	/// @todo lorenzen sez: this should be debug only:
 	m_onScreenParticleCount = 0;
-	m_distortionInView = FALSE;	// Tiberium Project @feature C&C4's distortion particles
+	m_distortionInView = !m_modelDistortions.empty();	// Tiberium Project @feature C&C4's distortion particles (and models)
 
  	const FrustumClass & frustum = rinfo.Camera.Get_Frustum();
 	AABoxClass bbox;
@@ -1288,6 +1312,16 @@ void W3DParticleSystemManager::renderDistortion()
 #ifdef RTS_RENDERER_D3D9
 	if (!m_distortionInView)
 		return;
+	// the distortion systems' models where their particles are (renderModelParticles placed them)
+	for (size_t i = 0; i < m_modelDistortions.size(); ++i)
+	{
+		const ModelDistortion &d = m_modelDistortions[i];
+		if (d.copy >= d.pool->copies.size())
+			continue;
+		const ModelCopy &copy = d.pool->copies[d.copy];
+		for (size_t m = 0; m < copy.distortionMeshes.size(); ++m)
+			Sage2DistortionClass::Draw_Mesh(*copy.distortionMeshes[m], copy.distortionMaterials[m], d.alpha);
+	}
 	static std::vector<Sage2DistortionParticle> s_list;
 	ParticleSystemManager::ParticleSystemList &particleSysList = getAllParticleSystems();
 	for (ParticleSystemManager::ParticleSystemListIt it = particleSysList.begin(); it != particleSysList.end(); ++it)

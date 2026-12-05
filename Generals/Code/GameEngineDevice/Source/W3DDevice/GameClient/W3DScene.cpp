@@ -917,16 +917,19 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	{
 		const bool shroudDrawn = Sage2ShroudClass::Apply(rinfo.Camera);
 		// Tiberium Project @feature C&C4's distortion pass, after its shroud and before its post effects, with the heat
-		// effects (Zero Hour's setting for its own heat haze): its distortion particles, the distortion lasers and the
-		// shroud's edges bend what is behind them
+		// effects (Zero Hour's setting for its own heat haze): the models' distortion meshes, its distortion particles,
+		// the distortion lasers and the shroud's edges bend what is behind them
 		if (TheGlobalData != nullptr && TheGlobalData->m_useHeatEffects && !TheGlobalData->m_headless && Sage2DistortionClass::Is_Enabled())
 		{
 			W3DParticleSystemManager* particles = static_cast<W3DParticleSystemManager*>(TheParticleSystemManager);
 			const bool particlesInView = particles != nullptr && particles->hasDistortionInView();
 			const bool shroudEdges = shroudDrawn && Sage2ShroudClass::Has_Distortion();
 			const bool lasers = W3DLaserDraw::hasDistortionToDraw() != FALSE;
-			if ((particlesInView || lasers || shroudEdges) && Sage2DistortionClass::Begin(rinfo.Camera))
+			const bool meshes = W3DModelDraw::hasDistortionToDraw() != FALSE;
+			if ((particlesInView || lasers || meshes || shroudEdges) && Sage2DistortionClass::Begin(rinfo.Camera))
 			{
+				if (meshes)
+					W3DModelDraw::renderDistortion();
 				if (particlesInView)
 					particles->renderDistortion();
 				if (lasers)
@@ -936,6 +939,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 				Sage2DistortionClass::End();
 			}
 		}
+		W3DModelDraw::endDistortionFrame();	// Tiberium Project @feature (the draws drawn this frame)
 	}
 #endif
 	TheDX8MeshRenderer.Clear_Pending_Delete_Lists();

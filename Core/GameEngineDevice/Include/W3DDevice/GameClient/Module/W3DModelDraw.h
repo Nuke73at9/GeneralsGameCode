@@ -384,6 +384,10 @@ public:
 	Bool															m_okToChangeModelColor;
 	Bool															m_proceduralDamage;		///< Tiberium Project: draw C&C4-style procedural damage (Direct3D 9 renderer)
 	Bool															m_buffLooks;					///< Tiberium Project: draw C&C4's buff looks and upgrade flash (its object effects)
+	/// Tiberium Project @feature its distortion meshes (C&C3's, Kane's Wrath's and C&C4's DistortingObject.fx) as strong
+	/// as the object is unseen through its stealth instead of as it is seen: Kane's Wrath's stealth shimmer, the Stealth
+	/// Tank's and the Vertigo's stealth models (their InvertStealthOpacity). Drawing only.
+	Bool															m_invertStealthOpacity;
 	/// Tiberium Project @feature C&C4's scrolling treads (its TreadScrollDraw): the treads bound to a left
 	/// and a right bone scroll by the distance driven times the multiplier (texture widths per world
 	/// unit), turning in place the two sides opposite; not below the fraction of the locomotor's speed
@@ -649,6 +653,16 @@ private:
 	void interpolateDrawnTurrets(Real* angle, Real* pitch);	///< Tiberium Project: the angles to draw the turrets at
 	void placeRenderObject(const Matrix3D* transformMtx);	///< Tiberium Project: the render object at the (scaled) draw transform
 	void updateTreadScroll();	///< Tiberium Project @feature C&C4's scrolling treads
+	/// Tiberium Project @feature distortion meshes (C&C3's, Kane's Wrath's and C&C4's DistortingObject.fx: the Stealth
+	/// Tank's and the Vertigo's stealth shimmer): the render object's meshes whose user text names one (the converted
+	/// models' distortion meshes, written hidden: W3D draws nothing of them), drawn into C&C4's distortion pass while
+	/// the draw is drawn, as strong as the drawable is seen (InvertStealthOpacity: as it is unseen through its
+	/// stealth). Drawing only.
+	struct DistortionMeshes;
+	DistortionMeshes*										m_distortionMeshes;		///< Tiberium Project: nullptr when it has none
+	void findDistortionMeshes();
+	void releaseDistortionMeshes();
+	void noteDistortionDrawn();
 	void adjustSpotlight(Matrix3D& mtx) const;	///< Tiberium Project @feature a spotlight's sweep
 
 	void adjustAnimation(const ModelConditionInfo* prevState, Real prevAnimFraction);
@@ -666,6 +680,14 @@ public:
 	static void refreshConditionDecals();	///< Tiberium Project @feature (10.22) each frame: every state's decal shown or not
 private:
 #endif
+public:
+	/// Tiberium Project @feature distortion meshes: whether a draw's were drawn this frame and are to be seen, drawing
+	/// them into C&C4's distortion pass (between Sage2DistortionClass::Begin and End; the Direct3D 9 renderer), and
+	/// the frame's end, after the pass (whether it ran or not)
+	static Bool hasDistortionToDraw();
+	static void renderDistortion();
+	static void endDistortionFrame();
+private:
 	void doStartOrStopParticleSys();
 	void adjustAnimSpeedToMovementSpeed();
 	void adjustAnimFrameToConstruction();	///< Tiberium Project @feature ANIMATE_BY_CONSTRUCTION_PERCENT

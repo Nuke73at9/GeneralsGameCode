@@ -84,6 +84,7 @@
 #include <algorithm>	// Tiberium Project (std::find)
 #ifdef RTS_RENDERER_D3D9
 #include "WW3D2/sage2/sage2material.h"	// Tiberium Project @feature scrolling treads
+#include "WW3D2/sage2/sage2distortion.h"	// Tiberium Project @feature distortion meshes
 #endif
 
 
@@ -1237,6 +1238,7 @@ W3DModelDrawModuleData::W3DModelDrawModuleData() :
 	m_okToChangeModelColor(false),
 	m_proceduralDamage(false),
 	m_buffLooks(false),
+	m_invertStealthOpacity(false),
 	m_spotlightRefreshFrames(0),
 	m_spotlightSweepFrames(0),
   m_particlesAttachedToAnimatedBones(false),
@@ -1445,6 +1447,7 @@ void W3DModelDrawModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "OkToChangeModelColor",	INI::parseBool, nullptr, offsetof(W3DModelDrawModuleData, m_okToChangeModelColor) },
 		{ "ProceduralDamage",	INI::parseBool, nullptr, offsetof(W3DModelDrawModuleData, m_proceduralDamage) },	// Tiberium Project
 		{ "BuffLooks",	INI::parseBool, nullptr, offsetof(W3DModelDrawModuleData, m_buffLooks) },	// Tiberium Project
+		{ "InvertStealthOpacity",	INI::parseBool, nullptr, offsetof(W3DModelDrawModuleData, m_invertStealthOpacity) },	// Tiberium Project
 		{ "TreadScroll",	W3DModelDrawModuleData::parseTreadScroll, nullptr, 0 },	// Tiberium Project
 		{ "SpotlightRefreshTime",	INI::parseDurationUnsignedInt, nullptr, offsetof(W3DModelDrawModuleData, m_spotlightRefreshFrames) },	// Tiberium Project
 		{ "SpotlightSweepTime",	INI::parseDurationUnsignedInt, nullptr, offsetof(W3DModelDrawModuleData, m_spotlightSweepFrames) },	// Tiberium Project
@@ -2253,6 +2256,7 @@ W3DModelDraw::W3DModelDraw(Thing *thing, const ModuleData* moduleData) : DrawMod
 	m_curState = nullptr;
 	m_hexColor = 0;
 	m_renderObject = nullptr;
+	m_distortionMeshes = nullptr;	// Tiberium Project @feature distortion meshes
 	m_damageLook = 0.0f;
 	for (Int i = 0; i < 8; ++i)
 		m_buffLook[i] = 0.0f;
@@ -2379,6 +2383,7 @@ W3DModelDraw::~W3DModelDraw()
 	}
 
 	nukeCurrentRender(nullptr);
+	releaseDistortionMeshes();	// Tiberium Project @feature (off the registry in any case)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2866,6 +2871,9 @@ void W3DModelDraw::doDrawModule(const Matrix3D* transformMtx)
 
 	if (!modData->m_treadScrolls.empty())
 		updateTreadScroll();
+
+	if (m_distortionMeshes != nullptr)
+		noteDistortionDrawn();	// Tiberium Project @feature distortion meshes
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2939,6 +2947,107 @@ void W3DModelDraw::updateTreadScroll()
 #ifdef RTS_RENDERER_D3D9
 	Sage2MaterialClass::Set_Bone_Scroll(m_renderObject, &m_treadScrollBones[0], &m_treadScrollOffsets[0], (int)count);
 #endif
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature distortion meshes (C&C3's, Kane's Wrath's and C&C4's DistortingObject.fx): the render object's
+// meshes the distortion pass draws (Sage2DistortionClass::Draw_Mesh), each drawn while its draw is: noted in
+// doDrawModule (the drawable drawn this frame: not hidden, unseen through stealth or under the shroud), cleared after
+// the pass. The registry holds the draws that have any. Visual only.
+struct W3DModelDraw::DistortionMeshes
+{
+	std::vector<MeshClass*> meshes;		///< (held by the render object)
+#ifdef RTS_RENDERER_D3D9
+	std::vector<Sage2DistortionMeshInfo> materials;
+#endif
+	Real opacity;						///< how strong this frame
+	Bool drawn;							///< drawn this frame
+};
+
+namespace
+{
+	std::vector<W3DModelDraw*> s_distortionDraws;
+}
+
+void W3DModelDraw::findDistortionMeshes()
+{
+	releaseDistortionMeshes();
+#ifdef RTS_RENDERER_D3D9
+	if (m_renderObject == nullptr)
+		return;
+	std::vector<MeshClass*> meshes;
+	std::vector<Sage2DistortionMeshInfo> materials;
+	Sage2DistortionClass::Find_Meshes(m_renderObject, meshes, materials);
+	if (meshes.empty())
+		return;
+	m_distortionMeshes = NEW DistortionMeshes;
+	m_distortionMeshes->meshes.swap(meshes);
+	m_distortionMeshes->materials.swap(materials);
+	m_distortionMeshes->opacity = 0.0f;
+	m_distortionMeshes->drawn = FALSE;
+	s_distortionDraws.push_back(this);
+#endif
+}
+
+void W3DModelDraw::releaseDistortionMeshes()
+{
+	if (m_distortionMeshes == nullptr)
+		return;
+	delete m_distortionMeshes;
+	m_distortionMeshes = nullptr;
+	std::vector<W3DModelDraw*>::iterator it = std::find(s_distortionDraws.begin(), s_distortionDraws.end(), this);
+	if (it != s_distortionDraws.end())
+	{
+		*it = s_distortionDraws.back();
+		s_distortionDraws.pop_back();
+	}
+}
+
+void W3DModelDraw::noteDistortionDrawn()
+{
+	// as strong as the drawable is seen; with InvertStealthOpacity, as it is unseen through its stealth (its own fade,
+	// setDrawableOpacity's, still taken: the shimmer fades with it)
+	Drawable* draw = getDrawable();
+	Real opacity = draw->getEffectiveOpacity();
+	if (getW3DModelDrawModuleData()->m_invertStealthOpacity)
+		opacity = draw->friend_getExplicitOpacity() * (1.0f - draw->friend_getEffectiveStealthOpacity());
+	m_distortionMeshes->opacity = opacity;
+	m_distortionMeshes->drawn = TRUE;
+}
+
+Bool W3DModelDraw::hasDistortionToDraw()
+{
+	for (size_t i = 0; i < s_distortionDraws.size(); ++i)
+	{
+		const DistortionMeshes* d = s_distortionDraws[i]->m_distortionMeshes;
+		if (d != nullptr && d->drawn && d->opacity > 0.004f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+void W3DModelDraw::renderDistortion()
+{
+#ifdef RTS_RENDERER_D3D9
+	for (size_t i = 0; i < s_distortionDraws.size(); ++i)
+	{
+		const DistortionMeshes* d = s_distortionDraws[i]->m_distortionMeshes;
+		if (d == nullptr || !d->drawn || d->opacity <= 0.004f)
+			continue;
+		for (size_t m = 0; m < d->meshes.size(); ++m)
+			Sage2DistortionClass::Draw_Mesh(*d->meshes[m], d->materials[m], d->opacity);
+	}
+#endif
+}
+
+void W3DModelDraw::endDistortionFrame()
+{
+	for (size_t i = 0; i < s_distortionDraws.size(); ++i)
+	{
+		DistortionMeshes* d = s_distortionDraws[i]->m_distortionMeshes;
+		if (d != nullptr)
+			d->drawn = FALSE;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4040,6 +4149,7 @@ void W3DModelDraw::nukeCurrentRender(Matrix3D* xform)
 			*xform = m_renderObject->Get_Transform();
 		if (W3DDisplay::m_3DScene != nullptr)
 			W3DDisplay::m_3DScene->Remove_Render_Object(m_renderObject);
+		releaseDistortionMeshes();	// Tiberium Project @feature (held by the render object)
 #ifdef RTS_RENDERER_D3D9
 		if (m_treadScrollRobj != nullptr)
 			Sage2MaterialClass::Clear_Bone_Scroll(m_treadScrollRobj);	// Tiberium Project
@@ -4416,6 +4526,7 @@ void W3DModelDraw::setModelState(const ModelConditionInfo* newState)
 			// as the previous one
 			//
 			m_renderObject->Set_Transform(transform);
+			findDistortionMeshes();	// Tiberium Project @feature distortion meshes
 			onRenderObjRecreated();
 		}
 	}

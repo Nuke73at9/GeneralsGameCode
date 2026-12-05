@@ -34,6 +34,9 @@
 #include "WWLib/bittype.h"
 #include "WWMath/vector3.h"
 #include <vector>
+#ifdef RTS_RENDERER_D3D9
+#include "WW3D2/sage2/sage2distortion.h"	// Tiberium Project @feature distortion model particles
+#endif
 
 class RenderObjClass;
 class MeshClass;
@@ -59,7 +62,9 @@ public:
 
 	/// Tiberium Project @feature C&C4's distortion particles (ParticleSystemTemplate::isDistortion): doParticles leaves
 	/// them out; whether any was on screen in its last run, and drawing them into C&C4's distortion pass (between
-	/// Sage2DistortionClass::Begin and End; the Direct3D 9 renderer)
+	/// Sage2DistortionClass::Begin and End; the Direct3D 9 renderer). A Distortion system with a Model draws its model's
+	/// distortion meshes (DistortingObject.fx: the Ion Cannon's shock sphere) where its particles are, as strong as
+	/// their alpha
 	Bool hasDistortionInView() const { return m_distortionInView; }
 	void renderDistortion();
 
@@ -94,6 +99,10 @@ private:
 		RenderObjClass *robj;
 		std::vector<MeshClass*> meshes;			///< (held by robj)
 		std::vector<ModelMaterial> materials;
+#ifdef RTS_RENDERER_D3D9
+		std::vector<MeshClass*> distortionMeshes;	///< Tiberium Project @feature its distortion meshes (held by robj)
+		std::vector<Sage2DistortionMeshInfo> distortionMaterials;
+#endif
 	};
 	struct ModelPool
 	{
@@ -108,6 +117,15 @@ private:
 	ModelCopy *takeModelCopy(ModelPool &pool);
 	void releaseModelPools();
 	std::vector<ModelPool*> m_modelPools;
+	/// Tiberium Project @feature distortion model particles: the copies a Distortion system placed this frame, each by
+	/// its pool and index (a pool's copies move as it grows), with its particle's alpha, for renderDistortion
+	struct ModelDistortion
+	{
+		ModelPool *pool;
+		UnsignedInt copy;
+		Real alpha;
+	};
+	std::vector<ModelDistortion> m_modelDistortions;
 
 	enum { MAX_POINTS_PER_GROUP = 512 };
 

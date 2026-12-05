@@ -18,19 +18,26 @@
 
 // Tiberium Project @feature C&C4's distortion pass (see sage2distortion.h)
 #include "sage2distortion.h"
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include <vector>
 #include "camera.h"
 #include "dx8caps.h"
 #include "dx8wrapper.h"
+#include "mesh.h"
+#include "meshmdl.h"
 #include "sage2globals.h"
 #include "sage2scene.h"
 #include "sage2ssao.h"
 #include "sage2texture.h"
 #include <string>
+#include "ww3d.h"
 #include "WWMath/wwmath.h"
 #include "../shaders/distortion_apply_ps.h"		// from shaders/distortion_apply.asm (shaders/d3dasm.py)
 #include "../shaders/distortion_particle_ps.h"	// from shaders/distortion_particle.asm
 #include "../shaders/distortion_beam_ps.h"		// from shaders/distortion_beam.asm
+#include "../shaders/distortion_object_ps.h"	// from shaders/distortion_object.asm
 
 namespace
 {
@@ -48,6 +55,7 @@ namespace
 	IDirect3DPixelShader9* s_particleShader = nullptr;
 	IDirect3DPixelShader9* s_applyShader = nullptr;
 	IDirect3DPixelShader9* s_beamShader = nullptr;
+	IDirect3DPixelShader9* s_objectShader = nullptr;
 	IDirect3DTexture9* s_frameCopy = nullptr;		// the frame as the scene left it
 	IDirect3DTexture9* s_shifts = nullptr;			// the shifts, copied out of the target
 	UINT s_targetWidth = 0, s_targetHeight = 0;
@@ -57,6 +65,8 @@ namespace
 	unsigned s_particlesDrawn = 0;
 	unsigned s_beamsDrawn = 0;
 	bool s_loggedBeams = false;
+	unsigned s_meshesDrawn = 0;
+	bool s_loggedMeshes = false;
 
 	// the pass's view: set by Begin
 	D3DVIEWPORT9 s_view;
@@ -85,6 +95,23 @@ namespace
 		float t4[2];	// its z: its facing
 	};
 
+	struct MeshVertex
+	{
+		float x, y, z, rhw;
+		float t0[2];	// the normal map's u, v, tiled and scrolled
+		float t1[2];	// the tangent frame's x in the view (right, up), times the vertex's strength
+		float t2[2];	// its y
+		float t3[3];	// its z, and the vertex's opacity
+	};
+	std::vector<MeshVertex> s_meshVertices;
+	std::vector<unsigned short> s_meshIndices;
+	std::vector<Vector3> s_meshPoints, s_meshNormals, s_meshAlongU, s_meshAlongV;
+	std::vector<unsigned char> s_meshInFront;
+
+	// C&C4's DistortingObject.fx: a vertex 300 away from the camera as strong as Kane's Wrath's, nearer stronger
+	const float CNC4_STRENGTH = 500.0f;
+	const float CNC4_STRENGTH_DISTANCE = 200.0f;
+
 	template <class T> void Release(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
 	bool Init(IDirect3DDevice9* device)
@@ -97,11 +124,13 @@ namespace
 		}
 		if (FAILED(device->CreatePixelShader(DistortionParticlePixelShader, &s_particleShader))
 			|| FAILED(device->CreatePixelShader(DistortionApplyPixelShader, &s_applyShader))
-			|| FAILED(device->CreatePixelShader(DistortionBeamPixelShader, &s_beamShader)))
+			|| FAILED(device->CreatePixelShader(DistortionBeamPixelShader, &s_beamShader))
+			|| FAILED(device->CreatePixelShader(DistortionObjectPixelShader, &s_objectShader)))
 		{
 			Release(s_particleShader);
 			Release(s_applyShader);
 			Release(s_beamShader);
+			Release(s_objectShader);
 			Sage2_Log("distortion: the shaders could not be made; none drawn");
 			return false;
 		}
@@ -185,6 +214,25 @@ namespace
 		y = (float)s_view.Y + (1.0f - cyp * rhw) * 0.5f * (float)s_view.Height - 0.5f;
 		z = s_view.MinZ + czp * rhw * (s_view.MaxZ - s_view.MinZ);
 		return true;
+	}
+
+	// a unit vector at right angles to n
+	Vector3 Any_Perpendicular(const Vector3& n)
+	{
+		Vector3 p;
+		Vector3::Cross_Product(n, fabsf(n.Z) < 0.9f ? Vector3(0.0f, 0.0f, 1.0f) : Vector3(1.0f, 0.0f, 0.0f), &p);
+		p.Normalize();
+		return p;
+	}
+
+	// a direction along the surface: its part at right angles to the normal, normalised; fallback when none is left
+	Vector3 Along_Surface(const Vector3& direction, const Vector3& normal, const Vector3& fallback)
+	{
+		Vector3 d = direction - normal * Vector3::Dot_Product(normal, direction);
+		const float length2 = d.Length2();
+		if (length2 < 1.0e-12f)
+			return fallback;
+		return d * (1.0f / WWMath::Sqrt(length2));
 	}
 }
 
@@ -278,6 +326,7 @@ bool Sage2DistortionClass::Begin(CameraClass& camera)
 	device->SetRenderState(D3DRS_COLORWRITEENABLE, 0x0F);
 	s_particlesDrawn = 0;
 	s_beamsDrawn = 0;
+	s_meshesDrawn = 0;
 	s_drawing = true;
 	return true;
 }
@@ -457,6 +506,266 @@ void Sage2DistortionClass::Draw_Beams(const Sage2DistortionBeam* beams, int coun
 }
 
 //-------------------------------------------------------------------------------------------------
+bool Sage2DistortionClass::Read_Mesh(MeshClass* mesh, Sage2DistortionMeshInfo& info)
+{
+	MeshModelClass* model = mesh != nullptr ? mesh->Peek_Model() : nullptr;
+	const char* text = model != nullptr ? model->Get_User_Text() : nullptr;
+	if (text == nullptr || strstr(text, "Sage2Distortion=") == nullptr)
+		return false;
+	info.normalMap[0] = '\0';
+	info.tiling[0] = info.tiling[1] = 1.0f;
+	info.scroll[0] = info.scroll[1] = 0.0f;
+	info.bumpScale = 1.0f;
+	info.cnc4 = false;
+	for (const char* p = text; *p != '\0';)
+	{
+		const char* end = strchr(p, '\n');
+		const size_t length = end != nullptr ? (size_t)(end - p) : strlen(p);
+		char line[256];
+		const size_t kept = length < sizeof(line) - 1 ? length : sizeof(line) - 1;
+		memcpy(line, p, kept);
+		line[kept] = '\0';
+		p += length;
+		if (*p == '\n')
+			++p;
+		char* value = strchr(line, '=');
+		if (value == nullptr)
+			continue;
+		*value++ = '\0';
+		while (*value == ' ' || *value == '\t')
+			++value;
+		for (char* back = value + strlen(value); back > value && (back[-1] == ' ' || back[-1] == '\t' || back[-1] == '\r'); --back)
+			back[-1] = '\0';
+		if (strcmp(line, "Sage2Game") == 0)
+			info.cnc4 = strcmp(value, "C4") == 0;
+		else if (strcmp(line, "NormalMap") == 0)
+		{
+			strncpy(info.normalMap, value, sizeof(info.normalMap) - 1);
+			info.normalMap[sizeof(info.normalMap) - 1] = '\0';
+		}
+		else if (strcmp(line, "BumpScale") == 0)
+			info.bumpScale = (float)strtod(value, nullptr);
+		else if (strcmp(line, "TexCoordTransform_0") == 0)
+		{
+			float v[4] = { 1.0f, 1.0f, 0.0f, 0.0f };
+			char* at = value;
+			for (int i = 0; i < 4; ++i)
+			{
+				char* next = nullptr;
+				const float f = (float)strtod(at, &next);
+				if (next == at)
+					break;
+				v[i] = f;
+				at = next;
+			}
+			info.tiling[0] = v[0];
+			info.tiling[1] = v[1];
+			info.scroll[0] = v[2];
+			info.scroll[1] = v[3];
+		}
+	}
+	return info.normalMap[0] != '\0';
+}
+
+//-------------------------------------------------------------------------------------------------
+void Sage2DistortionClass::Find_Meshes(RenderObjClass* model, std::vector<MeshClass*>& meshes, std::vector<Sage2DistortionMeshInfo>& materials)
+{
+	if (model == nullptr)
+		return;
+	if (model->Class_ID() == RenderObjClass::CLASSID_MESH)
+	{
+		MeshClass* mesh = static_cast<MeshClass*>(model);
+		Sage2DistortionMeshInfo info;
+		if (Read_Mesh(mesh, info))
+		{
+			meshes.push_back(mesh);
+			materials.push_back(info);
+		}
+		return;
+	}
+	for (int i = 0; i < model->Get_Num_Sub_Objects(); ++i)
+	{
+		RenderObjClass* sub = model->Get_Sub_Object(i);
+		if (sub != nullptr)
+		{
+			Find_Meshes(sub, meshes, materials);
+			sub->Release_Ref();
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+void Sage2DistortionClass::Draw_Mesh(MeshClass& mesh, const Sage2DistortionMeshInfo& info, float opacity)
+{
+	if (!s_drawing || opacity < 0.004f)
+		return;
+	mesh.Get_Transform();	// (its container's bones posed as they are now, and what its animation hides)
+	if (mesh.Is_Animation_Hidden())
+		return;
+	MeshModelClass* model = mesh.Peek_Model();
+	if (model == nullptr)
+		return;
+	const int count = model->Get_Vertex_Count();
+	const int triangleCount = model->Get_Polygon_Count();
+	const TriIndex* triangles = model->Get_Polygon_Array();
+	const Vector2* uvs = model->Get_UV_Array(0, 0);
+	if (count <= 0 || count > 65535 || triangleCount <= 0 || triangles == nullptr || uvs == nullptr)
+		return;
+	IDirect3DBaseTexture9* texture = Normal_Map(info.normalMap);
+	if (texture == nullptr)
+		return;
+	IDirect3DDevice9* device = DX8Wrapper::_Get_D3D_Device8()->Get_D3D9();
+
+	// where its vertices are now in the world, with their normals: a skin as its bones have it (W3D draws skins in
+	// the world), a mesh by its transform (a model particle's copy is sized on each axis: its normals turned by the
+	// transform's cofactors, its inverse transpose but for a scale)
+	s_meshPoints.resize(count);
+	s_meshNormals.resize(count);
+	if (model->Get_Flag(MeshGeometryClass::SKIN))
+	{
+		const RenderObjClass* container = mesh.Get_Container();
+		if (container == nullptr || container->Get_HTree() == nullptr)
+			return;
+		mesh.Get_Deformed_Vertices(&s_meshPoints[0], &s_meshNormals[0]);
+	}
+	else
+	{
+		const Matrix3D& tm = mesh.Get_Transform();
+		const Vector3* points = model->Get_Vertex_Array();
+		const Vector3* normals = model->Get_Vertex_Normal_Array();
+		if (points == nullptr || normals == nullptr)
+			return;
+		float cof[3][3];
+		cof[0][0] = tm[1][1] * tm[2][2] - tm[1][2] * tm[2][1];
+		cof[0][1] = tm[1][2] * tm[2][0] - tm[1][0] * tm[2][2];
+		cof[0][2] = tm[1][0] * tm[2][1] - tm[1][1] * tm[2][0];
+		cof[1][0] = tm[0][2] * tm[2][1] - tm[0][1] * tm[2][2];
+		cof[1][1] = tm[0][0] * tm[2][2] - tm[0][2] * tm[2][0];
+		cof[1][2] = tm[0][1] * tm[2][0] - tm[0][0] * tm[2][1];
+		cof[2][0] = tm[0][1] * tm[1][2] - tm[0][2] * tm[1][1];
+		cof[2][1] = tm[0][2] * tm[1][0] - tm[0][0] * tm[1][2];
+		cof[2][2] = tm[0][0] * tm[1][1] - tm[0][1] * tm[1][0];
+		const float det = tm[0][0] * cof[0][0] + tm[0][1] * cof[0][1] + tm[0][2] * cof[0][2];
+		const float side = det < 0.0f ? -1.0f : 1.0f;
+		for (int i = 0; i < count; ++i)
+		{
+			Matrix3D::Transform_Vector(tm, points[i], &s_meshPoints[i]);
+			const Vector3& n = normals[i];
+			s_meshNormals[i].Set(side * (cof[0][0] * n.X + cof[0][1] * n.Y + cof[0][2] * n.Z),
+				side * (cof[1][0] * n.X + cof[1][1] * n.Y + cof[1][2] * n.Z),
+				side * (cof[2][0] * n.X + cof[2][1] * n.Y + cof[2][2] * n.Z));
+		}
+	}
+
+	// the tangent frame, as the converted mesh's own (measured on the Stealth Tank's and the Vertigo's: its binormal
+	// along the texture's u, its tangent along its v): the surface's way along u and v, summed over the triangles
+	s_meshAlongU.assign(count, Vector3(0.0f, 0.0f, 0.0f));
+	s_meshAlongV.assign(count, Vector3(0.0f, 0.0f, 0.0f));
+	for (int t = 0; t < triangleCount; ++t)
+	{
+		const int a = triangles[t].I, b = triangles[t].J, c = triangles[t].K;
+		if (a >= count || b >= count || c >= count)
+			continue;
+		const Vector3 e1 = s_meshPoints[b] - s_meshPoints[a];
+		const Vector3 e2 = s_meshPoints[c] - s_meshPoints[a];
+		const float du1 = uvs[b].X - uvs[a].X, dv1 = uvs[b].Y - uvs[a].Y;
+		const float du2 = uvs[c].X - uvs[a].X, dv2 = uvs[c].Y - uvs[a].Y;
+		const float det = du1 * dv2 - du2 * dv1;
+		if (fabsf(det) < 1.0e-12f)
+			continue;
+		const float r = 1.0f / det;
+		const Vector3 alongU = (e1 * dv2 - e2 * dv1) * r;
+		const Vector3 alongV = (e2 * du1 - e1 * du2) * r;
+		s_meshAlongU[a] += alongU;
+		s_meshAlongU[b] += alongU;
+		s_meshAlongU[c] += alongU;
+		s_meshAlongV[a] += alongV;
+		s_meshAlongV[b] += alongV;
+		s_meshAlongV[c] += alongV;
+	}
+
+	// each vertex on the screen: the map's coordinates (DistortingObject.fx: uv * TexCoordTransform_0.xy + Time *
+	// TexCoordTransform_0.zw, the time W3D's own texture scrolls take), its frame (float3x3(-binormal, -tangent,
+	// normal)) as the view's right and up have it, times its strength, and its opacity
+	const double seconds = (double)WW3D::Get_Sync_Time() * 0.001;
+	const float scrollU = (float)fmod(seconds * (double)info.scroll[0], 1.0);
+	const float scrollV = (float)fmod(seconds * (double)info.scroll[1], 1.0);
+	const Vector3 right(s_right[0], s_right[1], s_right[2]);
+	const Vector3 up(s_up[0], s_up[1], s_up[2]);
+	const unsigned* colors = info.cnc4 ? model->Get_Color_Array(0, false) : nullptr;
+	s_meshVertices.resize(count);
+	s_meshInFront.resize(count);
+	for (int i = 0; i < count; ++i)
+	{
+		Vector3 normal = s_meshNormals[i];
+		const float length2 = normal.Length2();
+		normal = length2 > 1.0e-12f ? normal * (1.0f / WWMath::Sqrt(length2)) : Vector3(0.0f, 0.0f, 1.0f);
+		const Vector3 binormal = Along_Surface(s_meshAlongU[i], normal, Any_Perpendicular(normal));
+		Vector3 crossed;
+		Vector3::Cross_Product(normal, binormal, &crossed);
+		const Vector3 tangent = Along_Surface(s_meshAlongV[i], normal, crossed);
+		const Vector3 axes[3] = { -binormal, -tangent, normal };
+
+		float strengthX = 1.0f, strengthY = 1.0f, alpha = opacity;
+		const Vector3& point = s_meshPoints[i];
+		if (info.cnc4)
+		{
+			const float depth = (point.X - s_eye[0]) * s_forward[0] + (point.Y - s_eye[1]) * s_forward[1] + (point.Z - s_eye[2]) * s_forward[2];
+			const float strength = CNC4_STRENGTH / (CNC4_STRENGTH_DISTANCE + (depth > 0.0f ? depth : 0.0f));
+			strengthX = strengthY = strength;
+			if (colors != nullptr)
+			{
+				const unsigned color = colors[i];	// (Direct3D's ARGB)
+				strengthX *= (float)((color >> 16) & 0xFF) / 255.0f;
+				strengthY *= (float)((color >> 8) & 0xFF) / 255.0f;
+				alpha *= (float)((color >> 24) & 0xFF) / 255.0f;
+			}
+		}
+
+		MeshVertex& vtx = s_meshVertices[i];
+		const float world[3] = { point.X, point.Y, point.Z };
+		s_meshInFront[i] = To_Screen(world, vtx.x, vtx.y, vtx.z, vtx.rhw) ? 1 : 0;
+		vtx.t0[0] = uvs[i].X * info.tiling[0] + scrollU;
+		vtx.t0[1] = uvs[i].Y * info.tiling[1] + scrollV;
+		float* frame[3] = { vtx.t1, vtx.t2, vtx.t3 };
+		for (int k = 0; k < 3; ++k)
+		{
+			frame[k][0] = Vector3::Dot_Product(axes[k], right) * strengthX;
+			frame[k][1] = Vector3::Dot_Product(axes[k], up) * strengthY;
+		}
+		vtx.t3[2] = alpha;
+	}
+
+	// its triangles in front of the camera, wound as W3D draws them
+	s_meshIndices.clear();
+	for (int t = 0; t < triangleCount; ++t)
+	{
+		const int a = triangles[t].I, b = triangles[t].J, c = triangles[t].K;
+		if (a >= count || b >= count || c >= count || !s_meshInFront[a] || !s_meshInFront[b] || !s_meshInFront[c])
+			continue;
+		s_meshIndices.push_back((unsigned short)a);
+		s_meshIndices.push_back((unsigned short)b);
+		s_meshIndices.push_back((unsigned short)c);
+	}
+	if (s_meshIndices.empty())
+		return;
+
+	// Kane's Wrath's leaves out the back faces (CullMode CW, as W3D's own meshes), C&C4's draws both sides
+	const float constants[4] = { info.bumpScale, info.bumpScale, 1.0f, 0.0f };
+	device->SetPixelShader(s_objectShader);
+	device->SetPixelShaderConstantF(2, constants, 1);
+	Bind(device, 0, texture, D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTADDRESS_WRAP);
+	Plain_Coordinates(device, 4);
+	device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX4 | D3DFVF_TEXCOORDSIZE2(0) | D3DFVF_TEXCOORDSIZE2(1) | D3DFVF_TEXCOORDSIZE2(2)
+		| D3DFVF_TEXCOORDSIZE3(3));
+	device->SetRenderState(D3DRS_CULLMODE, info.cnc4 ? D3DCULL_NONE : D3DCULL_CW);
+	device->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, (UINT)count, (UINT)(s_meshIndices.size() / 3), &s_meshIndices[0],
+		D3DFMT_INDEX16, &s_meshVertices[0], sizeof(MeshVertex));
+	device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+	++s_meshesDrawn;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Sage2DistortionClass::End()
 {
 	if (!s_drawing)
@@ -514,6 +823,11 @@ void Sage2DistortionClass::End()
 		s_loggedBeams = true;
 		Sage2_Log("distortion: the first distortion lasers drawn, %u (LaserDistortion.fx)", s_beamsDrawn);
 	}
+	if (!s_loggedMeshes && s_meshesDrawn > 0)
+	{
+		s_loggedMeshes = true;
+		Sage2_Log("distortion: the first distortion meshes drawn, %u (DistortingObject.fx)", s_meshesDrawn);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -532,7 +846,9 @@ void Sage2DistortionClass::Shutdown()
 	Release(s_particleShader);
 	Release(s_applyShader);
 	Release(s_beamShader);
+	Release(s_objectShader);
 	s_state = NOT_TRIED;
 	s_loggedOn = false;
 	s_loggedBeams = false;
+	s_loggedMeshes = false;
 }
