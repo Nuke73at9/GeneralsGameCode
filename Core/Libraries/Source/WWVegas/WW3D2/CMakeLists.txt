@@ -281,6 +281,7 @@ if(SAGE_USE_D3D9)
         sage2/sage2distortion.h
         shaders/distortion_apply_ps.h
         shaders/distortion_particle_ps.h
+        shaders/distortion_beam_ps.h
         sage2/sage2raytracing.cpp
         sage2/sage2raytracing.h
         shaders/rt/spv_rtao.h

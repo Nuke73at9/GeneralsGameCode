@@ -30,6 +30,7 @@
 #include "WWMath/wwmath.h"
 #include "../shaders/distortion_apply_ps.h"		// from shaders/distortion_apply.asm (shaders/d3dasm.py)
 #include "../shaders/distortion_particle_ps.h"	// from shaders/distortion_particle.asm
+#include "../shaders/distortion_beam_ps.h"		// from shaders/distortion_beam.asm
 
 namespace
 {
@@ -46,6 +47,7 @@ namespace
 	InitState s_state = NOT_TRIED;
 	IDirect3DPixelShader9* s_particleShader = nullptr;
 	IDirect3DPixelShader9* s_applyShader = nullptr;
+	IDirect3DPixelShader9* s_beamShader = nullptr;
 	IDirect3DTexture9* s_frameCopy = nullptr;		// the frame as the scene left it
 	IDirect3DTexture9* s_shifts = nullptr;			// the shifts, copied out of the target
 	UINT s_targetWidth = 0, s_targetHeight = 0;
@@ -53,6 +55,8 @@ namespace
 	bool s_drawing = false;
 	bool s_loggedOn = false;
 	unsigned s_particlesDrawn = 0;
+	unsigned s_beamsDrawn = 0;
+	bool s_loggedBeams = false;
 
 	// the pass's view: set by Begin
 	D3DVIEWPORT9 s_view;
@@ -71,6 +75,16 @@ namespace
 	std::vector<ParticleVertex> s_vertices;
 	std::vector<unsigned short> s_indices;
 
+	struct BeamVertex
+	{
+		float x, y, z, rhw;
+		float t0[2];	// the first texture's u, v
+		float t1[2];	// the second's
+		float t2[2];	// the beam's x in the view: across it (right, up)
+		float t3[2];	// its y: along it, towards the target
+		float t4[2];	// its z: its facing
+	};
+
 	template <class T> void Release(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
 	bool Init(IDirect3DDevice9* device)
@@ -82,10 +96,12 @@ namespace
 			return false;
 		}
 		if (FAILED(device->CreatePixelShader(DistortionParticlePixelShader, &s_particleShader))
-			|| FAILED(device->CreatePixelShader(DistortionApplyPixelShader, &s_applyShader)))
+			|| FAILED(device->CreatePixelShader(DistortionApplyPixelShader, &s_applyShader))
+			|| FAILED(device->CreatePixelShader(DistortionBeamPixelShader, &s_beamShader)))
 		{
 			Release(s_particleShader);
 			Release(s_applyShader);
+			Release(s_beamShader);
 			Sage2_Log("distortion: the shaders could not be made; none drawn");
 			return false;
 		}
@@ -139,6 +155,36 @@ namespace
 			device->SetTextureStageState(s, D3DTSS_TEXCOORDINDEX, s);
 			device->SetTextureStageState(s, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
 		}
+	}
+
+	// a normal map by its name (Art\Textures\<name>.dds; a three-letter ending such as ".tga" dropped), or none
+	IDirect3DBaseTexture9* Normal_Map(const char* named)
+	{
+		if (named == nullptr || named[0] == '\0')
+			return nullptr;
+		std::string name(named);
+		const size_t dot = name.rfind('.');
+		if (dot != std::string::npos && dot + 4 == name.size())
+			name.erase(dot);
+		return Sage2TextureClass::Get(name.c_str());
+	}
+
+	// a point in the world on the screen as Direct3D 9 draws a transformed vertex (see Draw_Particles); false behind
+	// the camera
+	bool To_Screen(const float world[3], float& x, float& y, float& z, float& rhw)
+	{
+		const float* m = s_viewProjection;
+		const float cxp = world[0] * m[0] + world[1] * m[4] + world[2] * m[8] + m[12];
+		const float cyp = world[0] * m[1] + world[1] * m[5] + world[2] * m[9] + m[13];
+		const float czp = world[0] * m[2] + world[1] * m[6] + world[2] * m[10] + m[14];
+		const float cwp = world[0] * m[3] + world[1] * m[7] + world[2] * m[11] + m[15];
+		if (cwp <= 1.0e-4f)
+			return false;
+		rhw = 1.0f / cwp;
+		x = (float)s_view.X + (cxp * rhw + 1.0f) * 0.5f * (float)s_view.Width - 0.5f;
+		y = (float)s_view.Y + (1.0f - cyp * rhw) * 0.5f * (float)s_view.Height - 0.5f;
+		z = s_view.MinZ + czp * rhw * (s_view.MaxZ - s_view.MinZ);
+		return true;
 	}
 }
 
@@ -231,6 +277,7 @@ bool Sage2DistortionClass::Begin(CameraClass& camera)
 	device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
 	device->SetRenderState(D3DRS_COLORWRITEENABLE, 0x0F);
 	s_particlesDrawn = 0;
+	s_beamsDrawn = 0;
 	s_drawing = true;
 	return true;
 }
@@ -240,11 +287,7 @@ void Sage2DistortionClass::Draw_Particles(const Sage2DistortionParticle* particl
 {
 	if (!s_drawing || particles == nullptr || count <= 0 || normalMap == nullptr)
 		return;
-	std::string name(normalMap);
-	const size_t dot = name.rfind('.');
-	if (dot != std::string::npos && dot + 4 == name.size())
-		name.erase(dot);
-	IDirect3DBaseTexture9* texture = Sage2TextureClass::Get(name.c_str());
+	IDirect3DBaseTexture9* texture = Normal_Map(normalMap);
 	if (texture == nullptr)
 		return;
 	IDirect3DDevice9* device = DX8Wrapper::_Get_D3D_Device8()->Get_D3D9();
@@ -328,6 +371,92 @@ void Sage2DistortionClass::Draw_Particles(const Sage2DistortionParticle* particl
 }
 
 //-------------------------------------------------------------------------------------------------
+void Sage2DistortionClass::Draw_Beams(const Sage2DistortionBeam* beams, int count)
+{
+	if (!s_drawing || beams == nullptr || count <= 0)
+		return;
+	IDirect3DDevice9* device = DX8Wrapper::_Get_D3D_Device8()->Get_D3D9();
+	bool set = false;
+	for (int i = 0; i < count; ++i)
+	{
+		const Sage2DistortionBeam& b = beams[i];
+		IDirect3DBaseTexture9* texture1 = Normal_Map(b.texture1);
+		IDirect3DBaseTexture9* texture2 = Normal_Map(b.texture2);
+		if (texture1 == nullptr || texture2 == nullptr || b.width <= 0.0f)
+			continue;
+
+		// the strip a laser draws: from the muzzle to the target, as wide as the beam across it as it faces the camera
+		float along[3] = { b.to[0] - b.from[0], b.to[1] - b.from[1], b.to[2] - b.from[2] };
+		const float length = WWMath::Sqrt(along[0] * along[0] + along[1] * along[1] + along[2] * along[2]);
+		if (length < 1.0e-3f)
+			continue;
+		for (int k = 0; k < 3; ++k)
+			along[k] /= length;
+		float toCamera[3];
+		for (int k = 0; k < 3; ++k)
+			toCamera[k] = s_eye[k] - 0.5f * (b.from[k] + b.to[k]);
+		float across[3] = { along[1] * toCamera[2] - along[2] * toCamera[1], along[2] * toCamera[0] - along[0] * toCamera[2],
+			along[0] * toCamera[1] - along[1] * toCamera[0] };
+		const float acrossLength = WWMath::Sqrt(across[0] * across[0] + across[1] * across[1] + across[2] * across[2]);
+		if (acrossLength < 1.0e-4f)
+			continue;	// end on to the camera: no strip to see
+		for (int k = 0; k < 3; ++k)
+			across[k] /= acrossLength;
+		const float facing[3] = { across[1] * along[2] - across[2] * along[1], across[2] * along[0] - across[0] * along[2],
+			across[0] * along[1] - across[1] * along[0] };
+
+		// LaserDistortion.fx turns the textures' normal by the beam's frame (its float3x3(-binormal, -tangent, normal)):
+		// taken here from the textures' layout on the beam, as C&C4's normal maps are read on its particles: x along
+		// the first texture's u (across the beam), y against its v (towards the target), z the beam's facing; each
+		// as the view's right and up have it
+		const float frame[3][2] =
+		{
+			{ across[0] * s_right[0] + across[1] * s_right[1] + across[2] * s_right[2], across[0] * s_up[0] + across[1] * s_up[1] + across[2] * s_up[2] },
+			{ along[0] * s_right[0] + along[1] * s_right[1] + along[2] * s_right[2], along[0] * s_up[0] + along[1] * s_up[1] + along[2] * s_up[2] },
+			{ facing[0] * s_right[0] + facing[1] * s_right[1] + facing[2] * s_right[2], facing[0] * s_up[0] + facing[1] * s_up[1] + facing[2] * s_up[2] },
+		};
+
+		// its corners, as a strip: the muzzle's two sides, then the target's
+		BeamVertex corner[4];
+		bool behind = false;
+		const float half = 0.5f * b.width;
+		for (int k = 0; k < 4 && !behind; ++k)
+		{
+			const float* end = k < 2 ? b.from : b.to;
+			const float side = (k & 1) ? half : -half;
+			const float world[3] = { end[0] + across[0] * side, end[1] + across[1] * side, end[2] + across[2] * side };
+			BeamVertex& vtx = corner[k];
+			behind = !To_Screen(world, vtx.x, vtx.y, vtx.z, vtx.rhw);
+			vtx.t0[0] = b.u1[k & 1];
+			vtx.t0[1] = b.v1[k >> 1];
+			vtx.t1[0] = b.u2[k & 1];
+			vtx.t1[1] = b.v2[k >> 1];
+			for (int c = 0; c < 2; ++c)
+			{
+				vtx.t2[c] = frame[0][c];
+				vtx.t3[c] = frame[1][c];
+				vtx.t4[c] = frame[2][c];
+			}
+		}
+		if (behind)
+			continue;
+
+		if (!set)
+		{
+			set = true;
+			device->SetPixelShader(s_beamShader);
+			Plain_Coordinates(device, 5);
+			device->SetFVF(D3DFVF_XYZRHW | D3DFVF_TEX5 | D3DFVF_TEXCOORDSIZE2(0) | D3DFVF_TEXCOORDSIZE2(1) | D3DFVF_TEXCOORDSIZE2(2)
+				| D3DFVF_TEXCOORDSIZE2(3) | D3DFVF_TEXCOORDSIZE2(4));
+		}
+		Bind(device, 0, texture1, D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTADDRESS_WRAP);
+		Bind(device, 1, texture2, D3DTEXF_LINEAR, D3DTEXF_LINEAR, D3DTADDRESS_WRAP);
+		device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, corner, sizeof(BeamVertex));
+		++s_beamsDrawn;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void Sage2DistortionClass::End()
 {
 	if (!s_drawing)
@@ -380,6 +509,11 @@ void Sage2DistortionClass::End()
 		Sage2_Log("distortion: C&C4's pass, %ux%u, first drawn with %u particles, soft edges %s", s_frameWidth, s_frameHeight,
 			s_particlesDrawn, s_sceneDepth != nullptr ? "on (the scene's linear depth)" : "off (no linear depth this frame)");
 	}
+	if (!s_loggedBeams && s_beamsDrawn > 0)
+	{
+		s_loggedBeams = true;
+		Sage2_Log("distortion: the first distortion lasers drawn, %u (LaserDistortion.fx)", s_beamsDrawn);
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -397,6 +531,8 @@ void Sage2DistortionClass::Shutdown()
 	Release_Resources();
 	Release(s_particleShader);
 	Release(s_applyShader);
+	Release(s_beamShader);
 	s_state = NOT_TRIED;
 	s_loggedOn = false;
+	s_loggedBeams = false;
 }

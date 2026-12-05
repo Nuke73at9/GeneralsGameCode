@@ -51,8 +51,27 @@
 #include "WW3D2/segline.h"
 #include "WWMath/vector3.h"
 #include "WW3D2/assetmgr.h"
+#include "WW3D2/ww3d.h"
+#include <vector>
+#ifdef RTS_RENDERER_D3D9
+#include "WW3D2/sage2/sage2distortion.h"	// Tiberium Project @feature distortion lasers
+#include "WWMath/wwmath.h"
+#endif
 
+namespace
+{
+	// Tiberium Project @feature the distortion lasers there are (Distortion), for C&C4's distortion pass
+	std::vector<W3DLaserDraw*> s_distortionLasers;
 
+#ifdef RTS_RENDERER_D3D9
+	// a texture's offset after so long at a scroll rate a second, its whole repeats left out
+	Real scrolled( Real rate, Real seconds )
+	{
+		const Real offset = rate * seconds;
+		return offset - WWMath::Floor( offset );
+	}
+#endif
+}
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 
@@ -84,6 +103,7 @@ W3DLaserDrawModuleData::W3DLaserDrawModuleData()
 	m_texture2UTile = 1.0f;
 	m_texture2ScrollRate = 0.0f;
 	m_texture2UScrollRate = 0.0f;
+	m_distortion = FALSE;	// Tiberium Project
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -128,6 +148,7 @@ void W3DLaserDrawModuleData::buildFieldParse(MultiIniFieldParse& p)
 		{ "Texture2UTile",				INI::parseReal,									nullptr, offsetof( W3DLaserDrawModuleData, m_texture2UTile ) },
 		{ "Texture2ScrollRate",		INI::parseReal,									nullptr, offsetof( W3DLaserDrawModuleData, m_texture2ScrollRate ) },
 		{ "Texture2UScrollRate",	INI::parseReal,									nullptr, offsetof( W3DLaserDrawModuleData, m_texture2UScrollRate ) },
+		{ "Distortion",						INI::parseBool,									nullptr, offsetof( W3DLaserDrawModuleData, m_distortion ) },	// Tiberium Project
 		{ nullptr, nullptr, nullptr, 0 }
 	};
   p.add(dataFieldParse);
@@ -145,15 +166,29 @@ W3DLaserDraw::W3DLaserDraw( Thing *thing, const ModuleData* moduleData ) :
 	m_selfDirty(TRUE),
 	m_nextLightFrame(0),
 	m_drawnWidthScale(0.0f),
-	m_drawnReach(0.0f)
+	m_drawnReach(0.0f),
+	m_startTime(WW3D::Get_Logic_Time_Milliseconds()),
+	m_distortionDrawn(FALSE),
+	m_distortionWidth(0.0f),
+	m_distortionReach(0.0f)
 {
 	m_drawnStart.zero();
 	m_drawnEnd.zero();
+	m_distortionFrom.zero();
+	m_distortionTo.zero();
 	Vector3 dummyPos1( 0.0f, 0.0f, 0.0f );
 	Vector3 dummyPos2( 1.0f, 1.0f, 1.0f );
 	Int i;
 
 	const W3DLaserDrawModuleData *data = getW3DLaserDrawModuleData();
+
+	// Tiberium Project @feature a distortion laser draws no lines of its own: C&C4's distortion pass draws it
+	// (renderDistortion), reading its two textures as normal maps
+	if( data->m_distortion )
+	{
+		s_distortionLasers.push_back( this );
+		return;
+	}
 
 	m_texture = WW3DAssetManager::Get_Instance()->Get_Texture( data->m_textureName.str() );
 	if (m_texture)
@@ -266,7 +301,19 @@ W3DLaserDraw::~W3DLaserDraw()
 {
 	const W3DLaserDrawModuleData *data = getW3DLaserDrawModuleData();
 
-	for( UnsignedInt i = 0; i < data->m_numBeams * data->m_segments; i++ )
+	// Tiberium Project @feature a distortion laser has no lines (see the constructor)
+	if( data->m_distortion )
+	{
+		for( size_t i = 0; i < s_distortionLasers.size(); ++i )
+			if( s_distortionLasers[ i ] == this )
+			{
+				s_distortionLasers[ i ] = s_distortionLasers.back();
+				s_distortionLasers.pop_back();
+				break;
+			}
+	}
+
+	for( UnsignedInt i = 0; m_line3D != nullptr && i < data->m_numBeams * data->m_segments; i++ )
 	{
 
 		// remove line from scene
@@ -328,6 +375,20 @@ void W3DLaserDraw::doDrawModule(const Matrix3D* transformMtx)
 #else
 	const Real drawnReach = 1.0f;
 #endif
+	// Tiberium Project @feature a distortion laser: noted for C&C4's distortion pass (renderDistortion), straight from
+	// where the beam starts as far as it has run out, as wide as its InnerBeamWidth
+	if( data->m_distortion )
+	{
+		const Coord3D *from = update->getStartPos();
+		const Coord3D *to = update->getEndPos();
+		m_distortionFrom = *from;
+		m_distortionTo.set( from->x + ( to->x - from->x ) * drawnReach, from->y + ( to->y - from->y ) * drawnReach,
+			from->z + ( to->z - from->z ) * drawnReach );
+		m_distortionWidth = data->m_innerBeamWidth * update->getWidthScale();
+		m_distortionReach = drawnReach;
+		m_distortionDrawn = TRUE;
+		return;
+	}
 	// Tiberium Project @bugfix a second laser draw on the object (C&C4 lasers drawing two beams of their own looks)
 	// redraws as well: the update's mark is taken by the first draw, so each also redraws when the beam has changed
 	// since it last drew it (where it runs, its width, how far it has run out)
@@ -555,6 +616,65 @@ void W3DLaserDraw::doDrawModule(const Matrix3D* transformMtx)
 			}
 		}
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature whether there is a distortion laser to draw (see renderDistortion)
+//-------------------------------------------------------------------------------------------------
+Bool W3DLaserDraw::hasDistortionToDraw()
+{
+	for( size_t i = 0; i < s_distortionLasers.size(); ++i )
+		if( s_distortionLasers[ i ]->m_distortionDrawn )
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature the distortion lasers into C&C4's distortion pass, as C&C3's LaserDistortion.fx draws a
+// LaserDraw with UseDistortionShader, each as its draw last placed it (as the visible beams' lines stay in the scene
+// once drawn): each texture's u across the beam from none to its UTile, its v from its TilesPerBeam where the beam
+// starts to none where it ends (less while it runs out), both moving at their scroll rates a second from when the
+// laser was made, as the visible beams' (SegLineRendererClass) and C&C4's laser texture coordinates; drawing only
+//-------------------------------------------------------------------------------------------------
+void W3DLaserDraw::renderDistortion()
+{
+#ifdef RTS_RENDERER_D3D9
+	static std::vector<Sage2DistortionBeam> s_beams;
+	s_beams.clear();
+	const UnsignedInt now = WW3D::Get_Logic_Time_Milliseconds();
+	for( size_t i = 0; i < s_distortionLasers.size(); ++i )
+	{
+		const W3DLaserDraw *laser = s_distortionLasers[ i ];
+		if( !laser->m_distortionDrawn || laser->m_distortionWidth <= 0.0f )
+			continue;
+		const W3DLaserDrawModuleData *data = laser->getW3DLaserDrawModuleData();
+		const Real seconds = (Real)( now - laser->m_startTime ) * 0.001f;
+		Sage2DistortionBeam beam;
+		beam.from[ 0 ] = laser->m_distortionFrom.x;
+		beam.from[ 1 ] = laser->m_distortionFrom.y;
+		beam.from[ 2 ] = laser->m_distortionFrom.z;
+		beam.to[ 0 ] = laser->m_distortionTo.x;
+		beam.to[ 1 ] = laser->m_distortionTo.y;
+		beam.to[ 2 ] = laser->m_distortionTo.z;
+		beam.width = laser->m_distortionWidth;
+		const Real left = 1.0f - laser->m_distortionReach;
+		const Real u1 = scrolled( data->m_uScrollRate, seconds ), v1 = scrolled( data->m_scrollRate, seconds );
+		beam.u1[ 0 ] = u1;
+		beam.u1[ 1 ] = u1 + data->m_uTile;
+		beam.v1[ 0 ] = v1 + data->m_tilesPerBeam;
+		beam.v1[ 1 ] = v1 + data->m_tilesPerBeam * left;
+		const Real u2 = scrolled( data->m_texture2UScrollRate, seconds ), v2 = scrolled( data->m_texture2ScrollRate, seconds );
+		beam.u2[ 0 ] = u2;
+		beam.u2[ 1 ] = u2 + data->m_texture2UTile;
+		beam.v2[ 0 ] = v2 + data->m_texture2TilesPerBeam;
+		beam.v2[ 1 ] = v2 + data->m_texture2TilesPerBeam * left;
+		beam.texture1 = data->m_textureName.str();
+		beam.texture2 = data->m_texture2Name.str();
+		s_beams.push_back( beam );
+	}
+	if( !s_beams.empty() )
+		Sage2DistortionClass::Draw_Beams( &s_beams[ 0 ], (Int)s_beams.size() );
+#endif
 }
 
 // ------------------------------------------------------------------------------------------------

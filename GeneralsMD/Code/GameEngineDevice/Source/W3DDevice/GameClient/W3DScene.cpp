@@ -80,6 +80,7 @@ extern void DoDecals(RenderInfoClass & rinfo);	// Tiberium Project @bugfix
 #include "WW3D2/sage2/sage2shroud.h"	// Tiberium Project @feature C&C4's shroud
 #include "WW3D2/sage2/sage2distortion.h"	// Tiberium Project @feature C&C4's distortion pass
 #include "W3DDevice/GameClient/W3DParticleSys.h"
+#include "W3DDevice/GameClient/Module/W3DLaserDraw.h"	// Tiberium Project @feature distortion lasers
 #include "WW3D2/sage2/sage2outline.h"	// Tiberium Project @feature C&C4's selection outline
 #include "WW3D2/sage2/sage2lighting.h"
 #include "GameClient/InGameUI.h"
@@ -974,17 +975,20 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	{
 		const bool shroudDrawn = Sage2ShroudClass::Apply(rinfo.Camera);
 		// Tiberium Project @feature C&C4's distortion pass, after its shroud and before its post effects, with the heat
-		// effects (Zero Hour's setting for its own heat haze): its distortion particles and the shroud's edges bend
-		// what is behind them
+		// effects (Zero Hour's setting for its own heat haze): its distortion particles, the distortion lasers and the
+		// shroud's edges bend what is behind them
 		if (TheGlobalData != nullptr && TheGlobalData->m_useHeatEffects && !TheGlobalData->m_headless && Sage2DistortionClass::Is_Enabled())
 		{
 			W3DParticleSystemManager* particles = static_cast<W3DParticleSystemManager*>(TheParticleSystemManager);
 			const bool particlesInView = particles != nullptr && particles->hasDistortionInView();
 			const bool shroudEdges = shroudDrawn && Sage2ShroudClass::Has_Distortion();
-			if ((particlesInView || shroudEdges) && Sage2DistortionClass::Begin(rinfo.Camera))
+			const bool lasers = W3DLaserDraw::hasDistortionToDraw() != FALSE;
+			if ((particlesInView || lasers || shroudEdges) && Sage2DistortionClass::Begin(rinfo.Camera))
 			{
 				if (particlesInView)
 					particles->renderDistortion();
+				if (lasers)
+					W3DLaserDraw::renderDistortion();
 				if (shroudEdges)
 					Sage2ShroudClass::Draw_Distortion();
 				Sage2DistortionClass::End();

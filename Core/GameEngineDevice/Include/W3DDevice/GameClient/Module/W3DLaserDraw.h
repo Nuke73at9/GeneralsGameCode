@@ -69,6 +69,7 @@ public:
 	Real m_texture2UTile;			///< ... and across it (Texture2_UTile)
 	Real m_texture2ScrollRate;	///< ... scrolling along it this much a second (Texture2_VScrollRate)
 	Real m_texture2UScrollRate;	///< ... and across it (Texture2_UScrollRate)
+	Bool m_distortion;				///< Tiberium Project: drawn into C&C4's distortion pass only, its two textures normal maps (C&C3's UseDistortionShader)
 
 	W3DLaserDrawModuleData();
 	virtual ~W3DLaserDrawModuleData() override;
@@ -105,6 +106,11 @@ public:
 	virtual LaserDrawInterface* getLaserDrawInterface() override { return this; }
 	virtual const LaserDrawInterface* getLaserDrawInterface() const override { return this; }
 
+	/// Tiberium Project @feature the distortion lasers (Distortion), for C&C4's distortion pass (the Direct3D 9
+	/// renderer; between Sage2DistortionClass::Begin and End)
+	static Bool hasDistortionToDraw();
+	static void renderDistortion();
+
 protected:
 
 	SegmentedLineClass **m_line3D;  ///< line 3D for effect
@@ -117,5 +123,12 @@ protected:
 	Real m_textureAspectRatio;			///< aspect ratio of texture
 	Bool m_selfDirty;								// not saved
 	UnsignedInt m_nextLightFrame;		///< Tiberium Project: the next client frame its light may pulse again (not saved)
+	// Tiberium Project: a distortion laser as last drawn (Distortion; not saved)
+	UnsignedInt m_startTime;				///< when it was made (WW3D's logic time, ms): its textures scroll from then
+	Bool m_distortionDrawn;					///< drawn at least once: placed
+	Coord3D m_distortionFrom;				///< where it runs from and to, as far as it has run out
+	Coord3D m_distortionTo;
+	Real m_distortionWidth;
+	Real m_distortionReach;					///< the share of the beam drawn (its textures' v: see renderDistortion)
 
 };
