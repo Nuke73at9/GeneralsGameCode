@@ -63,6 +63,7 @@ PickAndPlayInfo::PickAndPlayInfo()
 	m_drawTarget = nullptr;
 	m_weaponSlot = nullptr;
 	m_specialPowerType = SPECIAL_INVALID;
+	m_destination = nullptr;	// Tiberium Project @feature (14.01)
 }
 
 //-------------------------------------------------------------------------------------------------

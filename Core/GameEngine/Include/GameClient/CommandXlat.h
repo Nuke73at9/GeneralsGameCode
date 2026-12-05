@@ -146,6 +146,7 @@ public:
 	Drawable				*m_drawTarget;	//Do we have an override draw target?
 	WeaponSlotType	*m_weaponSlot;	//Are we forcing a specific weapon slot? nullptr if unspecified.
 	SpecialPowerType m_specialPowerType; //Which special power are use using? SPECIAL_INVALID if unspecified.
+	const Coord3D		*m_destination;	///< Tiberium Project @feature (14.01) a move's destination, nullptr if unknown (the retreat voice)
 };
 
 extern void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type msgType, PickAndPlayInfo *info = nullptr );

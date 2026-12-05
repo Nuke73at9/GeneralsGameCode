@@ -944,6 +944,8 @@ GlobalData::GlobalData()
 	m_decommissionTime = 0;													// Tiberium Project: no decommissioning of units unless the mod's data asks
 	m_decommissionKillPercent = 200;
 	m_decommissionSound.clear();
+	m_retreatVoiceTime = 0;													// Tiberium Project: no retreat voice unless the mod's data asks
+	m_retreatVoiceDistance = 0.0f;
 	// Tiberium Project @feature command points by size: off until a mod's TiberiumGameData asks; the tables as C&C4's own
 	// units are spread (their areas at the 1.7 upscale; Kane's Wrath's are converted at it), Zero Hour's lengths x1.5
 	m_commandPointsBySize = FALSE;
@@ -1443,6 +1445,8 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "DecommissionTime",		INI::parseDurationUnsignedInt,	nullptr,	offsetof( GlobalData, m_decommissionTime ) },
 		{ "DecommissionKillPercent",	INI::parseUnsignedInt,	nullptr,	offsetof( GlobalData, m_decommissionKillPercent ) },
 		{ "DecommissionSound",	INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_decommissionSound ) },
+		{ "RetreatVoiceTime",		INI::parseDurationUnsignedInt,	nullptr,	offsetof( GlobalData, m_retreatVoiceTime ) },	// Tiberium Project @feature 14.01
+		{ "RetreatVoiceDistance",	INI::parseReal,	nullptr,	offsetof( GlobalData, m_retreatVoiceDistance ) },
 		{ "CommandPointsBySize",	INI::parseBool,		nullptr,	offsetof( GlobalData, m_commandPointsBySize ) },
 		{ "CommandPointSizeScale",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_commandPointSizeScale ) },
 		{ "CommandPointSize",		GlobalData::parseCommandPointSize,	nullptr,	0 },

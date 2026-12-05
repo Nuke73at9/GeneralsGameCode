@@ -22,6 +22,7 @@
 
 #include "Common/FramePacer.h"	// Tiberium Project (the test: the frame phase)
 #include "Common/TiberiumTest.h"
+#include "GameClient/CommandXlat.h"	// Tiberium Project (the test, 14.01)
 
 #include <chrono>
 #if defined(__linux__) && defined(__GLIBC__)
@@ -3161,6 +3162,32 @@ void TiberiumTest::update()
 						(int)s_spawned.size() - 1 );
 					break;
 				}
+		}
+		else if ( step.action == "voice" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 14.01) "voice=k[,dx,dy]": the voice the k-th spawned object answers a move
+			// order with (to dx,dy from it: a destination known), as a player's order picks it (pickAndPlayUnitVoiceResponse;
+			// with soundlog=1 the event is logged)
+			Int k = -1;
+			float dx = 0.0f, dy = 0.0f;
+			const Int read = sscanf( step.arg.c_str(), "%d,%f,%f", &k, &dx, &dy );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			if ( obj != nullptr && obj->getDrawable() != nullptr )
+			{
+				DrawableList list;
+				list.push_back( obj->getDrawable() );
+				const BodyModuleInterface *body = obj->getBodyModule();
+				const UnsignedInt *hit = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+				log( "frame %d: ui: voice: %s answers a move order (logic frame %d; last hit at %d)", (int)s_frame,
+					obj->getTemplate()->getName().str(), (int)TheGameLogic->getFrame(), hit != nullptr ? (int)*hit : -1 );
+				PickAndPlayInfo info;
+				Coord3D to = *obj->getPosition();
+				to.x += dx;
+				to.y += dy;
+				if ( read >= 3 )
+					info.m_destination = &to;
+				pickAndPlayUnitVoiceResponse( &list, GameMessage::MSG_DO_MOVETO, &info );
+			}
 		}
 		else if ( step.action == "soundlog" )
 		{

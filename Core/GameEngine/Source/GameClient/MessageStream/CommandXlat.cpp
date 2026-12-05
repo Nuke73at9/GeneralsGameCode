@@ -443,7 +443,7 @@ static const AudioEventRTS *selectVoiceOf( const Object *obj, const ThingTemplat
 		const UnsignedInt WINDOW = LOGICFRAMES_PER_SECOND * 4;
 		const BodyModuleInterface *body = obj->getBodyModule();
 		const UnsignedInt *hit = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
-		if (hit != nullptr && *hit != 0 && now - *hit <= WINDOW)
+		if (hit != nullptr && *hit != 0 && *hit <= now && now - *hit <= WINDOW)	// Tiberium Project @bugfix (14.01) never hit: ~0 with the retail sentinel
 		{
 			const DamageInfo *damage = body->getLastDamageInfo();
 			const Object *source = damage != nullptr ? TheGameLogic->findObjectByID(damage->in.m_sourceID) : nullptr;
@@ -464,6 +464,54 @@ static const AudioEventRTS *selectVoiceOf( const Object *obj, const ThingTemplat
 	}
 #endif
 	return templ->getVoiceSelect();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature 14.01 SAGE's retreat voice (C&C4's and Kane's Wrath's voiceRetreatToCastle): a unit
+	ordered to move while under fire, hit by an enemy within TiberiumGameData RetreatVoiceTime and with an enemy within
+	RetreatVoiceDistance (0: anywhere), says its per-unit VoiceRetreat; nullptr otherwise. With the move's destination
+	known, the move must also take the unit farther from the closest enemy (ours: SAGE's own test is not known; a
+	charge is no retreat). Read only: a voice, chosen on the client. */
+static const AudioEventRTS *retreatVoiceOf( const Object *obj, const ThingTemplate *templ, const Coord3D *destination )
+{
+#if RTS_ZEROHOUR
+	if (obj == nullptr || TheGameLogic == nullptr || TheGlobalData->m_retreatVoiceTime == 0)
+		return nullptr;
+	const AudioEventRTS *voice = templ->getPerUnitSound("VoiceRetreat");
+	if (voice == nullptr || voice->getEventName().isEmpty())
+		return nullptr;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const UnsignedInt *hit = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+	if (hit == nullptr || *hit == 0 || *hit > now || now - *hit > TheGlobalData->m_retreatVoiceTime)
+		return nullptr;		// (never hit: a body that keeps the retail sentinel gives ~0, later than now)
+	const DamageInfo *damage = body->getLastDamageInfo();
+	const Object *source = damage != nullptr ? TheGameLogic->findObjectByID(damage->in.m_sourceID) : nullptr;
+	if (source != nullptr && obj->getRelationship(source) != ENEMIES)
+		return nullptr;		// (a friend's hit is no reason to run)
+	if (TheGlobalData->m_retreatVoiceDistance > 0.0f && ThePartitionManager != nullptr)
+	{
+		PartitionFilterRelationship enemies(obj, PartitionFilterRelationship::ALLOW_ENEMIES);
+		PartitionFilterAlive alive;
+		PartitionFilterStealthedAndUndetected seen(obj, FALSE);	// (a hidden enemy tells nothing)
+		PartitionFilter *filters[] = { &enemies, &alive, &seen, nullptr };
+		const Object *enemy = ThePartitionManager->getClosestObject(obj, TheGlobalData->m_retreatVoiceDistance, FROM_CENTER_2D, filters);
+		if (enemy == nullptr)
+			return nullptr;
+		if (destination != nullptr)
+		{
+			const Coord3D *at = obj->getPosition();
+			const Coord3D *foe = enemy->getPosition();
+			const Real fromX = at->x - foe->x, fromY = at->y - foe->y;
+			const Real toX = destination->x - foe->x, toY = destination->y - foe->y;
+			if (toX * toX + toY * toY <= fromX * fromX + fromY * fromY)
+				return nullptr;
+		}
+	}
+	return voice;
+#else
+	return nullptr;
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -625,6 +673,13 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 							const AudioEventRTS *attackMove = templ->getPerUnitSound( "VoiceAttackMove" );
 							if( attackMove != nullptr && !attackMove->getEventName().isEmpty() )
 								soundToPlayPtr = attackMove;
+						}
+						// Tiberium Project @feature 14.01 a move under fire: the retreat voice, when the unit has one
+						if( msgType == GameMessage::MSG_DO_MOVETO )
+						{
+							const AudioEventRTS *retreat = retreatVoiceOf( obj, templ, info != nullptr ? info->m_destination : nullptr );
+							if( retreat != nullptr )
+								soundToPlayPtr = retreat;
 						}
 						objectWithSound = obj;
 					}
@@ -1105,7 +1160,11 @@ GameMessage::Type CommandTranslator::issueMoveToLocationCommand( const Coord3D *
 	{
 		PickAndPlayInfo info;
 		info.m_drawTarget = drawableInWay;
-		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), GameMessage::MSG_DO_MOVETO, &info );
+		info.m_destination = pos;	// Tiberium Project @feature (14.01) where the move goes: the retreat voice's test
+		// Tiberium Project @bugfix (14.01) an attack-move answers as one, so the per-unit VoiceAttackMove (C&C4's) is heard;
+		// Zero Hour's voice choice treats it as a move, so its own units answer as before
+		pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(),
+			msgType == GameMessage::MSG_DO_ATTACKMOVETO ? GameMessage::MSG_DO_ATTACKMOVETO : GameMessage::MSG_DO_MOVETO, &info );
 	}
 
 	if(TheStatsCollector)

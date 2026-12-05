@@ -303,6 +303,13 @@ public:
 	UnsignedInt m_decommissionTime;
 	UnsignedInt m_decommissionKillPercent;
 	AsciiString m_decommissionSound;
+	/// Tiberium Project @feature 14.01 SAGE's retreat voice (C&C4's and Kane's Wrath's voiceRetreatToCastle; their
+	/// AudioSettings' TimeSinceLastAttack... and DistanceToLookForEnemiesForVoiceRetreatToCastle): a unit ordered to move
+	/// within RetreatVoiceTime of an enemy's hit, with an enemy within RetreatVoiceDistance (0: any) and, where the order's
+	/// destination is known, away from the closest one, says its per-unit VoiceRetreat for its move voice. 0 (the
+	/// default): none; only units with a VoiceRetreat take it
+	UnsignedInt m_retreatVoiceTime;
+	Real m_retreatVoiceDistance;
 	// Tiberium Project @feature command points by size (Player.h): a unit with no CommandPoints of its own takes them from
 	// its kind and footprint, the Geometry's area scaled to C&C4's (CommandPointSizeScale, a length's), up to each area of
 	// its kind's table that many; and the team totals for the Classic army cap of a faction without TeamCommandPoints
