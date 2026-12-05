@@ -1738,6 +1738,9 @@ void W3DView::update()
 	// render all of the visible Drawables
 	/// @todo this needs to use a real region partition or something
 	TheGameClient->iterateDrawablesInRegion( &axisAlignedRegion, drawDrawable, nullptr );
+#if RTS_ZEROHOUR
+	W3DModelDraw::refreshConditionDecals();	// Tiberium Project @feature (10.22) C&C4's ground rings shown or not
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

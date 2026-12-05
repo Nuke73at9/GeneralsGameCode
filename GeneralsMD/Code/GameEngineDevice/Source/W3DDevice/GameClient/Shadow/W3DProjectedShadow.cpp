@@ -1493,7 +1493,17 @@ Int W3DProjectedShadowManager::renderDecals(RenderInfoClass & rinfo, Bool newFra
 					lastShadowType=shadow->m_type;
 				}
 				///@todo: may need to fix this if shadows are large enough to be seen while object is not visible
-				if (!(shadow->m_robj && !shadow->m_robj->Is_Really_Visible()))
+				Bool drawn = !(shadow->m_robj && !shadow->m_robj->Is_Really_Visible());
+				// Tiberium Project @feature (10.22) a ring wider than its object (C&C4's) drawn while the ring reaches the
+				// view, the object off screen; not while the object is hidden
+				if (!drawn && shadow->m_drawnBeyondObject && shadow->m_robj->Is_Not_Hidden_At_All())
+				{
+					const Real w = shadow->m_oowDecalSizeX != 0.0f ? 1.0f / shadow->m_oowDecalSizeX : 0.0f;
+					const Real h = shadow->m_oowDecalSizeY != 0.0f ? 1.0f / shadow->m_oowDecalSizeY : 0.0f;
+					const SphereClass reach(shadow->m_robj->Get_Position(), 0.5f * sqrtf(w * w + h * h));
+					drawn = !rinfo.Camera.Cull_Sphere(reach);
+				}
+				if (drawn)
 				{
 					//queueSimpleDecal(shadow);
 					queueDecal(shadow);	//only draw shadow if casting object is visible

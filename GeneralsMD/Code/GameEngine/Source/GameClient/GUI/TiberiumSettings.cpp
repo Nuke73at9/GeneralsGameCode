@@ -44,7 +44,7 @@ namespace
 {
 	//-----------------------------------------------------------------------------------------------
 	// the settings: each a row of choices on one of the pages
-	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_SCALE, ROW_COUNT };
+	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_SCALE, ROW_RINGS, ROW_COUNT };
 	enum { PAGE_PACE, PAGE_INTERFACE, PAGE_COUNT, TAB_ZERO_HOUR = PAGE_COUNT, TAB_COUNT };
 	enum { MAX_CHOICES = 7 };
 
@@ -66,8 +66,10 @@ namespace
 		{ PAGE_PACE, nullptr, "Skirmish speed", "Logic frames a second in skirmish games", 4, { "Slow 20", "Normal 30", "Fast 45", "Very fast 60" } },
 		{ PAGE_INTERFACE, "LOOK", "Style", "The menus' look", 2, { "GDI", "Nod" } },
 		// Tiberium Project @feature (11.29) the interface's size
-		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size: 100% is C&C4's at your screen's height", 6,
+		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size (100%: C&C4's)", 6,
 			{ "75%", "90%", "100%", "110%", "125%", "150%" } },
+		// Tiberium Project @feature (10.22) C&C4's rings on the ground (sensors, detectors, shields, the Rig's)
+		{ PAGE_INTERFACE, "GROUND", "Ground rings", "Sensor, shield and repair rings under units", 3, { "Off", "Selected", "All" } },
 	};
 	const char *const s_tabNames[TAB_COUNT] = { "FRAME RATE AND SPEED", "INTERFACE", "ZERO HOUR'S OPTIONS" };
 	const Int s_fpsValues[7] = { 30, 60, 120, 144, 165, 240, 0 };
@@ -89,6 +91,8 @@ namespace
 	Int s_choice[ROW_COUNT];						///< the choice lit in each row, -1: none (the key is not in Options.ini)
 	Int s_style = -1;										///< the look in use (-1: not read yet)
 	Real s_interfaceScale = -1.0f;			///< Tiberium Project @feature (11.29) the interface scale in use (-1: not read yet)
+	Int s_wideNotes = 0;								///< Tiberium Project @bugfix (10.22) the page's notes that run under its choices, as last drawn
+	Int s_groundRings = -1;							///< Tiberium Project @feature (10.22) the ground rings: RINGS_OFF, _SELECTED, _ALL (-1: not read yet)
 	Int s_hover = -1;										///< index into s_hits
 	std::vector<Hit> s_hits;						///< as last drawn
 
@@ -116,6 +120,7 @@ namespace
 			if( s_tickValues[i] == tick )
 				s_choice[ROW_SKIRMISH] = i;
 		s_choice[ROW_STYLE] = TiberiumSettings::getStyle();
+		s_choice[ROW_RINGS] = TiberiumSettings::getGroundRings();
 		s_choice[ROW_SCALE] = SCALE_DEFAULT;
 		const Int percent = (Int)( TiberiumSettings::getInterfaceScale() * 100.0f + 0.5f );
 		for( Int i = 0; i < 6; ++i )
@@ -141,6 +146,9 @@ namespace
 		if( s_choice[ROW_SKIRMISH] >= 0 )
 			prefs.setInt( "TickRate", s_tickValues[s_choice[ROW_SKIRMISH]] );
 		prefs.setAsciiString( "InterfaceStyle", s_choice[ROW_STYLE] == TiberiumSettings::STYLE_NOD ? "Nod" : "GDI" );
+		prefs.setAsciiString( "GroundRings", s_choice[ROW_RINGS] == TiberiumSettings::RINGS_ALL ? "yes" :
+			( s_choice[ROW_RINGS] == TiberiumSettings::RINGS_SELECTED ? "selected" : "no" ) );
+		s_groundRings = s_choice[ROW_RINGS];
 		if( s_choice[ROW_SCALE] >= 0 )
 		{
 			prefs.setInt( "InterfaceScale", s_scaleValues[s_choice[ROW_SCALE]] );
@@ -172,6 +180,7 @@ namespace
 		s_choice[ROW_SKIRMISH] = 1;
 		s_choice[ROW_STYLE] = TiberiumSettings::STYLE_GDI;
 		s_choice[ROW_SCALE] = SCALE_DEFAULT;
+		s_choice[ROW_RINGS] = TiberiumSettings::RINGS_ALL;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -271,6 +280,7 @@ namespace
 		drawText( "saved to Options.ini", noteSize, FALSE, px + pw - PS( 18 ) - widthOf( "saved to Options.ini", noteSize, FALSE ), py + PS( 17 ), l.textDim );
 		TheDisplay->drawLine( px + PS( 12 ), py + PS( 42 ), px + pw - PS( 12 ), py + PS( 42 ), 1.0f, l.accentDim );
 		Int y = py + PS( 52 );
+		s_wideNotes = 0;
 		for( Int r = 0; r < ROW_COUNT; ++r )
 		{
 			const RowDef &row = s_rows[r];
@@ -283,6 +293,8 @@ namespace
 			}
 			drawText( row.label, labelSize, FALSE, px + PS( 18 ), y + PS( 2 ), l.text );
 			drawText( row.note, noteSize, FALSE, px + PS( 18 ), y + PS( 22 ), l.textDim );
+			if( widthOf( row.note, noteSize, FALSE ) > PS( 330 ) - PS( 18 ) - PS( 6 ) )
+				++s_wideNotes;	// (Tiberium Project @bugfix (10.22) the test's check: a note running under the choices)
 			Int x = px + PS( 330 );
 			const Int bh = PS( 30 );
 			for( Int c = 0; c < row.count; ++c )
@@ -391,6 +403,23 @@ Real TiberiumSettings::getInterfaceScale()
 }
 
 //-------------------------------------------------------------------------------------------------
+Int TiberiumSettings::getGroundRings()
+{
+	// Tiberium Project @feature (10.22) Options.ini's GroundRings: "selected" (the selected units' only), no, or yes (all:
+	// the default)
+	if( s_groundRings < 0 )
+	{
+		OptionPreferences prefs;
+		const AsciiString rings = prefs.getAsciiString( "GroundRings", "yes" );
+		if( rings.compareNoCase( "selected" ) == 0 )
+			s_groundRings = RINGS_SELECTED;
+		else
+			s_groundRings = prefs.getBool( "GroundRings", TRUE ) ? RINGS_ALL : RINGS_OFF;
+	}
+	return s_groundRings;
+}
+
+//-------------------------------------------------------------------------------------------------
 void TiberiumSettings::setStyle( Int style )
 {
 	s_style = style == STYLE_NOD ? STYLE_NOD : STYLE_GDI;
@@ -476,11 +505,11 @@ void TiberiumSettings::describe( char *buffer, Int size )
 		return;
 	if( s_window == nullptr )
 	{
-		snprintf( buffer, size, "closed; style %s, interface scale %d%%", getStyle() == STYLE_NOD ? "Nod" : "GDI",
-			(int)( getInterfaceScale() * 100.0f + 0.5f ) );
+		snprintf( buffer, size, "closed; style %s, interface scale %d%%, ground rings %d", getStyle() == STYLE_NOD ? "Nod" : "GDI",
+			(int)( getInterfaceScale() * 100.0f + 0.5f ), (int)getGroundRings() );
 		return;
 	}
-	snprintf( buffer, size, "open; page %d; %d parts; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d, scale %d", (int)s_page, (int)s_hits.size(),
+	snprintf( buffer, size, "open; page %d; %d parts; wide notes %d; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d, scale %d, rings %d", (int)s_page, (int)s_hits.size(), (int)s_wideNotes,
 		(int)s_choice[ROW_FPS], (int)s_choice[ROW_VSYNC], (int)s_choice[ROW_SMOOTH], (int)s_choice[ROW_REALTIME], (int)s_choice[ROW_SKIRMISH], (int)s_choice[ROW_STYLE],
-		(int)s_choice[ROW_SCALE] );
+		(int)s_choice[ROW_SCALE], (int)s_choice[ROW_RINGS] );
 }

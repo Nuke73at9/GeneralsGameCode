@@ -50,6 +50,12 @@
 #include "GameClient/GameClient.h"	// Tiberium Project @feature spotlights (the client frame)
 #include "GameClient/InGameUI.h"	// Tiberium Project @feature what an aimed power would reach
 #include "GameClient/Shadow.h"
+#if RTS_ZEROHOUR
+#include "Common/Player.h"	// Tiberium Project @feature (10.22) a placed model's ring in our colour
+#include "Common/PlayerList.h"
+#include "GameClient/TiberiumSettings.h"	// Tiberium Project @feature (10.22) the ground rings' setting
+#include "GameLogic/TerrainLogic.h"	// Tiberium Project @feature (10.22) a ring's height above the ground
+#endif
 #include "GameLogic/GameLogic.h"		// for real-time frame
 #include "Common/FramePacer.h"	// Tiberium Project (turrets drawn between logic frames)
 #include "Common/TiberiumTest.h"	// Tiberium Project (the test: the turret angle drawn)
@@ -1175,6 +1181,17 @@ void ModelConditionInfo::loadAnimations() const
 void ModelConditionInfo::clear()
 {
 	int i;
+#if RTS_ZEROHOUR
+	m_decal.m_texture.clear();	// Tiberium Project @feature (10.22)
+	m_decal.m_additive = TRUE;
+	m_decal.m_sizeX = m_decal.m_sizeY = 0.0f;
+	m_decal.m_opacity = 1.0f;
+	m_decal.m_houseColor = FALSE;
+	m_decal.m_selectedOnly = FALSE;
+	m_decal.m_placementOnly = FALSE;
+	m_decal.m_localPlayerOnly = FALSE;
+	m_decal.m_maxHeight = 0.0f;
+#endif
 #if defined(RTS_DEBUG)
 	m_description.clear();
 #endif
@@ -1655,6 +1672,50 @@ static void parseFXEvent(INI* ini, void *instance, void * /*store*/, const void 
 		self->m_fxEvents.push_back(ev);
 }
 
+#if RTS_ZEROHOUR
+// Tiberium Project @feature (10.22) Decal = <texture> <ADDITIVE | ALPHA> <size x> <size y> [HOUSECOLOR] [SELECTED]
+// [PLACEMENT] [LOCALPLAYER] [OPACITY <percent>] [MAXHEIGHT <height>]: C&C4's ShadowInfo in a model condition (a sensor's
+// or detector's ring, the shield's ring, the Rig's)
+static void parseDecal(INI* ini, void *instance, void * /*store*/, const void * /*userData*/)
+{
+	ModelConditionInfo* self = (ModelConditionInfo*)instance;
+	ModelConditionInfo::DecalInfo &d = self->m_decal;
+	d.m_texture = ini->getNextToken();
+	d.m_additive = stricmp(ini->getNextToken(), "ALPHA") != 0;
+	d.m_sizeX = INI::scanReal(ini->getNextToken());
+	d.m_sizeY = INI::scanReal(ini->getNextToken());
+	d.m_opacity = 1.0f;
+	d.m_houseColor = FALSE;
+	d.m_selectedOnly = FALSE;
+	d.m_placementOnly = FALSE;
+	d.m_localPlayerOnly = FALSE;
+	d.m_maxHeight = 0.0f;
+	for (const char* token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull())
+	{
+		if (stricmp(token, "HOUSECOLOR") == 0)
+			d.m_houseColor = TRUE;
+		else if (stricmp(token, "SELECTED") == 0)
+			d.m_selectedOnly = TRUE;
+		else if (stricmp(token, "PLACEMENT") == 0)
+			d.m_placementOnly = TRUE;
+		else if (stricmp(token, "LOCALPLAYER") == 0)
+			d.m_localPlayerOnly = TRUE;
+		else if (stricmp(token, "MAXHEIGHT") == 0)
+		{
+			const char* value = ini->getNextTokenOrNull();
+			if (value != nullptr)
+				d.m_maxHeight = INI::scanReal(value);
+		}
+		else if (stricmp(token, "OPACITY") == 0)
+		{
+			const char* value = ini->getNextTokenOrNull();
+			if (value != nullptr)
+				d.m_opacity = INI::scanPercentToReal(value);
+		}
+	}
+}
+#endif
+
 // Tiberium Project @feature SpinBone = <bone> <X | Y | Z> <degrees a second>
 static void parseSpinBone(INI* ini, void *instance, void * /*store*/, const void * /*userData*/)
 {
@@ -1821,6 +1882,7 @@ void W3DModelDrawModuleData::parseConditionState(INI* ini, void *instance, void 
 		// Tiberium Project @feature C&C4's frame events and procedural spins
 		{ "FXEvent", parseFXEvent, nullptr, 0 },
 		{ "SpinBone", parseSpinBone, nullptr, 0 },
+		{ "Decal", parseDecal, nullptr, 0 },	// Tiberium Project @feature (10.22)
 #endif
 		// Tiberium Project @feature a second bone each turret turns and pitches alike (twin gun pods)
 		{ "TurretTwin",	parseTurretTwin, (void*)(uintptr_t)0, offsetof(ModelConditionInfo, m_turrets[0].m_twinAngleNameKey) },
@@ -2215,6 +2277,28 @@ W3DModelDraw::W3DModelDraw(Thing *thing, const ModuleData* moduleData) : DrawMod
 	m_shadow = nullptr;
 	m_shadowEnabled = TRUE;
 	m_terrainDecal = nullptr;
+#if RTS_ZEROHOUR
+	m_conditionDecal = nullptr;	// Tiberium Project @feature (10.22)
+	m_conditionDecalOf = nullptr;
+	m_nextDecalDraw = nullptr;
+	m_prevDecalDraw = nullptr;
+	m_isDecalDraw = FALSE;
+	{
+		// a draw whose states have decals is listed, to have them shown or not each frame (refreshConditionDecals)
+		const W3DModelDrawModuleData* data = getW3DModelDrawModuleData();
+		for (ModelConditionVector::const_iterator it = data->m_conditionStates.begin(); it != data->m_conditionStates.end() && !m_isDecalDraw; ++it)
+			m_isDecalDraw = it->m_decal.m_texture.isNotEmpty();
+		for (TransitionMap::const_iterator it = data->m_transitionMap.begin(); it != data->m_transitionMap.end() && !m_isDecalDraw; ++it)
+			m_isDecalDraw = it->second.m_decal.m_texture.isNotEmpty();
+		if (m_isDecalDraw)
+		{
+			m_nextDecalDraw = s_firstDecalDraw;
+			if (s_firstDecalDraw != nullptr)
+				s_firstDecalDraw->m_prevDecalDraw = this;
+			s_firstDecalDraw = this;
+		}
+	}
+#endif
 	m_trackRenderObject = nullptr;
 	m_whichAnimInCurState = -1;
 	m_nextState = nullptr;
@@ -2276,6 +2360,18 @@ void W3DModelDraw::onDrawableBoundToObject()
 //-------------------------------------------------------------------------------------------------
 W3DModelDraw::~W3DModelDraw()
 {
+#if RTS_ZEROHOUR
+	if (m_isDecalDraw)	// Tiberium Project @feature (10.22) off the list of draws with decals
+	{
+		if (m_prevDecalDraw != nullptr)
+			m_prevDecalDraw->m_nextDecalDraw = m_nextDecalDraw;
+		else
+			s_firstDecalDraw = m_nextDecalDraw;
+		if (m_nextDecalDraw != nullptr)
+			m_nextDecalDraw->m_prevDecalDraw = m_prevDecalDraw;
+		m_isDecalDraw = FALSE;
+	}
+#endif
 	if (m_trackRenderObject && TheTerrainTracksRenderObjClassSystem)
 	{
 		TheTerrainTracksRenderObjClassSystem->unbindTrack(m_trackRenderObject);
@@ -2432,6 +2528,10 @@ void W3DModelDraw::setFullyObscuredByShroud(Bool fullyObscured)
 			m_shadow->enableShadowInvisible(m_fullyObscuredByShroud);
 		if (m_terrainDecal)
 			m_terrainDecal->enableShadowInvisible(m_fullyObscuredByShroud);
+#if RTS_ZEROHOUR
+		if (m_conditionDecal)
+			m_conditionDecal->enableShadowInvisible(m_fullyObscuredByShroud);	// Tiberium Project @feature (10.22)
+#endif
 
 		doStartOrStopParticleSys();
 	}
@@ -3783,6 +3883,118 @@ void W3DModelDraw::setTerrainDecal(TerrainDecalType type)
 	}
 }
 
+#if RTS_ZEROHOUR
+W3DModelDraw* W3DModelDraw::s_firstDecalDraw = nullptr;
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (10.22) the current state's decal (C&C4's ShadowInfo in a model condition): made as the
+	state with one is set, following the render object, released as the state changes or the render object goes */
+//-------------------------------------------------------------------------------------------------
+void W3DModelDraw::updateConditionDecal()
+{
+	const ModelConditionInfo* state = m_curState;
+	const Bool has = state != nullptr && state->m_decal.m_texture.isNotEmpty() && m_renderObject != nullptr && TheProjectedShadowManager != nullptr;
+	if (m_conditionDecal != nullptr && (!has || m_conditionDecalOf != state))
+		releaseConditionDecal();
+	if (!has || m_conditionDecal != nullptr)
+		return;
+	const ModelConditionInfo::DecalInfo& d = state->m_decal;
+	Shadow::ShadowTypeInfo info;
+	info.allowUpdates = FALSE;
+	info.allowWorldAlign = TRUE;
+	info.m_type = d.m_additive ? SHADOW_ADDITIVE_DECAL : SHADOW_ALPHA_DECAL;
+	strlcpy(info.m_ShadowName, d.m_texture.str(), ARRAY_SIZE(info.m_ShadowName));
+	info.m_sizeX = d.m_sizeX;
+	info.m_sizeY = d.m_sizeY;
+	m_conditionDecal = TheProjectedShadowManager->addDecal(m_renderObject, &info);
+	if (m_conditionDecal == nullptr)
+		return;
+	m_conditionDecalOf = state;
+	m_conditionDecal->enableShadowInvisible(m_fullyObscuredByShroud);
+	m_conditionDecal->setDrawnBeyondObject(TRUE);
+	refreshConditionDecal();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (10.22) the state's decal released */
+//-------------------------------------------------------------------------------------------------
+void W3DModelDraw::releaseConditionDecal()
+{
+	if (m_conditionDecal == nullptr)
+		return;
+	m_conditionDecal->release();
+	m_conditionDecal = nullptr;
+	m_conditionDecalOf = nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (10.22) the state's decal drawn while its object is (not hidden, contained or stealthed
+	from us; not dying); a unit's or structure's as Options.ini's GroundRings says (all, the selected ones', none), a
+	marker's that no one selects (a power's target) always; the SELECTED ones while the object is selected, C&C4's
+	BUILD_PLACEMENT_CURSOR ones only on the model being placed, its LocalPlayerOnly ones only under our own objects,
+	none higher above the ground than its MaxHeight; in the owner's colour when it says so (an additive decal's
+	brightness its opacity, an alpha decal's alpha) */
+//-------------------------------------------------------------------------------------------------
+void W3DModelDraw::refreshConditionDecal()
+{
+	const ModelConditionInfo::DecalInfo& d = m_conditionDecalOf->m_decal;
+	const Drawable* draw = getDrawable();
+	const Object* obj = draw->getObject();
+	Bool shown = m_renderObject != nullptr && !m_renderObject->Is_Hidden();
+	if (shown && (obj == nullptr || obj->isKindOf(KINDOF_SELECTABLE)))
+	{
+		const Int rings = TiberiumSettings::getGroundRings();
+		shown = rings == TiberiumSettings::RINGS_ALL || (rings == TiberiumSettings::RINGS_SELECTED && (obj == nullptr || draw->isSelected()));
+	}
+	if (shown && d.m_selectedOnly)
+		shown = draw->isSelected();
+	if (shown && d.m_placementOnly)
+		shown = obj == nullptr;
+	if (shown && obj != nullptr)
+		shown = !obj->isEffectivelyDead();
+	if (shown && d.m_localPlayerOnly && obj != nullptr)
+		shown = ThePlayerList != nullptr && obj->getControllingPlayer() == ThePlayerList->getLocalPlayer();
+	if (shown && d.m_maxHeight > 0.0f && TheTerrainLogic != nullptr)
+	{
+		const Coord3D* pos = draw->getPosition();
+		shown = pos->z - TheTerrainLogic->getGroundHeight(pos->x, pos->y) <= d.m_maxHeight;
+	}
+	m_conditionDecal->enableShadowRender(shown);
+	if (!shown)
+		return;
+	Color c = GameMakeColor(255, 255, 255, 255);
+	if (d.m_houseColor)
+	{
+		if (obj != nullptr)
+			c = obj->getIndicatorColor();
+		else if (ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr)
+			c = ThePlayerList->getLocalPlayer()->getPlayerColor();
+	}
+	UnsignedByte r, g, b, a;
+	GameGetColorComponents(c, &r, &g, &b, &a);
+	const Real o = d.m_opacity < 0.0f ? 0.0f : (d.m_opacity > 1.0f ? 1.0f : d.m_opacity);
+	if (d.m_additive)
+		m_conditionDecal->setDiffuseDirect(0xFF000000u | ((UnsignedInt)(r * o) << 16) | ((UnsignedInt)(g * o) << 8) | (UnsignedInt)(b * o));
+	else
+		m_conditionDecal->setDiffuseDirect(((UnsignedInt)(255.0f * o) << 24) | ((UnsignedInt)r << 16) | ((UnsignedInt)g << 8) | (UnsignedInt)b);
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (10.22) each frame (the view's update): every draw with decals in the state its drawable
+	is in, its decal shown or not, its object drawn or not (a large ring reaches the screen from a unit off it, selected
+	or let go there: the drawable takes its new state, its SELECTED, only as it is next drawn or moved) */
+//-------------------------------------------------------------------------------------------------
+void W3DModelDraw::refreshConditionDecals()
+{
+	for (W3DModelDraw* draw = s_firstDecalDraw; draw != nullptr; draw = draw->m_nextDecalDraw)
+	{
+		draw->getDrawable()->getDrawModules();	// (a state it has yet to take, taken)
+		if (draw->m_conditionDecal != nullptr)
+			draw->refreshConditionDecal();
+	}
+}
+#endif
+
 //-------------------------------------------------------------------------------------------------
 void W3DModelDraw::setTerrainDecalSize(Real x, Real y)
 {
@@ -3815,6 +4027,10 @@ void W3DModelDraw::nukeCurrentRender(Matrix3D* xform)
 	if(m_terrainDecal)
 		m_terrainDecal->release();
 	m_terrainDecal = nullptr;
+
+#if RTS_ZEROHOUR
+	releaseConditionDecal();	// Tiberium Project @feature (10.22) it goes with the render object: made again for the next
+#endif
 
 	// remove existing render object from the scene
 	if (m_renderObject)
@@ -4224,6 +4440,9 @@ void W3DModelDraw::setModelState(const ModelConditionInfo* newState)
 	m_nextState = nextState;
 	m_nextStateAnimLoopDuration = NO_NEXT_DURATION;
 	adjustAnimation(prevState, prevAnimFraction);
+#if RTS_ZEROHOUR
+	updateConditionDecal();	// Tiberium Project @feature (10.22)
+#endif
 }
 
 //-------------------------------------------------------------------------------------------------

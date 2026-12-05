@@ -232,6 +232,9 @@ const char* const ModelConditionFlags::s_bitNameList[] =
 	"USER_7",	// Tiberium Project
 	"USER_8",
 	"COVER",	// Tiberium Project
+	"USER_9",	// Tiberium Project
+	"DODGE_BOOST",
+	"STEALTH_FIELD_ACTIVE",
 
 
 	nullptr

@@ -95,7 +95,7 @@ public:
 				Real	m_offsetY;			//world shift along y axis
 		};
 
-		Shadow() : m_diffuse(0xffffffff), m_color(0xffffffff), m_opacity (0x000000ff), m_localAngle(0.0f) {}
+		Shadow() : m_diffuse(0xffffffff), m_color(0xffffffff), m_opacity (0x000000ff), m_localAngle(0.0f) { m_drawnBeyondObject = FALSE; }
 
 		///<if this is set, then no render will occur, even if enableShadowRender() is enabled. Used by Shroud.
 		void enableShadowInvisible(Bool isEnabled);
@@ -107,6 +107,9 @@ public:
 		/// Tiberium Project @feature the decal's colour as drawn (0xAARRGGBB) set directly: an additive decal's in its own
 		/// colour (setOpacity and setColor put an additive decal's red and green in its blue: kept for Zero Hour's own)
 		void setDiffuseDirect(UnsignedInt diffuse) { m_diffuse = diffuse; }
+		/// Tiberium Project @feature (10.22) a decal wider than its object drawn while the decal reaches the view, the object
+		/// off screen (C&C4's rings); not while the object is hidden
+		void setDrawnBeyondObject(Bool on) { m_drawnBeyondObject = on; }
 		void setColor(Color value);///<adjust ARGB color of decal/shadow
 		void setAngle(Real angle);		///<adjust orientation around z-axis
 		void setPosition(Real x, Real y, Real z);
@@ -146,6 +149,7 @@ protected:
 		Real	m_decalSizeX;		/// 1/(world space extent of texture in x direction)
 		Real	m_decalSizeY;		/// 1/(world space extent of texture in y direction)
 		Real	m_localAngle;		/// yaw or rotation around z-axis of shadow image when not bound to robj/drawable.
+		Bool	m_drawnBeyondObject;	///< Tiberium Project @feature (10.22) drawn while it reaches the view, its object off screen
 };
 
 

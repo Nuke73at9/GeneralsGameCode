@@ -315,6 +315,11 @@ enum ModelConditionFlagType CPP_11(: Int)
 	// Tiberium Project @feature SAGE's cover state: an infantryman crouched by a structure (Kane's Wrath's
 	// FindCoverBehavior, its cover modifier's ModelConditionsSet)
 	MODELCONDITION_COVER,
+	// Tiberium Project @feature (10.22) the conditions C&C4's attribute modifiers set that its draws show: the Crawlers'
+	// Enhanced Repair (USER_9: their wider repair ring), the Dodge aura's boost, the stealth field's upgrade
+	MODELCONDITION_USER_9,
+	MODELCONDITION_DODGE_BOOST,
+	MODELCONDITION_STEALTH_FIELD_ACTIVE,
 //
 // Note: these values are saved in save files, so you MUST NOT REMOVE OR CHANGE
 // existing values!

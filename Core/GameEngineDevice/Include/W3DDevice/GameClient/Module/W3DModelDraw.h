@@ -282,6 +282,24 @@ struct ModelConditionInfo
 		Real					m_degreesPerSecond;
 	};
 	std::vector<SpinInfo>							m_spins;
+#if RTS_ZEROHOUR
+	/// Tiberium Project @feature (10.22) C&C4's decal under the object while in this state (a ShadowInfo in its model
+	/// condition): Decal = <texture> <ADDITIVE | ALPHA> <size x> <size y> [HOUSECOLOR] [SELECTED] [PLACEMENT] [LOCALPLAYER]
+	/// [OPACITY <percent>] [MAXHEIGHT <height>]
+	struct DecalInfo
+	{
+		AsciiString		m_texture;				///< empty: none
+		Bool					m_additive;
+		Real					m_sizeX, m_sizeY;
+		Real					m_opacity;				///< 0 to 1
+		Bool					m_houseColor;
+		Bool					m_selectedOnly;		///< drawn only while the object is selected (C&C4's SELECTED)
+		Bool					m_placementOnly;	///< drawn only on the model placing it (C&C4's BUILD_PLACEMENT_CURSOR)
+		Bool					m_localPlayerOnly;	///< drawn only for our own objects (C&C4's LocalPlayerOnly)
+		Real					m_maxHeight;			///< not drawn while the object is higher above the ground (0: any height)
+	};
+	DecalInfo													m_decal;
+#endif
 	mutable Byte											m_validStuff;
 
 	enum
@@ -590,6 +608,14 @@ private:
 	RenderObjClass*								m_renderObject;										///< W3D Render object for this drawable
 	Shadow*												m_shadow;													///< Updates/Renders shadows of this object
 	Shadow*												m_terrainDecal;
+#if RTS_ZEROHOUR
+	Shadow*												m_conditionDecal;									///< Tiberium Project @feature (10.22) the state's decal
+	const ModelConditionInfo*			m_conditionDecalOf;								///< ... and the state it was made for
+	W3DModelDraw*									m_nextDecalDraw;									///< ... in the list of draws whose states have one
+	W3DModelDraw*									m_prevDecalDraw;
+	Bool													m_isDecalDraw;
+	static W3DModelDraw*					s_firstDecalDraw;
+#endif
 	TerrainTracksRenderObjClass*	m_trackRenderObject;							///< This is rendered under object
 	ParticleSystemIDVec						m_particleSystemIDs;							///< The ID numbers of the particle systems currently running.
 	std::vector<ModelConditionInfo::HideShowSubObjInfo>		m_subObjectVec;
@@ -632,6 +658,14 @@ private:
 	void rebuildWeaponRecoilInfo(const ModelConditionInfo* state);
 	void doHideShowProjectileObjects( UnsignedInt showCount, UnsignedInt maxCount, WeaponSlotType slot );///< Means effectively, show m of n.
 	void nukeCurrentRender(Matrix3D* xform);
+#if RTS_ZEROHOUR
+	void updateConditionDecal();	///< Tiberium Project @feature (10.22) the current state's decal made, kept or released
+	void releaseConditionDecal();
+	void refreshConditionDecal();	///< ... shown or not, coloured
+public:
+	static void refreshConditionDecals();	///< Tiberium Project @feature (10.22) each frame: every state's decal shown or not
+private:
+#endif
 	void doStartOrStopParticleSys();
 	void adjustAnimSpeedToMovementSpeed();
 	void adjustAnimFrameToConstruction();	///< Tiberium Project @feature ANIMATE_BY_CONSTRUCTION_PERCENT

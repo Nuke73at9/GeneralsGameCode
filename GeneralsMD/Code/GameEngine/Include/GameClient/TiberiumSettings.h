@@ -39,6 +39,9 @@ public:
 	/// Tiberium Project @feature (11.29) the interface scale (InterfaceScale in Options.ini, a percent): the HUD's size over
 	/// C&C4's at the screen's height; 1 when it is not set
 	static Real getInterfaceScale();
+	/// Tiberium Project @feature (10.22) which of C&C4's rings on the ground are drawn under units (GroundRings in Options.ini)
+	enum { RINGS_OFF, RINGS_SELECTED, RINGS_ALL };
+	static Int getGroundRings();
 
 	// the test harness's: a click on a part ("tab", "option", "accept", "cancel", "defaults"), and what the panel shows
 	static Bool testClick( const char *part, Int row, Int index );
