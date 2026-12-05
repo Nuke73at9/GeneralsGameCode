@@ -32,8 +32,9 @@
 //     node with its number on it (MinimapNumbers: the prefix of the images 1, 2 ...), the nodes numbered in the map's
 //     order (C&C4's own: its maps list their hubs 1 to 5)
 //   - the radar's events as C&C4's ping (a flash, a ring of four arcs, a dot and four ticks closing in), in the event's
-//     colour; a node (a zone's, a tower's) taken by one's side or lost by it makes one (information; under attack), and
-//     Space goes to the latest as to any radar event (Zero Hour's key, C&C4's "View last EVA event")
+//     colour; a node (a zone's, a tower's) taken by one's side or lost by it makes one (information; under attack),
+//     so does a Crawler of one's side lost (C&C4's AllyCrawlerLost, and one's own); Space goes to the latest as to any
+//     radar event (Zero Hour's key, C&C4's "View last EVA event")
 //   - the camera's view in MinimapViewColor, with a glow
 // What is shown stays Zero Hour's: enemies in the fog and hidden ones are not drawn; nobody's icons once their ground
 // has been seen; the zones' nodes always (their holders are known to all, as C&C4's top bar shows them). The fog and the

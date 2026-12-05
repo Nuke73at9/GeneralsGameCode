@@ -3151,9 +3151,22 @@ void TiberiumTest::update()
 		else if ( step.action == "killcrawler" && TheGameLogic != nullptr && ThePlayerList != nullptr )
 		{
 			// the local player's Crawler destroyed (a test, not a player's command: not with -testCRC); Tiberium Project
-			// @feature (the test, 4/12) "killcrawler=j": by the j-th spawned object's hit (an enemy's kill: the music's stinger)
+			// @feature (the test, 4/12) "killcrawler=j": by the j-th spawned object's hit (an enemy's kill: the music's stinger);
+			// "killcrawler=ally": an allied player's instead (the first computer player allied with the local one both ways)
 			Player *me = ThePlayerList->getLocalPlayer();
-			const Int from = step.arg.empty() ? -1 : atoi( step.arg.c_str() );
+			if ( step.arg == "ally" && me != nullptr )
+			{
+				Player *ally = nullptr;
+				for ( Int n = 0; n < ThePlayerList->getPlayerCount() && ally == nullptr; ++n )
+				{
+					Player *candidate = ThePlayerList->getNthPlayer( n );
+					if ( candidate != nullptr && candidate != me && candidate->getPlayerType() == PLAYER_COMPUTER && candidate->getDefaultTeam() != nullptr
+						&& candidate->getRelationship( me->getDefaultTeam() ) == ALLIES && me->getRelationship( candidate->getDefaultTeam() ) == ALLIES )
+						ally = candidate;
+				}
+				me = ally;
+			}
+			const Int from = step.arg.empty() || step.arg == "ally" ? -1 : atoi( step.arg.c_str() );
 			const Object *source = from >= 0 && from < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[from] ) : nullptr;
 			Int killed = 0;
 			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )

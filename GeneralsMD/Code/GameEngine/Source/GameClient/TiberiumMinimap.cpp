@@ -41,6 +41,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
+#include "GameLogic/TiberiumStart.h"
 #include "GameLogic/TiberiumZones.h"
 #include "Lib/RGBColor.h"
 #include "WWMath/wwmath.h"
@@ -85,6 +86,8 @@ namespace
 	std::vector<ObjectID> s_watched;			///< every node (the zones' and the towers'), for its alerts
 	std::vector<Int> s_holders;						///< each watched one's holder when last looked at (-1: nobody's)
 	Bool s_holdersKnown = FALSE;
+	std::vector<ObjectID> s_crawlers;			///< the viewer's side's Crawlers (its own, its allies') seen alive
+	Int s_crawlersViewer = -1;						///< whose side they are (the viewer's player index)
 	const Image *s_numbers[ MOST_NUMBERS + 1 ];
 	Bool s_numbersFound = FALSE;
 	const Image *s_garrison = nullptr;
@@ -367,10 +370,23 @@ namespace
 		findImages();
 		s_marked.clear();
 		std::vector<ObjectID> nodes, watched;
+		const Player *me = viewer();
+		const Int viewerIndex = me != nullptr ? me->getPlayerIndex() : -1;
+		if( viewerIndex != s_crawlersViewer )
+		{
+			s_crawlers.clear();
+			s_crawlersViewer = viewerIndex;
+		}
 		for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
 		{
 			if( obj->isEffectivelyDead() )
 				continue;
+			if( TiberiumStart::isCrawler( obj ) && std::find( s_crawlers.begin(), s_crawlers.end(), obj->getID() ) == s_crawlers.end() )
+			{
+				const Side side = sideOf( obj->getControllingPlayer(), me );
+				if( side == SIDE_OWN || side == SIDE_ALLY )
+					s_crawlers.push_back( obj->getID() );
+			}
 			const Bool node = TiberiumZoneNodeUpdate::claimsZone( obj );
 			if( node )
 				nodes.push_back( obj->getID() );
@@ -433,6 +449,25 @@ namespace
 				TheRadar->createEvent( node->getPosition(), RADAR_EVENT_UNDER_ATTACK );
 		}
 		s_holdersKnown = TRUE;
+	}
+
+	/// a Crawler of the viewer's side lost (C&C4's AllyCrawlerLost, and one's own, which Zero Hour marks only as a vehicle and
+	/// without a ping): an alert where it fell (under attack), which Space goes to. One gone without being seen dead (packed
+	/// up, redeployed) makes none; looked at every frame, as a dead one may be gone by the next look
+	void watchCrawlers()
+	{
+		for( size_t i = 0; i < s_crawlers.size(); )
+		{
+			const Object *obj = TheGameLogic->findObjectByID( s_crawlers[i] );
+			if( obj != nullptr && !obj->isEffectivelyDead() )
+			{
+				++i;
+				continue;
+			}
+			if( obj != nullptr && TheRadar != nullptr )
+				TheRadar->createEvent( obj->getPosition(), RADAR_EVENT_UNDER_ATTACK );
+			s_crawlers.erase( s_crawlers.begin() + i );
+		}
 	}
 
 	/// a zone's fill as the viewer sees it: one's own and allies' or enemies' colour, at the colour's alpha for a start
@@ -799,6 +834,7 @@ void TiberiumMinimap::update()
 		findMarked();
 	}
 	watchHolders();
+	watchCrawlers();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -810,6 +846,8 @@ void TiberiumMinimap::reset()
 	s_watched.clear();
 	s_holders.clear();
 	s_holdersKnown = FALSE;
+	s_crawlers.clear();
+	s_crawlersViewer = -1;
 	s_numbersFound = FALSE;
 	s_garrisonFound = FALSE;
 	s_garrison = nullptr;
@@ -839,7 +877,8 @@ void TiberiumMinimap::describe( char *buffer, Int size )
 		++numbered;
 	}
 	snprintf( buffer, size, "on %d, frame %u, area %d,%d to %d,%d (side %d); squares own %d ally %d enemy %d neutral %d; icons own %d "
-		"ally %d enemy %d neutral %d; numbers %d; pings %d; marked %d, nodes %d:%s", (int)isOn(), d.frame, d.ulX, d.ulY, d.lrX, d.lrY, d.side,
-		d.dots[SIDE_OWN], d.dots[SIDE_ALLY], d.dots[SIDE_ENEMY], d.dots[SIDE_NEUTRAL], d.icons[SIDE_OWN], d.icons[SIDE_ALLY],
-		d.icons[SIDE_ENEMY], d.icons[SIDE_NEUTRAL], d.numbers, d.pings, (int)s_marked.size(), numbered, numbers.c_str() );
+		"ally %d enemy %d neutral %d; numbers %d; pings %d; Crawlers watched %d; marked %d, nodes %d:%s", (int)isOn(), d.frame, d.ulX, d.ulY,
+		d.lrX, d.lrY, d.side, d.dots[SIDE_OWN], d.dots[SIDE_ALLY], d.dots[SIDE_ENEMY], d.dots[SIDE_NEUTRAL], d.icons[SIDE_OWN],
+		d.icons[SIDE_ALLY], d.icons[SIDE_ENEMY], d.icons[SIDE_NEUTRAL], d.numbers, d.pings, (int)s_crawlers.size(), (int)s_marked.size(),
+		numbered, numbers.c_str() );
 }
