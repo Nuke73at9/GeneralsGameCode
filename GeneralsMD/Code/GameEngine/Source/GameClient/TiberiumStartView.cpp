@@ -1220,6 +1220,76 @@ Bool TiberiumStartView::getButton( Int spot, UnicodeString *label, Bool *dim, Bo
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (11.25) the tooltip of C&C4's buttons in the sidebar and on the radar panel: its name (its wait
+	or price left off: the reasons say them), and why it is dim */
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumStartView::getButtonCard( Int spot, TiberiumTooltip::Card *card )
+{
+	if( !s_active || card == nullptr )
+		return FALSE;
+	card->clear();
+	Player *me = localPlayer();
+	std::vector<TopEntry> buttons;
+	topButtons( buttons );
+	const TopEntry *entry = nullptr;
+	for( size_t i = 0; i < buttons.size() && entry == nullptr; ++i )
+		if( buttons[i].spot == spot )
+			entry = &buttons[i];
+	if( entry == nullptr || me == nullptr )
+		return FALSE;
+	const UnsignedInt frame = now();
+	switch( entry->what )
+	{
+		case TOP_DEPLOY:
+		case TOP_POWER:
+		{
+			const Int list = entry->what == TOP_DEPLOY ? TiberiumStart::LIST_START : TiberiumStart::LIST_POWER;
+			card->title = UnicodeString( entry->what == TOP_DEPLOY ? L"DEPLOY MCV" : L"CALL CRAWLER" );
+			const UnsignedInt when = TiberiumStart::getRedeployFrame( me, list );
+			if( when != 0 && frame < when )
+				card->why.reasons.push_back( TheGameText->fetchOrSubstituteFormat( "TOOLTIP:TiberiumWhyCrawlerWait",
+					L"Ready in %s", TiberiumTooltip::clock( when - frame ).str() ) );
+			else if( when == 0 )
+				card->why.reasons.push_back( TiberiumTooltip::text( "TOOLTIP:TiberiumWhyCrawlerNotNow", L"Not available now" ) );
+			break;
+		}
+		case TOP_TIER:
+		{
+			card->title = tierName();
+			const UpgradeTemplate *up = tierUpgrade();
+			Real progress = 0.0f;
+			const Int research = TiberiumStart::getCrawlerPowerResearch( me, &progress );
+			if( up == nullptr )
+				break;
+			UnicodeString line;
+			line.format( L"%s %s", TiberiumTooltip::text( "TOOLTIP:ResearchTime", L"Research Time:" ).str(),
+				TiberiumTooltip::clock( up->calcTimeToBuild( me ) ).str() );
+			card->facts.push_back( line );
+			line.format( TheGameText->fetch( "TOOLTIP:Cost" ).str(), up->calcCostToBuild( me ) );
+			card->facts.push_back( line );
+			if( research == TiberiumStart::RESEARCH_RUNNING )
+			{
+				card->why.reasons.push_back( TheGameText->fetchOrSubstituteFormat( "TOOLTIP:TiberiumWhyResearchingPercent",
+					L"Being researched: %d%% done", (Int)( progress * 100.0f ) ) );
+				break;
+			}
+			UnicodeString missing;
+			if( !TheUpgradeCenter->hasNeededObjects( me, up, &missing ) )
+				card->why.needs.push_back( missing );
+			const UnsignedInt have = me->getMoney()->countMoney(), cost = (UnsignedInt)max( 0, up->calcCostToBuild( me ) );
+			if( have < cost )
+				card->why.reasons.push_back( TheGameText->fetchOrSubstituteFormat( "TOOLTIP:TiberiumWhyMoney",
+					L"Insufficient funds: $%d more needed", (Int)( cost - have ) ) );
+			break;
+		}
+		default:
+			card->title = entry->label;
+			break;
+	}
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool TiberiumStartView::pressButton( Int spot )
 {
 	if( !s_active )

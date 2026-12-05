@@ -47,6 +47,7 @@
 #pragma once
 
 #include "Common/GameType.h"
+#include "GameClient/TiberiumTooltip.h"	// Tiberium Project @feature (11.25) the cog powers' tooltips
 
 class GameMessageTranslator;
 class GameWindow;
@@ -97,6 +98,9 @@ public:
 	static void clickPower( Int i );
 	/// the i-th power's name and price, for the sidebar's line (drawsPowers)
 	static Bool getPowerLine( Int i, UnicodeString *line );
+	/// Tiberium Project @feature (11.25) the i-th power's tooltip: its price, recharge, description and why it cannot be used
+	/// now (drawsPowers)
+	static Bool getPowerCard( Int i, TiberiumTooltip::Card *card );
 	/// Zero Hour's windows the HUD moved into a window that is going away go back to the HUD's keeping first
 	static void releaseWindows( GameWindow *parent );
 	/// Tiberium Project @feature several kinds selected: the lit kind's first drawable, which the control bar evaluates its

@@ -37,6 +37,8 @@
 
 #pragma once
 
+#include "GameClient/TiberiumTooltip.h"
+
 #include "Lib/BaseType.h"
 #include "Common/GameType.h"
 
@@ -69,6 +71,9 @@ public:
 	static Bool getButton( Int spot, UnicodeString *label, Bool *dim, Bool *lit );
 	/// that button pressed, as at the top; whether it was up and could be
 	static Bool pressButton( Int spot );
+	/// Tiberium Project @feature (11.25) its tooltip: its name, and why it cannot be pressed now (its wait, the price, the
+	/// research under way, what must stand first); whether it is up
+	static Bool getButtonCard( Int spot, TiberiumTooltip::Card *card );
 
 	// test hooks (TiberiumTest)
 	/// the box's card, then a click at the start + dx,dy (list 1: the Crawler power's)

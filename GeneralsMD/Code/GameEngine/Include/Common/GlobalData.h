@@ -277,6 +277,10 @@ public:
 	AsciiString m_minimapGarrisonIcon;
 	Int m_minimapFogAlpha;
 	Int m_minimapShroudAlpha;
+	/// Tiberium Project @feature (11.25) Tooltips: tooltips that say why what they show cannot be done now (what it still
+	/// needs, the credits, command points or support points missing, the wait, what disables it), and the command bar's
+	/// own tooltip in C&C4's look over its builds, powers and C&C4's buttons (TiberiumTooltip.h)
+	Bool m_tooltips;
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

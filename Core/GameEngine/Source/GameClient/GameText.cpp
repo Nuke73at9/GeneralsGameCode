@@ -1604,8 +1604,9 @@ UnicodeString GameTextManager::fetchOrSubstituteFormatVA( const Char *label, con
 	UnicodeString str = fetch(label, &exists);
 	if (exists)
 	{
+		// Tiberium Project @bugfix the label's own text is the format (it formatted an empty string: nothing came out)
 		UnicodeString strFormat;
-		strFormat.format_va(strFormat.str(), args);
+		strFormat.format_va(str.str(), args);
 		str = strFormat;
 	}
 	else

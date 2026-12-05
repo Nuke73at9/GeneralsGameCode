@@ -25,6 +25,7 @@
 #include "GameClient/TiberiumSidebar.h"
 #include "GameClient/TiberiumHUD.h"
 #include "GameClient/TiberiumStartView.h"
+#include "GameClient/TiberiumTooltip.h"
 
 #include "Common/BuildAssistant.h"
 #include "Common/GlobalData.h"
@@ -160,6 +161,12 @@ namespace
 	Int s_hoverItem = -1;			///< the item (a build tab's) or the cell (Orders, the cog) under the cursor
 	Int s_hoverTab = -1;			///< Tiberium Project @feature the slot under the cursor (its name in the info box)
 	Int s_hoverPart = HIT_NONE;	///< the arrows, the top left square, an entry: what else is under the cursor
+	// Tiberium Project @feature (11.25) the tooltip over a cell: shown once the cursor has rested on it a moment (C&C4's), at once
+	// in a test's hover
+	const UnsignedInt TIP_DELAY_MS = 350;
+	Int s_tipKey = -1;				///< the tab and cell the cursor rests on (-1: none)
+	UnsignedInt s_tipSince = 0;
+	Bool s_tipForced = FALSE;
 	Int s_scroll[TAB_COUNT];	///< each tab's first row shown (a list longer than the grid scrolls by the wheel)
 	UnsignedInt s_lastRefresh = 0;
 	ObjectID s_lastSelected = INVALID_ID;	///< Tiberium Project: the object last selected (the bar follows it)
@@ -1389,6 +1396,8 @@ namespace
 			TheDisplay->drawOpenRect( ix, iy, L.cellW, L.cellH, hover ? 2.0f : 1.0f, hover ? accent : GameMakeColor( 60, 70, 78, 255 ) );
 	}
 
+	void drawTooltip( const SidebarLayout &L, Color accent );
+
 	//-----------------------------------------------------------------------------------------------
 	void drawSidebar( GameWindow *, WinInstanceData * )
 	{
@@ -1609,6 +1618,9 @@ namespace
 			drawText( s_small, line, L.gridX + L.gap, gy + L.gap, textDim );
 		}
 
+		// Tiberium Project @feature (11.25) the tooltip over the cell the cursor rests on
+		drawTooltip( L, accent );
+
 		// the line along the bottom: what the cursor is on (its name, cost and time), else the shown producer with the
 		// arrows to step through the others
 		if( panelArt == nullptr )
@@ -1790,6 +1802,97 @@ namespace
 		Nearest n = { &kinds, TheTacticalView->getPosition(), nullptr, 0.0f };
 		ThePlayerList->getLocalPlayer()->iterateObjects( Nearest::each, &n );
 		return n.best;
+	}
+
+	//-----------------------------------------------------------------------------------------------
+	/** Tiberium Project @feature (11.25) the producer a tooltip asks why not: for a structure, an idle construction yard that
+		can build it, else the first yard of it, else the builder that would place it; for a unit or an upgrade, the first
+		producer that can make it now, else the first that offers it (as a click would choose) */
+	Object *producerFor( Int tab, const SidebarItem &item )
+	{
+		const std::vector<SidebarQueue> &qs = s_queues[tab];
+		if( item.thing != nullptr && tab == TAB_STRUCTURES )
+		{
+			Object *firstYard = nullptr;
+			for( size_t i = 0; i < qs.size(); ++i )
+			{
+				Object *producer = TheGameLogic->findObjectByID( qs[i].producer );
+				BaseConstructionUpdate *yard = BaseConstructionUpdate::find( producer );
+				if( yard == nullptr || !yard->builds( item.thing ) )
+					continue;
+				if( yard->getBuilding() == nullptr && yard->canBuildNow( item.thing ) )
+					return producer;
+				if( firstYard == nullptr )
+					firstYard = producer;
+			}
+			return firstYard != nullptr ? firstYard : pickBuilder( item );
+		}
+		Object *first = nullptr;
+		for( size_t i = 0; i < qs.size(); ++i )
+		{
+			if( !offers( qs[i], item ) )
+				continue;
+			Object *producer = TheGameLogic->findObjectByID( qs[i].producer );
+			if( producer == nullptr )
+				continue;
+			if( available( qs[i], item ) )
+				return producer;
+			if( first == nullptr )
+				first = producer;
+		}
+		return first;
+	}
+
+	/** Tiberium Project @feature (11.25) a cell's tooltip: a build's (its name, time, price, description and why not), a
+		power's (the cog's, drawn by the HUD), C&C4's buttons' */
+	Bool cardFor( Int tab, Int index, TiberiumTooltip::Card *card )
+	{
+		Player *me = ThePlayerList->getLocalPlayer();
+		if( me == nullptr || index < 0 )
+			return FALSE;
+		if( tab == TAB_POWERS )
+			return TiberiumHUD::drawsPowers() && TiberiumHUD::getPowerCard( index, card );
+		if( !isBuildTab( tab ) || index >= (Int)s_items[tab].size() )
+			return FALSE;
+		const SidebarItem &item = s_items[tab][index];
+		if( item.special != SPECIAL_NONE )
+			return TiberiumStartView::getButtonCard( item.special == SPECIAL_CALL ? TiberiumStartView::SPOT_CALL : TiberiumStartView::SPOT_TIER, card );
+		TiberiumTooltip::cardForBuild( item.button, item.thing, item.upgrade, me, card );
+		card->title = labelOf( item );
+		if( item.button != nullptr )
+			TiberiumTooltip::whyNot( item.button, producerFor( tab, item ), &card->why );
+		return !card->title.isEmpty();
+	}
+
+	/** Tiberium Project @feature (11.25) the tooltip drawn once the cursor has rested on a cell: above C&C4's build panel at
+		its right, or beside the sidebar at the cell */
+	void drawTooltip( const SidebarLayout &L, Color accent )
+	{
+		if( !TiberiumTooltip::isOn() || s_hoverItem < 0 || ( !isBuildTab( s_tab ) && s_tab != TAB_POWERS ) )
+		{
+			s_tipKey = -1;
+			return;
+		}
+		const Int key = s_tab * 10000 + s_hoverItem;
+		const UnsignedInt now = timeGetTime();
+		if( key != s_tipKey )
+		{
+			s_tipKey = key;
+			s_tipSince = now;
+		}
+		if( !s_tipForced && now - s_tipSince < TIP_DELAY_MS )
+			return;
+		TiberiumTooltip::Card card;
+		if( !cardFor( s_tab, s_hoverItem, &card ) )
+			return;
+		if( L.panel )
+			TiberiumTooltip::draw( card, L.x + L.w, L.y - L.gap, accent );
+		else
+		{
+			Int cx = 0, cy = 0;
+			if( cellRect( L, s_hoverItem, &cx, &cy ) )
+				TiberiumTooltip::draw( card, L.x - L.gap, cy + L.cellH, accent );
+		}
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -2371,6 +2474,20 @@ Bool TiberiumSidebar::testClickPart( const char *part, Int index, Bool right )
 			return FALSE;
 		cell = index;
 	}
+	else if( strcmp( part, "itemhover" ) == 0 || strcmp( part, "powerhover" ) == 0 )
+	{
+		// Tiberium Project @feature (11.25) the cursor resting on a build tab's item or a cog power: its tooltip at once
+		if( strcmp( part, "powerhover" ) == 0 ? !chooseSlot( slotOf( TAB_POWERS ) ) : !isBuildTab( s_tab ) )
+			return FALSE;
+		if( index >= cellCount( s_tab ) )
+			return FALSE;
+		scrollTo( s_tab, index );
+		s_hoverItem = index;
+		s_hoverTab = -1;
+		s_hoverPart = HIT_ITEM + index;
+		s_tipForced = TRUE;
+		return TRUE;
+	}
 	if( cell >= 0 )
 	{
 		// (scrolled to it first, when the list is longer than the grid)
@@ -2390,6 +2507,20 @@ Bool TiberiumSidebar::testClickPart( const char *part, Int index, Bool right )
 	if( x < 0 )
 		return FALSE;
 	return testClick( (Real)x / TheDisplay->getWidth(), (Real)y / TheDisplay->getHeight(), right );
+}
+
+//-------------------------------------------------------------------------------------------------
+void TiberiumSidebar::describeTip( char *buffer, Int size )
+{
+	if( buffer == nullptr || size <= 0 )
+		return;
+	TiberiumTooltip::Card card;
+	if( s_window == nullptr || !TiberiumTooltip::isOn() || s_hoverItem < 0 || !cardFor( s_tab, s_hoverItem, &card ) )
+	{
+		snprintf( buffer, size, "none" );
+		return;
+	}
+	TiberiumTooltip::describe( card, buffer, size );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2615,6 +2746,9 @@ void TiberiumSidebar::reset()
 	s_hoverItem = -1;
 	s_hoverTab = -1;
 	s_hoverPart = HIT_NONE;
+	s_tipKey = -1;
+	s_tipForced = FALSE;
+	TiberiumTooltip::reset();
 	if( s_label != nullptr && TheDisplayStringManager != nullptr )
 	{
 		TheDisplayStringManager->freeDisplayString( s_label );

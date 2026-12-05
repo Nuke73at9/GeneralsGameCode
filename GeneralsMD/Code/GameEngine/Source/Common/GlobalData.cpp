@@ -932,6 +932,7 @@ GlobalData::GlobalData()
 	m_minimapGarrisonIcon.clear();
 	m_minimapFogAlpha = 127;		// Zero Hour's radar's (C&C4's minimap shows neither: its maps are seen whole)
 	m_minimapShroudAlpha = 255;
+	m_tooltips = FALSE;	// Tiberium Project @feature (11.25) off until a mod's TiberiumGameData asks: Zero Hour's tooltips as they were
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1428,6 +1429,7 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "MinimapGarrisonIcon",	INI::parseAsciiString,	nullptr,	offsetof( GlobalData, m_minimapGarrisonIcon ) },
 		{ "MinimapFogAlpha",		INI::parseInt,		nullptr,	offsetof( GlobalData, m_minimapFogAlpha ) },
 		{ "MinimapShroudAlpha",	INI::parseInt,		nullptr,	offsetof( GlobalData, m_minimapShroudAlpha ) },
+		{ "Tooltips",						INI::parseBool,		nullptr,	offsetof( GlobalData, m_tooltips ) },
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },
 		{ "ZoneHomeRadius",			INI::parseReal,		nullptr,	offsetof( GlobalData, m_zoneHomeRadius ) },
 		{ "ZoneExpansionRadius",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_zoneExpansionRadius ) },

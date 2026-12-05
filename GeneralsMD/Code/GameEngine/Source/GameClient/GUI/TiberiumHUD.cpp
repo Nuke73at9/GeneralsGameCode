@@ -74,6 +74,7 @@
 #include "Common/AbramGameRules.h"	// Tiberium Project: the army cap
 #include "Common/Energy.h"	// Tiberium Project: the tier bar's power
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameClient/TiberiumTooltip.h"	// Tiberium Project @feature (11.25)
 
 #include <ctype.h>
 #include <map>
@@ -2131,6 +2132,15 @@ namespace
 		tip->winGetScreenPosition( &cx, &cy );
 		if( cx != x || cy != y )
 			tip->winSetPosition( x, y );
+		// Tiberium Project @feature (11.25) its reasons kept current while it shows (a recharge counted down, the credits
+		// found), twice a second
+		static UnsignedInt s_refreshed = 0;
+		const UnsignedInt now = timeGetTime();
+		if( TiberiumTooltip::isOn() && now - s_refreshed >= 500 )
+		{
+			s_refreshed = now;
+			TheControlBar->repopulateBuildTooltipLayout();
+		}
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -2767,6 +2777,16 @@ void TiberiumHUD::clickPower( Int i )
 Bool TiberiumHUD::getPowerLine( Int i, UnicodeString *line )
 {
 	return drawsPowers() && powerLine( i, line );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumHUD::getPowerCard( Int i, TiberiumTooltip::Card *card )
+{
+	if( !drawsPowers() || card == nullptr || i < 0 || i >= (Int)s_powerList.size() )
+		return FALSE;
+	const PowerEntry &e = s_powerList[i];
+	TiberiumTooltip::cardForPower( e.button, e.power, TheGameLogic->findObjectByID( e.source ), card );
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

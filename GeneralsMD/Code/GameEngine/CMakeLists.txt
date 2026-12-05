@@ -200,6 +200,7 @@ set(GAMEENGINE_SRC
     Include/GameClient/TiberiumMusic.h
     Include/GameClient/TiberiumStartView.h
     Include/GameClient/TiberiumMinimap.h
+    Include/GameClient/TiberiumTooltip.h
     Include/GameClient/TiberiumZoneView.h
 #    Include/GameClient/Keyboard.h
     Include/GameClient/KeyDefs.h
@@ -862,6 +863,7 @@ set(GAMEENGINE_SRC
     Source/GameClient/GUI/TiberiumSidebar.cpp
     Source/GameClient/GUI/TiberiumSkin.cpp
     Source/GameClient/GUI/TiberiumSkirmish.cpp
+    Source/GameClient/GUI/TiberiumTooltip.cpp
     Source/GameClient/TiberiumMusic.cpp
     Source/GameClient/TiberiumStartView.cpp
     Source/GameClient/TiberiumMinimap.cpp

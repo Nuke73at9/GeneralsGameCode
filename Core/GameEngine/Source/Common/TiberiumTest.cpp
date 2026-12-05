@@ -126,6 +126,7 @@
 #endif
 #include "GameClient/GameWindow.h"
 #include "GameClient/Gadget.h"
+#include "GameClient/GadgetStaticText.h"
 #include "GameClient/GadgetPushButton.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameNetwork/GameInfo.h"
@@ -2832,6 +2833,44 @@ void TiberiumTest::update()
 			char what[768];
 			TiberiumSidebar::describe( what, sizeof( what ) );
 			log( "frame %d: ui: sidebar click %s: %s; %s", (int)s_frame, step.arg.c_str(), took ? "taken" : "missed", what );
+			if ( !f.empty() && ( f[0] == "itemhover" || f[0] == "powerhover" ) )
+			{
+				// Tiberium Project @feature (the test, 11.25) the tooltip the cursor's rest there shows
+				char tip[1536];
+				TiberiumSidebar::describeTip( tip, sizeof( tip ) );
+				log( "frame %d: ui: tooltip %s: %s", (int)s_frame, step.arg.c_str(), tip );
+			}
+		}
+		else if ( step.action == "tip" && TheControlBar != nullptr && TheWindowManager != nullptr )
+		{
+			// Tiberium Project @feature (the test, 11.25) "tip=Button[,show]": Zero Hour's tooltip over that command button, as
+			// the cursor's rest on it gives it (for the selection's first, or a shortcut power's source): its name, price and
+			// text; ",show" leaves it up (a screenshot)
+			std::vector<std::string> f = split( step.arg.c_str(), ',' );
+			const CommandButton *button = f.empty() ? nullptr : TheControlBar->findCommandButton( AsciiString( f[0].c_str() ) );
+			std::string lines[3];
+			if ( button != nullptr )
+			{
+				TheControlBar->populateBuildTooltipLayout( button );
+				static const char *const parts[3] = { "ControlBarPopupDescription.wnd:StaticTextName",
+					"ControlBarPopupDescription.wnd:StaticTextCost", "ControlBarPopupDescription.wnd:StaticTextDescription" };
+				for ( Int k = 0; k < 3; ++k )
+				{
+					GameWindow *w = TheWindowManager->winGetWindowFromId( nullptr, TheNameKeyGenerator->nameToKey( parts[k] ) );
+					if ( w == nullptr || ( k == 1 && w->winIsHidden() ) )
+						continue;
+					AsciiString a;
+					a.translate( GadgetStaticTextGetText( w ) );
+					lines[k] = a.str();
+					for ( size_t c = 0; c < lines[k].size(); ++c )
+						if ( lines[k][c] == '\n' )
+							lines[k][c] = '/';
+				}
+				if ( f.size() < 2 || f[1] != "show" )
+					TheControlBar->hideBuildTooltipLayout();
+			}
+			log( "frame %d: ui: tip %s: %s | %s | %s", (int)s_frame, step.arg.c_str(), button != nullptr ? lines[0].c_str() : "(no such button)",
+				lines[1].c_str(), lines[2].c_str() );
 		}
 		else if ( step.action == "hud" )
 		{
@@ -4255,8 +4294,14 @@ void TiberiumTest::update()
 		}
 		else if ( step.action == "money" && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{
-			ThePlayerList->getLocalPlayer()->getMoney()->deposit( (UnsignedInt)atoi( step.arg.c_str() ), FALSE );
-			log( "frame %d: ui: money %s", (int)s_frame, step.arg.c_str() );
+			// (Tiberium Project @feature the test, 11.25: "money=-N" takes N away, to see what the player cannot afford)
+			Money *money = ThePlayerList->getLocalPlayer()->getMoney();
+			const Int amount = atoi( step.arg.c_str() );
+			if ( amount >= 0 )
+				money->deposit( (UnsignedInt)amount, FALSE );
+			else
+				money->withdraw( min( (UnsignedInt)( -amount ), money->countMoney() ), FALSE );
+			log( "frame %d: ui: money %s (now %u)", (int)s_frame, step.arg.c_str(), (unsigned)money->countMoney() );
 		}
 #if RTS_ZEROHOUR
 #if RTS_ZEROHOUR

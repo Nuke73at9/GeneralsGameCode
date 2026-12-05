@@ -97,6 +97,7 @@
 #include "GameNetwork/NetworkInterface.h"
 
 #if RTS_ZEROHOUR
+#include "GameClient/TiberiumTooltip.h"	// Tiberium Project @feature (11.25) tooltips that say why
 //-------------------------------------------------------------------------------------------------
 /** Tiberium Project @feature the upgrade that upgrade needs first (NeededUpgrade) when the player
 	* lacks it, else null */
@@ -291,6 +292,13 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 	{
 		const ThingTemplate *thingTemplate = commandButton->getThingTemplate();
 		const UpgradeTemplate *upgradeTemplate = commandButton->getUpgradeTemplate();
+#if RTS_ZEROHOUR
+		// Tiberium Project @feature (11.25) with TiberiumGameData Tooltips, why it cannot be done now is said at the end, in
+		// place of the few words below ("Insufficient funds", "Requires: ...")
+		const Bool saysWhy = TiberiumTooltip::isOn();
+#else
+		const Bool saysWhy = FALSE;
+#endif
 
 		ScienceType	st = SCIENCE_INVALID;
 		if( commandButton->getCommandType() != GUI_COMMAND_PLAYER_UPGRADE &&
@@ -368,7 +376,7 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 				}
 
 				//Special case: When building units & buildings, the CanMakeType determines reasons for not being able to buy stuff.
-				else if( thingTemplate )
+				else if( thingTemplate && !saysWhy )
 				{
 					CanMakeType makeType = TheBuildAssistant->canMakeUnit( selectedObject, commandButton->getThingTemplate() );
 					switch( makeType )
@@ -419,7 +427,7 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 				}
 
 				//Special case: When building upgrades
-				else if( upgradeTemplate && !player->hasUpgradeInProduction( upgradeTemplate ) )
+				else if( upgradeTemplate && !player->hasUpgradeInProduction( upgradeTemplate ) && !saysWhy )
 				{
 					if( commandButton->getCommandType() == GUI_COMMAND_PLAYER_UPGRADE ||
 						  commandButton->getCommandType() == GUI_COMMAND_OBJECT_UPGRADE )
@@ -491,7 +499,7 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 				}
 				requiresFormat.concat(requiresList);
 			}
-			if( !requiresFormat.isEmpty() )
+			if( !requiresFormat.isEmpty() && !saysWhy )
 			{
 				UnicodeString requireFormat = TheGameText->fetch("CONTROLBAR:Requirements");
 				requiresFormat.format(requireFormat.str(), requiresFormat.str());
@@ -572,7 +580,7 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 					cost.format( TheGameText->fetch("TOOLTIP:Cost"), costToBuild );
 				}
 
-				if( missingScience )
+				if( missingScience && !saysWhy )
 				{
 					if( !descrip.isEmpty() )
 						descrip.concat(L"\n");
@@ -620,6 +628,20 @@ void ControlBar::populateBuildTooltipLayout( const CommandButton *commandButton,
 			}
 
 		}
+#if RTS_ZEROHOUR
+		if( saysWhy )
+		{
+			// Tiberium Project @feature (11.25) what it still needs and what else stands in the way now, a line each
+			TiberiumTooltip::Why why;
+			TiberiumTooltip::whyNot( commandButton, TiberiumTooltip::objectFor( commandButton ), &why );
+			if( !why.empty() )
+			{
+				if( !descrip.isEmpty() )
+					descrip.concat( L"\n\n" );
+				descrip.concat( TiberiumTooltip::joined( why ) );
+			}
+		}
+#endif
 	}
 	else if(tooltipWin)
 	{
