@@ -124,6 +124,8 @@ const FieldParse CommandButton::s_commandButtonFieldParseTable[] =
 	{ "ButtonBorderType",			INI::parseLookupList,				 CommandButtonMappedBorderTypeNames, offsetof( CommandButton, m_commandButtonBorder ) },
 	{ "RadiusCursorType",			INI::parseIndexList,				 TheRadiusCursorNames, offsetof( CommandButton, m_radiusCursor ) },
 	{ "UnitSpecificSound",		INI::parseAudioEventRTS,		 nullptr, offsetof( CommandButton, m_unitSpecificSound ) },
+	{ "UnitSpecificVoice",		INI::parseAsciiString,		 nullptr, offsetof( CommandButton, m_unitSpecificVoice ) },	// Tiberium Project @feature (14.01)
+	{ "UnitSpecificVoiceUnderFire",	INI::parseAsciiString,	 nullptr, offsetof( CommandButton, m_unitSpecificVoiceUnderFire ) },
 	{ "PageCommandSet",			INI::parseAsciiString,			 nullptr, offsetof( CommandButton, m_pageCommandSetName ) },	// Tiberium Project @feature
 	{ "LeadCommand",				INI::parseAsciiString,			 nullptr, offsetof( CommandButton, m_leadCommandName ) },	// Tiberium Project @feature
 	{ "FollowUpCommand",		INI::parseAsciiString,			 nullptr, offsetof( CommandButton, m_followUpCommandName ) },	// Tiberium Project @feature

@@ -338,6 +338,8 @@ public:
 	const AsciiString& getPurchasedLabel() const { return m_purchasedLabel; }
 	const AsciiString& getConflictingLabel() const { return m_conflictingLabel; }
 	const AudioEventRTS* getUnitSpecificSound() const { return &m_unitSpecificSound; }
+	const AsciiString& getUnitSpecificVoice() const { return m_unitSpecificVoice; }	///< Tiberium Project @feature (14.01)
+	const AsciiString& getUnitSpecificVoiceUnderFire() const { return m_unitSpecificVoiceUnderFire; }	///< Tiberium Project @feature (14.01)
 
 	GUICommandType getCommandType() const { return m_command; }
 	UnsignedInt getOptions() const { return m_options; }
@@ -406,6 +408,12 @@ private:
 	AsciiString										m_buttonImageName;
 	GameWindow*										m_window;											///< used during the run-time assignment of a button to a gadget button window
 	AudioEventRTS									m_unitSpecificSound;					///< Unit sound played whenever button is clicked.
+	/// Tiberium Project @feature (14.01) SAGE's ability voices (its powers' NameOfVoiceNameToUseAsInitiateIntendToDoVoice and
+	/// ...WhileUnderAttackVoice): a per-unit sound's key (UnitSpecificSounds) the unit giving the order says, the second while
+	/// it is under fire; said as the order is given (a target picked, or the click of a button that needs none), in the
+	/// button's own sound's and the power's voice's place. Zero Hour's buttons name none
+	AsciiString										m_unitSpecificVoice;
+	AsciiString										m_unitSpecificVoiceUnderFire;
 	AsciiString										m_pageCommandSetName;					///< Tiberium Project @feature PageCommandSet: the set a COMMAND_SET_PAGE button shows
 	AsciiString										m_leadCommandName;						///< Tiberium Project @feature LeadCommand: the step its press starts with
 	AsciiString										m_followUpCommandName;				///< Tiberium Project @feature FollowUpCommand: the step after it

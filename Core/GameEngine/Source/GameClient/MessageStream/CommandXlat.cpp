@@ -434,6 +434,49 @@ static CanAttackResult canAnyForceAttack(const DrawableList *allSelected, const 
 	under-fire voice, one that fired a moment ago with its battle voice (its per-unit VoiceSelectUnderFire and
 	VoiceSelectBattle, when it has them), any other with its selection voice. Read only: a voice, chosen on
 	the client. */
+/** Tiberium Project @feature (14.01) a unit hit by an enemy (or nobody) in the last 4 seconds: the under-fire voices' test
+	(C&C4's selection under fire, the buttons' UnitSpecificVoiceUnderFire). Read only, on the client. */
+static Bool isUnderFireForVoice( const Object *obj )
+{
+#if RTS_ZEROHOUR
+	if (obj == nullptr || TheGameLogic == nullptr)
+		return FALSE;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt WINDOW = LOGICFRAMES_PER_SECOND * 4;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const UnsignedInt *hit = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+	if (hit == nullptr || *hit == 0 || *hit > now || now - *hit > WINDOW)	// Tiberium Project @bugfix (14.01) never hit: ~0 with the retail sentinel
+		return FALSE;
+	const DamageInfo *damage = body->getLastDamageInfo();
+	const Object *source = damage != nullptr ? TheGameLogic->findObjectByID(damage->in.m_sourceID) : nullptr;
+	return source == nullptr || obj->getRelationship(source) == ENEMIES;
+#else
+	return FALSE;
+#endif
+}
+
+//-------------------------------------------------------------------------------------------------
+const AudioEventRTS *unitSpecificVoiceOf( const CommandButton *button, const Object *obj )
+{
+	if (button == nullptr || obj == nullptr)
+		return nullptr;
+	const ThingTemplate *templ = obj->getTemplate();
+	if (!button->getUnitSpecificVoiceUnderFire().isEmpty() && isUnderFireForVoice(obj))
+	{
+		const AudioEventRTS *voice = templ->getPerUnitSound(button->getUnitSpecificVoiceUnderFire());
+		if (voice != nullptr && !voice->getEventName().isEmpty())
+			return voice;
+	}
+	if (!button->getUnitSpecificVoice().isEmpty())
+	{
+		const AudioEventRTS *voice = templ->getPerUnitSound(button->getUnitSpecificVoice());
+		if (voice != nullptr && !voice->getEventName().isEmpty())
+			return voice;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 static const AudioEventRTS *selectVoiceOf( const Object *obj, const ThingTemplate *templ )
 {
 #if RTS_ZEROHOUR
@@ -441,18 +484,11 @@ static const AudioEventRTS *selectVoiceOf( const Object *obj, const ThingTemplat
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
 		const UnsignedInt WINDOW = LOGICFRAMES_PER_SECOND * 4;
-		const BodyModuleInterface *body = obj->getBodyModule();
-		const UnsignedInt *hit = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
-		if (hit != nullptr && *hit != 0 && *hit <= now && now - *hit <= WINDOW)	// Tiberium Project @bugfix (14.01) never hit: ~0 with the retail sentinel
+		if (isUnderFireForVoice(obj))
 		{
-			const DamageInfo *damage = body->getLastDamageInfo();
-			const Object *source = damage != nullptr ? TheGameLogic->findObjectByID(damage->in.m_sourceID) : nullptr;
-			if (source == nullptr || obj->getRelationship(source) == ENEMIES)
-			{
-				const AudioEventRTS *voice = templ->getPerUnitSound("VoiceSelectUnderFire");
-				if (voice != nullptr && !voice->getEventName().isEmpty())
-					return voice;
-			}
+			const AudioEventRTS *voice = templ->getPerUnitSound("VoiceSelectUnderFire");
+			if (voice != nullptr && !voice->getEventName().isEmpty())
+				return voice;
 		}
 		const UnsignedInt shot = obj->getLastShotFiredFrame();
 		if (shot != 0 && now - shot <= WINDOW)
@@ -911,6 +947,15 @@ void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type m
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_LOCATION:
 			case GameMessage::MSG_DO_SPECIAL_POWER_AT_OBJECT:
 			{
+				// Tiberium Project @feature (14.01) the button's per-unit voice (SAGE's ability voice), when the unit has it
+				const AudioEventRTS *voice = info != nullptr ? unitSpecificVoiceOf( info->m_commandButton, obj ) : nullptr;
+				if( voice != nullptr )
+				{
+					objectWithSound = obj;
+					soundToPlayPtr = voice;
+					skip = TRUE;
+					break;
+				}
 				if( info && info->m_specialPowerType != SPECIAL_INVALID )
 				{
 					SpecialPowerModuleInterface *spmInterface = obj->findSpecialPowerModuleInterface( info->m_specialPowerType );
@@ -1325,6 +1370,7 @@ GameMessage::Type CommandTranslator::issueSpecialPowerCommand( const CommandButt
 			PickAndPlayInfo info;
 			info.m_drawTarget = target;
 			info.m_specialPowerType = command->getSpecialPowerTemplate()->getSpecialPowerType();
+			info.m_commandButton = command;	// Tiberium Project @feature (14.01) its per-unit voice
 			pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), msgType, &info );
 
 		}
@@ -1352,6 +1398,7 @@ GameMessage::Type CommandTranslator::issueSpecialPowerCommand( const CommandButt
 			PickAndPlayInfo info;
 			info.m_drawTarget = target;
 			info.m_specialPowerType = command->getSpecialPowerTemplate()->getSpecialPowerType();
+			info.m_commandButton = command;	// Tiberium Project @feature (14.01) its per-unit voice
 			pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), msgType, &info );
 
 		}
@@ -1372,6 +1419,7 @@ GameMessage::Type CommandTranslator::issueSpecialPowerCommand( const CommandButt
 			PickAndPlayInfo info;
 			info.m_drawTarget = target;
 			info.m_specialPowerType = command->getSpecialPowerTemplate()->getSpecialPowerType();
+			info.m_commandButton = command;	// Tiberium Project @feature (14.01) its per-unit voice
 			pickAndPlayUnitVoiceResponse( TheInGameUI->getAllSelectedDrawables(), msgType, &info );
 
 		}

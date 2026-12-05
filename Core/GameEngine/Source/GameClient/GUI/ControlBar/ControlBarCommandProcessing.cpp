@@ -211,6 +211,28 @@ CBCommandStatus ControlBar::processCommandUI( GameWindow *control,
 	if( player )
 	{
 		AudioEventRTS sound = *commandButton->getUnitSpecificSound();
+		// Tiberium Project @feature (14.01) a button naming a per-unit voice whose order needs no target gives it now: the
+		// unit giving it says its own, in the button's sound's place (a targeted one's is said as its target is picked:
+		// CommandTranslator::issueSpecialPowerCommand)
+		if( !BitIsSet( commandButton->getOptions(), COMMAND_OPTION_NEED_TARGET ) )
+		{
+			const Object *speaker = obj;
+			const AudioEventRTS *voice = unitSpecificVoiceOf( commandButton, speaker );
+			if( voice == nullptr && obj == nullptr && TheInGameUI != nullptr )
+			{
+				const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
+				for( DrawableListCIt it = selected->begin(); it != selected->end() && voice == nullptr; ++it )
+				{
+					speaker = *it != nullptr ? (*it)->getObject() : nullptr;
+					voice = unitSpecificVoiceOf( commandButton, speaker );
+				}
+			}
+			if( voice != nullptr )
+			{
+				sound = *voice;
+				sound.setObjectID( speaker->getID() );
+			}
+		}
 		sound.setPlayerIndex( player->getPlayerIndex() );
 		TheAudio->addAudioEvent( &sound );
 	}

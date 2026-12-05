@@ -64,6 +64,7 @@ PickAndPlayInfo::PickAndPlayInfo()
 	m_weaponSlot = nullptr;
 	m_specialPowerType = SPECIAL_INVALID;
 	m_destination = nullptr;	// Tiberium Project @feature (14.01)
+	m_commandButton = nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------

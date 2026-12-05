@@ -32,6 +32,8 @@
 enum GUICommandType CPP_11(: Int);
 
 //-----------------------------------------------------------------------------
+class CommandButton;
+
 class CommandTranslator : public GameMessageTranslator
 {
 public:
@@ -147,6 +149,10 @@ public:
 	WeaponSlotType	*m_weaponSlot;	//Are we forcing a specific weapon slot? nullptr if unspecified.
 	SpecialPowerType m_specialPowerType; //Which special power are use using? SPECIAL_INVALID if unspecified.
 	const Coord3D		*m_destination;	///< Tiberium Project @feature (14.01) a move's destination, nullptr if unknown (the retreat voice)
+	const CommandButton *m_commandButton;	///< Tiberium Project @feature (14.01) the button whose order this is, nullptr if none (its per-unit voice)
 };
 
 extern void pickAndPlayUnitVoiceResponse( const DrawableList *list, GameMessage::Type msgType, PickAndPlayInfo *info = nullptr );
+/// Tiberium Project @feature (14.01) the per-unit voice a command button names (UnitSpecificVoice, UnitSpecificVoiceUnderFire)
+/// as the object says it, nullptr if the button names none or the object has none
+extern const AudioEventRTS *unitSpecificVoiceOf( const CommandButton *button, const Object *obj );
