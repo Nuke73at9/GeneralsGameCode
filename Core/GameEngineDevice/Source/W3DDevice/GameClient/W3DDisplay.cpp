@@ -2783,8 +2783,8 @@ void W3DDisplay::enableLetterBox(Bool enable)
 /** Tiberium Project @feature C&C4's cloud effect manager's lightning, as its binary steps it once a
   * client frame (30 a second) while the weather's WeatherData has HasLightning (only STORM), with
   * the map's Weather settings (its map.ini, else Weather.ini: C&C4's Environment.xml's values
-  * unless they say otherwise). Steps once a logic frame (Zero Hour's 30 a second) on the client's
-  * random numbers, so it is drawn only: the logic never sees it. */
+  * unless they say otherwise). Steps 30 times a second of game time, whatever the logic's own
+  * rate, on the client's random numbers, so it is drawn only: the logic never sees it. */
 //=============================================================================
 namespace
 {
@@ -2796,13 +2796,15 @@ namespace
 		Real ambient;			///< what it adds to the ambient light now
 		Bool shadows;			///< the shadows fall from the lightning's light
 		Real travel[3];			///< the way that light travels (for the shadow map)
-		UnsignedInt lastFrame;	///< the logic frame it last stepped at
+		UnsignedInt lastFrame;	///< the logic frame at the last draw (a lower one: a new game)
+		UnsignedInt64 lastStep;	///< the game time at the last draw, in C&C4's client frames
 		Int flashes;			///< flashes this game (the first few go to the log)
 	};
-	StormLightning s_storm = { FALSE, 0, 0, 0.0f, FALSE, { 0.0f, 0.0f, -1.0f }, 0, 0 };
+	StormLightning s_storm = { FALSE, 0, 0, 0.0f, FALSE, { 0.0f, 0.0f, -1.0f }, 0, 0, 0 };
 
 	const Real STORM_MAX_INTENSITY = 0.9f;	///< C&C4's cap on what a flash adds to the ambient light
-	const UnsignedInt STORM_MAX_STEPS = 30;	///< frames stepped at most in one draw (after a long stall)
+	const UnsignedInt64 STORM_FRAMES_PER_SECOND = 30;	///< C&C4's client frames, which its lightning counts in
+	const UnsignedInt64 STORM_MAX_STEPS = 30;	///< frames stepped at most in one draw (after a long stall)
 }
 
 /// a ClientRandomVariable UNIFORM, as C&C4 takes its value: the high end when the range is empty
@@ -2884,32 +2886,37 @@ static void stepStormLightning(const WeatherSetting* weather)
 		stormLightPosition(weather);
 }
 
-/// steps the lightning for the logic frames since the last draw; none while the map's weather has
-/// no lightning, the option is off, or no game is on
+/// steps the lightning for the game time since the last draw, in C&C4's client frames (the renderer's
+/// clock: game time, which stops while the game is paused); none while the map's weather has no
+/// lightning, the option is off, or no game is on
 static void updateStormLightning()
 {
 	const WeatherSetting* weather = TheWeatherSetting;
 	const UnsignedInt frame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0;
+	const UnsignedInt64 step = (UnsignedInt64)WW3D::Get_Sync_Time() * STORM_FRAMES_PER_SECOND / 1000;
+	const Bool newGame = frame < s_storm.lastFrame;
+	s_storm.lastFrame = frame;
 	if (!s_stormLightningEnabled || weather == nullptr || !weather->m_lightning || TheGameLogic == nullptr
 		|| !TheGameLogic->isInGame())
 	{
 		if (s_storm.active || s_storm.wins != 0)
 			endStormFlash();
-		s_storm.lastFrame = frame;
+		s_storm.lastStep = step;
 		if (TheGameLogic == nullptr || !TheGameLogic->isInGame())
 			s_storm.flashes = 0;
 		return;
 	}
-	if (frame < s_storm.lastFrame)	// a new game
+	if (newGame || step < s_storm.lastStep)
 	{
 		endStormFlash();
-		s_storm.lastFrame = frame;
-		s_storm.flashes = 0;
+		s_storm.lastStep = step;
+		if (newGame)
+			s_storm.flashes = 0;
 	}
-	UnsignedInt steps = frame - s_storm.lastFrame;
+	UnsignedInt64 steps = step - s_storm.lastStep;
 	if (steps > STORM_MAX_STEPS)
 		steps = STORM_MAX_STEPS;
-	s_storm.lastFrame = frame;
+	s_storm.lastStep = step;
 	while (steps-- > 0)
 		stepStormLightning(weather);
 }
