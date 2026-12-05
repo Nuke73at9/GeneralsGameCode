@@ -205,6 +205,11 @@ public:
 	/// -0.04 and 0; a map's own Weather may set another drift). texture: the map's own cloud texture (empty, or one
 	/// that cannot be loaded: TSCloudMed). Read by C&C4's terrain and object effects.
 	static void Set_Clouds(float sizeX, float sizeY, float offsetX, float offsetY, const char* texture);
+	/// Tiberium Project @feature C&C4's storm lightning: what a flash adds to the ambient light now (0: none).
+	/// C&C4 adds it to the scene's ambient light, which its effects read as AmbientLightColor as it stands, so
+	/// it goes on after the light colour (and the lamps' and fires' ambient).
+	static void Set_Lightning(float ambient);
+	static float Get_Lightning();
 	static bool Get_Linear_Lights();
 
 	/// Releases the stand-in textures (before the device goes away).

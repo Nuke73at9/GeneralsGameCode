@@ -121,7 +121,11 @@ static void drawFramerateBar();
 #include "WW3D2/sage2/sage2distortion.h"	// Tiberium Project @feature C&C4's distortion pass
 #include "WW3D2/sage2/sage2raytracing.h"
 #include "WW3D2/sage2/sage2material.h"
+#include "GameClient/ClientRandomValue.h"	// Tiberium Project @feature C&C4's storm lightning
+#include "GameClient/FXList.h"
 static void feedSceneLights();
+static void updateStormLightning();
+static Bool s_stormLightningEnabled = TRUE;	///< Options.ini Sage2Lightning, with CNC4Style
 #endif
 #include "Common/OptionPreferences.h"
 #include "WW3D2/dx8webbrowser.h"
@@ -1043,6 +1047,7 @@ void W3DDisplay::init()
 			Sage2ShadowClass::Set_Map_Size((unsigned)prefs.getInt("Sage2ShadowMapSize", 2048));
 			Sage2ShadowClass::Set_Soft(prefs.getReal("Sage2ShadowSoft", 1.0f), prefs.getReal("Sage2ShadowJitter", 0.5f));	// C&C4's soft kernel step and jitter, in texels
 			Sage2ShadowClass::Set_Debug(prefs.getBool("Sage2ShadowDebug", FALSE));	// the shadow map shown in the top-left corner
+			s_stormLightningEnabled = cnc4Style && prefs.getBool("Sage2Lightning", TRUE);	// Tiberium Project @feature C&C4's storm lightning where a map's weather has it
 			Sage2TopViewClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2TopView", TRUE));	// scorch marks baked into the ground, C&C4's way
 			Sage2TopViewClass::Set_Size((unsigned)prefs.getInt("Sage2TopViewSize", 2048));
 			Sage2RoadClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2Roads", TRUE));	// roads lit as the terrain, C&C4's way
@@ -2405,6 +2410,7 @@ AGAIN:
 			// Tiberium Project @feature C&C4's shadow map: the scene drawn from the sun into a depth
 			// texture before the frame (as the water's reflection is), over the terrain window the
 			// view draws and whatever stands on it; the effects read it through Sage2GlobalsClass
+			updateStormLightning();	// Tiberium Project @feature C&C4's storm lightning (the shadows' light, the ambient)
 			renderShadowMap();
 			feedSceneLights();
 #endif
@@ -2773,6 +2779,141 @@ void W3DDisplay::enableLetterBox(Bool enable)
 }
 
 #ifdef RTS_RENDERER_D3D9
+// C&C4's storm lightning ======================================================
+/** Tiberium Project @feature C&C4's cloud effect manager's lightning, as its binary steps it once a
+  * client frame (30 a second) while the weather's WeatherData has HasLightning (only STORM), with
+  * the map's Weather settings (its map.ini, else Weather.ini: C&C4's Environment.xml's values
+  * unless they say otherwise). Steps once a logic frame (Zero Hour's 30 a second) on the client's
+  * random numbers, so it is drawn only: the logic never sees it. */
+//=============================================================================
+namespace
+{
+	struct StormLightning
+	{
+		Bool active;			///< a flash is on
+		Int framesLeft;			///< its frames still to go
+		Int wins;				///< LightningChance rolls won since the last flash; the fourth starts one
+		Real ambient;			///< what it adds to the ambient light now
+		Bool shadows;			///< the shadows fall from the lightning's light
+		Real travel[3];			///< the way that light travels (for the shadow map)
+		UnsignedInt lastFrame;	///< the logic frame it last stepped at
+		Int flashes;			///< flashes this game (the first few go to the log)
+	};
+	StormLightning s_storm = { FALSE, 0, 0, 0.0f, FALSE, { 0.0f, 0.0f, -1.0f }, 0, 0 };
+
+	const Real STORM_MAX_INTENSITY = 0.9f;	///< C&C4's cap on what a flash adds to the ambient light
+	const UnsignedInt STORM_MAX_STEPS = 30;	///< frames stepped at most in one draw (after a long stall)
+}
+
+/// a ClientRandomVariable UNIFORM, as C&C4 takes its value: the high end when the range is empty
+static Real stormRandom(const RealRange& range)
+{
+	if (range.hi - range.lo <= 0.0f)
+		return range.hi;
+	return GameClientRandomValueReal(range.lo, range.hi);
+}
+
+/// one of the three lightning lights at random. C&C4 puts it 10000 out along (-sin a cos b,
+/// -sin a sin b, -cos a), a = X + 90 degrees, b = Y degrees; its light travels the other way
+static void stormLightPosition(const WeatherSetting* weather)
+{
+	const Coord2D* positions[3] = { &weather->m_lightningLightPosition1, &weather->m_lightningLightPosition2,
+		&weather->m_lightningLightPosition3 };
+	const Coord2D* position = positions[GameClientRandomValue(0, 99) % 3];
+	const Real a = position->x * (PI / 180.0f) + PI / 2.0f;
+	const Real b = position->y * (PI / 180.0f);
+	const Real sinA = WWMath::Sin(a);
+	s_storm.travel[0] = sinA * WWMath::Cos(b);
+	s_storm.travel[1] = sinA * WWMath::Sin(b);
+	s_storm.travel[2] = WWMath::Cos(a);
+}
+
+/// what a flash adds to the ambient light: its LightningIntensity, at most 0.9 as C&C4 caps it
+static Real stormIntensity(const WeatherSetting* weather)
+{
+	const Real intensity = stormRandom(weather->m_lightningIntensity);
+	return intensity > STORM_MAX_INTENSITY ? STORM_MAX_INTENSITY : intensity;
+}
+
+static void endStormFlash()
+{
+	s_storm.active = FALSE;
+	s_storm.framesLeft = 0;
+	s_storm.wins = 0;
+	s_storm.ambient = 0.0f;
+	s_storm.shadows = FALSE;
+}
+
+/// one client frame of C&C4's lightning
+static void stepStormLightning(const WeatherSetting* weather)
+{
+	if (!s_storm.active)
+	{
+		if (!(weather->m_lightningChance > GameClientRandomValueReal(0.0f, 1.0f)))
+			return;
+		if (++s_storm.wins <= 3)
+			return;
+		s_storm.active = TRUE;
+		s_storm.framesLeft = (Int)stormRandom(weather->m_lightningDuration);
+		s_storm.ambient = stormIntensity(weather);
+		s_storm.shadows = weather->m_lightningShadows;
+		if (s_storm.shadows)
+			stormLightPosition(weather);
+		if (++s_storm.flashes <= 3)
+			Sage2_Log("storm: lightning flash %d at frame %u, %d frames, ambient +%.3f, shadows %s (%.2f %.2f %.2f)",
+				s_storm.flashes, s_storm.lastFrame, s_storm.framesLeft, s_storm.ambient, s_storm.shadows ? "from it" : "the sun's",
+				s_storm.travel[0], s_storm.travel[1], s_storm.travel[2]);
+		if (weather->m_lightningFX.isNotEmpty() && TheFXListStore != nullptr && TheTacticalView != nullptr)
+		{
+			// at the middle of the view, on the ground plane (C&C4 plays it at height 0)
+			Coord3D where = TheTacticalView->getPosition();
+			where.z = 0.0f;
+			FXList::doFXPos(TheFXListStore->findFXList(weather->m_lightningFX.str()), &where);
+		}
+		return;
+	}
+	if (--s_storm.framesLeft <= 0)
+	{
+		endStormFlash();
+		return;
+	}
+	if (weather->m_jitterLightningLightIntensity)
+		s_storm.ambient = stormIntensity(weather);
+	if (weather->m_jitterLightningLightPosition && weather->m_lightningFrequency > GameClientRandomValueReal(0.0f, 1.0f)
+		&& s_storm.shadows)
+		stormLightPosition(weather);
+}
+
+/// steps the lightning for the logic frames since the last draw; none while the map's weather has
+/// no lightning, the option is off, or no game is on
+static void updateStormLightning()
+{
+	const WeatherSetting* weather = TheWeatherSetting;
+	const UnsignedInt frame = TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0;
+	if (!s_stormLightningEnabled || weather == nullptr || !weather->m_lightning || TheGameLogic == nullptr
+		|| !TheGameLogic->isInGame())
+	{
+		if (s_storm.active || s_storm.wins != 0)
+			endStormFlash();
+		s_storm.lastFrame = frame;
+		if (TheGameLogic == nullptr || !TheGameLogic->isInGame())
+			s_storm.flashes = 0;
+		return;
+	}
+	if (frame < s_storm.lastFrame)	// a new game
+	{
+		endStormFlash();
+		s_storm.lastFrame = frame;
+		s_storm.flashes = 0;
+	}
+	UnsignedInt steps = frame - s_storm.lastFrame;
+	if (steps > STORM_MAX_STEPS)
+		steps = STORM_MAX_STEPS;
+	s_storm.lastFrame = frame;
+	while (steps-- > 0)
+		stepStormLightning(weather);
+}
+
 // feedSceneLights =============================================================
 /** Tiberium Project @bugfix The map's terrain lights, for the C&C4 terrain, roads, tracks and
   * water (Sage2GlobalsClass::Set_Scene_Lights): the device's lights belong to the last object
@@ -2810,6 +2951,8 @@ static void feedSceneLights()
 		Sage2GlobalsClass::Set_Clouds(TheWeatherSetting->m_cloudTextureSize.x, TheWeatherSetting->m_cloudTextureSize.y,
 			TheWeatherSetting->m_cloudOffsetPerSecond.x, TheWeatherSetting->m_cloudOffsetPerSecond.y,
 			TheWeatherSetting->m_cloudTexture.str());
+	// Tiberium Project @feature C&C4's storm lightning: a flash adds to the ambient light the effects read
+	Sage2GlobalsClass::Set_Lightning(s_storm.active ? s_storm.ambient : 0.0f);
 }
 
 // W3DDisplay::renderShadowMap ================================================
@@ -2846,7 +2989,11 @@ void W3DDisplay::renderShadowMap()
 	Vector3 boxMin((x0 - border) * MAP_XY_FACTOR - margin, (y0 - border) * MAP_XY_FACTOR - margin, hMin * MAP_HEIGHT_SCALE - 10.0f);
 	Vector3 boxMax((x1 - border) * MAP_XY_FACTOR + margin, (y1 - border) * MAP_XY_FACTOR + margin, hMax * MAP_HEIGHT_SCALE + margin);
 	const GlobalData::TerrainLighting& sun = TheGlobalData->m_terrainObjectsLighting[TheGlobalData->m_timeOfDay][0];
-	if (!Sage2ShadowClass::Begin(Vector3(sun.lightPos.x, sun.lightPos.y, sun.lightPos.z), boxMin, boxMax))
+	Vector3 travel(sun.lightPos.x, sun.lightPos.y, sun.lightPos.z);
+	// Tiberium Project @feature C&C4's storm lightning: while a flash lights the scene, the shadows fall from it
+	if (s_storm.active && s_storm.shadows)
+		travel.Set(s_storm.travel[0], s_storm.travel[1], s_storm.travel[2]);
+	if (!Sage2ShadowClass::Begin(travel, boxMin, boxMax))
 		return;
 	if (WW3D::Begin_Render(false, false, Vector3(0.0f, 0.0f, 0.0f)) == WW3D_ERROR_OK)
 	{

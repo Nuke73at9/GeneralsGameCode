@@ -181,6 +181,8 @@ namespace
 	float s_cloudScale[2] = { 1.0f / 660.0f, 1.0f / 660.0f };
 	float s_cloudOffset[2] = { -0.04f, 0.0f };
 	std::string s_cloudTexture;		// the map's own cloud texture, lower case, no extension; empty: tscloudmed
+	// Tiberium Project @feature C&C4's storm lightning: what a flash adds to the ambient light now
+	float s_lightningAmbient = 0.0f;
 
 	// a light colour (display values, as the map stores it) as the effects take it
 	void Light_Color(float v[3])
@@ -682,6 +684,8 @@ void Sage2GlobalsClass::Apply(Sage2EffectClass& effect, const Sage2DrawState& dr
 					Sage2SceneClass::Get_Point_Light_Ambient(position, bounded ? draw.boundsRadius : 0.0f, pointAmbient);
 					v[0] += pointAmbient[0]; v[1] += pointAmbient[1]; v[2] += pointAmbient[2];
 				}
+				// Tiberium Project @feature C&C4's storm lightning: a flash adds to the ambient light
+				v[0] += s_lightningAmbient; v[1] += s_lightningAmbient; v[2] += s_lightningAmbient;
 				effect.Set_Float(i, v, 3);
 				break;
 			}
@@ -867,6 +871,17 @@ void Sage2GlobalsClass::Set_Linear_Lights(bool linear)
 }
 
 bool Sage2GlobalsClass::Get_Linear_Lights() { return s_linearLights; }
+
+//-------------------------------------------------------------------------------------------------
+void Sage2GlobalsClass::Set_Lightning(float ambient)
+{
+	s_lightningAmbient = ambient > 0.0f ? ambient : 0.0f;
+}
+
+float Sage2GlobalsClass::Get_Lightning()
+{
+	return s_lightningAmbient;
+}
 
 //-------------------------------------------------------------------------------------------------
 void Sage2GlobalsClass::Set_Clouds(float sizeX, float sizeY, float offsetX, float offsetY, const char* texture)

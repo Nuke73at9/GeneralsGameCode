@@ -79,6 +79,27 @@ class WeatherSetting : public Overridable
 		Coord2D	m_cloudTextureSize;
 		Coord2D	m_cloudOffsetPerSecond;
 		AsciiString m_cloudTexture;
+		// Tiberium Project @feature C&C4's storm lightning (its Environment asset's CloudEffect, which its cloud effect
+		// manager steps once a client frame, 30 a second, while the weather's WeatherData has HasLightning: only STORM).
+		// Each frame without a flash rolls LightningChance; the fourth win since the last flash starts one,
+		// LightningDuration frames long, adding LightningIntensity (at most 0.9) to the ambient light, rolled again every
+		// frame with JitterLightningLightIntensity. With LightningShadows the shadows fall from one of the three
+		// LightningLightPosition (degrees, as C&C4 reads them: the light X above the horizon, toward Y plus 180 from the
+		// map's x axis), moved to another on LightningFrequency of the frames with JitterLightningLightPosition.
+		// LightningFX plays at the view's centre as a flash starts. Drawn by the C&C4 renderer. Off unless a map's
+		// map.ini sets Lightning; the rest are C&C4's Environment.xml's
+		Bool	m_lightning;
+		Real	m_lightningChance;
+		RealRange m_lightningDuration;	///< frames, 30 a second
+		RealRange m_lightningIntensity;	///< added to the ambient light
+		Bool	m_jitterLightningLightIntensity;
+		Bool	m_jitterLightningLightPosition;
+		Real	m_lightningFrequency;
+		Bool	m_lightningShadows;
+		Coord2D	m_lightningLightPosition1;
+		Coord2D	m_lightningLightPosition2;
+		Coord2D	m_lightningLightPosition3;
+		AsciiString m_lightningFX;
 
 	public:
 		WeatherSetting()
@@ -110,6 +131,18 @@ class WeatherSetting : public Overridable
 			// Tiberium Project @feature C&C4's cloud shadows: its Weather.xml's own
 			m_cloudTextureSize.x=660.0f;	m_cloudTextureSize.y=660.0f;
 			m_cloudOffsetPerSecond.x=-0.04f;	m_cloudOffsetPerSecond.y=0.0f;
+			// Tiberium Project @feature C&C4's storm lightning: off; its Environment.xml's values
+			m_lightning=FALSE;
+			m_lightningChance=0.005f;
+			m_lightningDuration.lo=10.0f;	m_lightningDuration.hi=50.0f;
+			m_lightningIntensity.lo=0.05f;	m_lightningIntensity.hi=0.4f;
+			m_jitterLightningLightIntensity=TRUE;
+			m_jitterLightningLightPosition=TRUE;
+			m_lightningFrequency=0.1f;
+			m_lightningShadows=TRUE;
+			m_lightningLightPosition1.x=25.0f;	m_lightningLightPosition1.y=100.0f;
+			m_lightningLightPosition2.x=27.0f;	m_lightningLightPosition2.y=113.0f;
+			m_lightningLightPosition3.x=25.0f;	m_lightningLightPosition3.y=126.0f;
 		}
 
 		static const FieldParse m_weatherSettingFieldParseTable[];		///< the parse table for INI definition

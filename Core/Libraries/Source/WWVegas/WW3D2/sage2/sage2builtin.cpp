@@ -19,6 +19,7 @@
 // Tiberium Project @feature The built-in approximation of the C&C4 object look (see sage2builtin.h)
 
 #include "sage2builtin.h"
+#include "sage2globals.h"	// Tiberium Project @feature C&C4's storm lightning
 
 #include <map>
 #include <string.h>
@@ -183,9 +184,11 @@ bool Sage2BuiltinMaterialClass::Begin(MeshClass* mesh, TextureClass* base, Textu
 	Vector4 c[20];
 	memset(c, 0, sizeof(c));
 	Vector4 sceneAmbient = Color_To_Vector(DX8Wrapper::Get_DX8_Render_State(D3DRS_AMBIENT));
-	c[0] = Vector4(sceneAmbient.X * matAmbient.X + matEmissive.X,
-		sceneAmbient.Y * matAmbient.Y + matEmissive.Y,
-		sceneAmbient.Z * matAmbient.Z + matEmissive.Z, 1.0f);
+	// Tiberium Project @feature C&C4's storm lightning: a flash adds to the ambient light, as it does to the effects'
+	const float lightning = Sage2GlobalsClass::Get_Lightning();
+	c[0] = Vector4((sceneAmbient.X + lightning) * matAmbient.X + matEmissive.X,
+		(sceneAmbient.Y + lightning) * matAmbient.Y + matEmissive.Y,
+		(sceneAmbient.Z + lightning) * matAmbient.Z + matEmissive.Z, 1.0f);
 	for (int l = 0; l < 4; ++l)
 	{
 		if (!DX8Wrapper::Is_Light_Enabled(l))

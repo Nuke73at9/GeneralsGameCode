@@ -144,6 +144,19 @@ const FieldParse WeatherSetting::m_weatherSettingFieldParseTable[] =
 	{ "CloudTextureSize",					INI::parseCoord2D,nullptr,		offsetof( WeatherSetting, m_cloudTextureSize ) },
 	{ "CloudOffsetPerSecond",				INI::parseCoord2D,nullptr,		offsetof( WeatherSetting, m_cloudOffsetPerSecond ) },
 	{ "CloudTexture",						INI::parseAsciiString,nullptr,	offsetof( WeatherSetting, m_cloudTexture ) },
+	// Tiberium Project @feature C&C4's storm lightning (its Environment asset's CloudEffect)
+	{ "Lightning",							INI::parseBool,nullptr,			offsetof( WeatherSetting, m_lightning ) },
+	{ "LightningChance",					INI::parseReal,nullptr,			offsetof( WeatherSetting, m_lightningChance ) },
+	{ "LightningDuration",					parseRealRange,nullptr,			offsetof( WeatherSetting, m_lightningDuration ) },
+	{ "LightningIntensity",					parseRealRange,nullptr,			offsetof( WeatherSetting, m_lightningIntensity ) },
+	{ "JitterLightningLightIntensity",		INI::parseBool,nullptr,			offsetof( WeatherSetting, m_jitterLightningLightIntensity ) },
+	{ "JitterLightningLightPosition",		INI::parseBool,nullptr,			offsetof( WeatherSetting, m_jitterLightningLightPosition ) },
+	{ "LightningFrequency",					INI::parseReal,nullptr,			offsetof( WeatherSetting, m_lightningFrequency ) },
+	{ "LightningShadows",					INI::parseBool,nullptr,			offsetof( WeatherSetting, m_lightningShadows ) },
+	{ "LightningLightPosition1",			INI::parseCoord2D,nullptr,		offsetof( WeatherSetting, m_lightningLightPosition1 ) },
+	{ "LightningLightPosition2",			INI::parseCoord2D,nullptr,		offsetof( WeatherSetting, m_lightningLightPosition2 ) },
+	{ "LightningLightPosition3",			INI::parseCoord2D,nullptr,		offsetof( WeatherSetting, m_lightningLightPosition3 ) },
+	{ "LightningFX",						INI::parseAsciiString,nullptr,	offsetof( WeatherSetting, m_lightningFX ) },
 	{ nullptr, nullptr, nullptr, 0 },
 };
 
