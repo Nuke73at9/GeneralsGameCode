@@ -80,6 +80,7 @@
 #include "GameLogic/TiberiumStart.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
+#include "GameLogic/Module/TiberiumZoneNodeUpdate.h"	// Tiberium Project @feature (11.26) a hub's counters
 #include "GameLogic/Module/UpgradeModule.h"
 
 #include <ctype.h>
@@ -607,28 +608,54 @@ namespace
 	}
 
 	/// C&C4's caption over the counters, by the player's class ("DEFENSE COUNTER UNITS:"; Offense is "Heavy" in its labels)
-	UnicodeString counterCaption()
+	static const struct { const char *word; const char *label; const wchar_t *english; } COUNTER_CLASSES[] = {
+		{ "Offense", "GUI:SelectionDetails_CountersCaption_Heavy", L"OFFENSE COUNTER UNITS:" },
+		{ "Defense", "GUI:SelectionDetails_CountersCaption_Defense", L"DEFENSE COUNTER UNITS:" },
+		{ "Support", "GUI:SelectionDetails_CountersCaption_Support", L"SUPPORT COUNTER UNITS:" } };
+
+	/// the player's C&C4 class among COUNTER_CLASSES, by the first word of its chosen Crawler's name; -1: none
+	Int counterClass()
 	{
 		Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
 		const Int chosen = me != nullptr ? TiberiumStart::getChosen( me ) : -1;
 		const ThingTemplate *crawler = chosen >= 0 ? TiberiumStart::getChoice( me, chosen ) : nullptr;
-		AsciiString word;
-		if( crawler != nullptr )
-		{
-			AsciiString name;
-			name.translate( crawler->getDisplayName() );
-			const char *n = name.str();
-			while( *n != 0 && *n != ' ' )
-				word.concat( *n++ );
-		}
-		static const struct { const char *word; const char *label; const wchar_t *english; } CLASSES[] = {
-			{ "Offense", "GUI:SelectionDetails_CountersCaption_Heavy", L"OFFENSE COUNTER UNITS:" },
-			{ "Defense", "GUI:SelectionDetails_CountersCaption_Defense", L"DEFENSE COUNTER UNITS:" },
-			{ "Support", "GUI:SelectionDetails_CountersCaption_Support", L"SUPPORT COUNTER UNITS:" } };
-		for( size_t i = 0; i < sizeof( CLASSES ) / sizeof( CLASSES[0] ); ++i )
-			if( word.compareNoCase( CLASSES[i].word ) == 0 )
-				return TiberiumTooltip::text( CLASSES[i].label, CLASSES[i].english );
+		if( crawler == nullptr )
+			return -1;
+		AsciiString name, word;
+		name.translate( crawler->getDisplayName() );
+		const char *n = name.str();
+		while( *n != 0 && *n != ' ' )
+			word.concat( *n++ );
+		for( size_t i = 0; i < sizeof( COUNTER_CLASSES ) / sizeof( COUNTER_CLASSES[0] ); ++i )
+			if( word.compareNoCase( COUNTER_CLASSES[i].word ) == 0 )
+				return (Int)i;
+		return -1;
+	}
+
+	UnicodeString counterCaption()
+	{
+		const Int k = counterClass();
+		if( k >= 0 )
+			return TiberiumTooltip::text( COUNTER_CLASSES[k].label, COUNTER_CLASSES[k].english );
 		return TiberiumTooltip::text( "GUI:TiberiumCountersCaption", L"COUNTER UNITS:" );
+	}
+
+	/** whether the card lists its counters: an enemy whose armour has counters (C&C4's data); as one of C&C4's classes any
+		enemy, and a hub or Uplink Tower not the player's or an ally's, as C&C4 shows them (an empty row when none counters
+		it, as for a hub) */
+	Bool countersShown( const Object *obj )
+	{
+		const Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
+		if( me == nullptr || obj->getTeam() == nullptr )
+			return FALSE;
+		const Relationship r = me->getRelationship( obj->getTeam() );
+		const BodyModuleInterface *body = obj->getBodyModule();
+		const ArmorTemplate *armor = body != nullptr ? body->getCurrentArmorTemplate() : nullptr;
+		if( r == ENEMIES && armor != nullptr && armor->m_counteredBy != 0 )
+			return TRUE;
+		if( counterClass() < 0 || obj->getControllingPlayer() == me )
+			return FALSE;
+		return r == ENEMIES || ( r != ALLIES && TiberiumZoneNodeUpdate::isNode( obj ) );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -689,17 +716,14 @@ namespace
 		return t->getButtonImage() != nullptr ? t->getButtonImage() : portraitOf( t );
 	}
 
-	/** Tiberium Project @feature (11.26) an enemy's counters (the caption by the player's class: C&C4 shows it with an empty row
-		when none of the class's units counters it, as for a hub), else what it carries: a caption and a row of pictures at
-		*y, *y moved under them; whether it drew (the card then leaves its description out) */
+	/** Tiberium Project @feature (11.26) an enemy's counters (countersShown; the caption by the player's class, an empty row
+		when none of the player's units counters it, as C&C4 shows a hub), else what it carries: a caption and a row of
+		pictures at *y, *y moved under them; whether it drew (the card then leaves its description out) */
 	Bool drawPictureRow( const Art &a, const Object *obj, Int x, Int *y, Int right, Real s )
 	{
-		const Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
 		UnicodeString caption;
 		std::vector<const ThingTemplate *> kinds;
-		const BodyModuleInterface *body = obj->getBodyModule();
-		const ArmorTemplate *armor = body != nullptr ? body->getCurrentArmorTemplate() : nullptr;
-		if( me != nullptr && obj->getTeam() != nullptr && me->getRelationship( obj->getTeam() ) == ENEMIES && armor != nullptr && armor->m_counteredBy != 0 )
+		if( countersShown( obj ) )
 		{
 			counterUnits( obj, &kinds );
 			caption = counterCaption();
@@ -2931,9 +2955,7 @@ void TiberiumHUD::describe( char *buffer, Int size )
 		snprintf( more, sizeof( more ), "], %d upgrade pictures (", (int)ups.size() );
 		card += more;
 		card += upNames + ")";
-		const BodyModuleInterface *body = obj->getBodyModule();
-		const ArmorTemplate *armor = body != nullptr ? body->getCurrentArmorTemplate() : nullptr;
-		if( me != nullptr && obj->getTeam() != nullptr && me->getRelationship( obj->getTeam() ) == ENEMIES && armor != nullptr && armor->m_counteredBy != 0 )
+		if( countersShown( obj ) )
 		{
 			std::vector<const ThingTemplate *> kinds;
 			counterUnits( obj, &kinds );
