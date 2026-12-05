@@ -46,6 +46,10 @@ namespace
 	const float COLOR_A = 77.0f / 255.0f;			// ShroudColorA (grey)
 	const float COLOR_B = 179.0f / 255.0f;			// ShroudColorB (grey)
 	const float BORDER_INNER = 0.4f;				// MAP_BORDER_INNER_EDGE_ALPHA
+	// Tiberium Project @feature 10.25 C&C4's octagon (its engine sets Terrain.Map.OctBoundary and OctAltCoodTransform
+	// for every map): the border fade also along the two diagonals, measured from the playable area's middle turned 45
+	// degrees, out to 0.75 * sqrt(2) times the playable area's longer side; the corners cut at 45 degrees
+	const float OCTAGON_SIZE = 0.75f;
 	const int BLUR_RADIUS = 5;
 	const unsigned BLUR_WEIGHTS[2 * BLUR_RADIUS + 1] = { 1, 10, 45, 120, 210, 252, 210, 120, 45, 10, 1 };	// a binomial, sum 1024
 	const char* const CLOUD_TEXTURE_A = "ShroudCloudA";
@@ -73,6 +77,7 @@ namespace
 	unsigned char s_borderLevel = 0;
 	float s_cellWidth = 10.0f, s_cellHeight = 10.0f;
 	float s_mapWidth = 0.0f, s_mapHeight = 0.0f, s_mapBorder = 0.0f;
+	bool s_octagon = false;		// Tiberium Project @feature 10.25 the map is C&C4's octagon (Set_Octagon)
 	bool s_pending = false;		// W3DShroud left its texture white: the scene is to have the shroud drawn over it
 	unsigned s_flushes = 0;		// scenes flushed since the last frame began
 	unsigned s_misses = 0;
@@ -175,6 +180,26 @@ namespace
 			return;
 		a = (1.0f - BORDER_INNER) / d;
 		b = -(1.0f - BORDER_INNER) * size / d;
+	}
+
+	// Tiberium Project @feature 10.25 C&C4's octagon (CNC4.game, its map bindings): the frame its diagonal fade is
+	// measured in, q = (x cos - y sin + tx, x sin + y cos + ty), the position less the playable area's middle turned by
+	// 45 degrees, plus half the octagon's size, which runs 0 to size across it; false for no octagon
+	bool Octagon_Frame(float width, float height, float& cosA, float& sinA, float& tx, float& ty, float& size)
+	{
+		if (!s_octagon || width <= 0.0f || height <= 0.0f)
+			return false;
+		cosA = sinA = sqrtf(0.5f);
+		size = OCTAGON_SIZE * sqrtf(2.0f) * (width > height ? width : height);
+		tx = -0.5f * width * cosA + 0.5f * height * sinA + 0.5f * size;
+		ty = -0.5f * width * sinA - 0.5f * height * cosA + 0.5f * size;
+		return true;
+	}
+
+	// C&C4's fade along one of the four (CalcMapBorderFactor's parabola): its curve's value at p
+	float Border_Fade(float p, float a, float b)
+	{
+		return (a * p + b) * p + BORDER_INNER;
 	}
 
 	void Bind(IDirect3DDevice9* device, DWORD stage, IDirect3DBaseTexture9* texture, D3DTEXTUREFILTERTYPE filter, D3DTEXTUREADDRESS address)
@@ -318,6 +343,45 @@ void Sage2ShroudClass::Set_Map_Extent(float width, float height, float border)
 }
 
 //-------------------------------------------------------------------------------------------------
+void Sage2ShroudClass::Set_Octagon(bool octagon)
+{
+	s_octagon = octagon;
+}
+
+bool Sage2ShroudClass::Is_Octagon() { return s_octagon; }
+
+//-------------------------------------------------------------------------------------------------
+float Sage2ShroudClass::Border_Factor(float x, float y, float width, float height, float border, float cell)
+{
+	// C&C4's CalcMapBorderFactor: the largest of the curves, saturated, none at all inside (0.4 or less)
+	float a, b, fade = 0.0f;
+	float along[4];
+	int n = 0;
+	Border_Curve(width, border, cell, a, b);
+	if (a != 0.0f)
+		along[n++] = Border_Fade(x, a, b);
+	Border_Curve(height, border, cell, a, b);
+	if (a != 0.0f)
+		along[n++] = Border_Fade(y, a, b);
+	float cosA, sinA, tx, ty, size;
+	if (Octagon_Frame(width, height, cosA, sinA, tx, ty, size))
+	{
+		Border_Curve(size, border, cell, a, b);
+		if (a != 0.0f)
+		{
+			along[n++] = Border_Fade(x * cosA - y * sinA + tx, a, b);
+			along[n++] = Border_Fade(x * sinA + y * cosA + ty, a, b);
+		}
+	}
+	for (int i = 0; i < n; ++i)
+		if (along[i] > fade)
+			fade = along[i];
+	if (fade <= BORDER_INNER)
+		return 1.0f;
+	return fade >= 1.0f ? 0.0f : 1.0f - fade;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Sage2ShroudClass::Draw_This_Frame()
 {
 	// the last frame drew its scene and never the shroud over it
@@ -395,7 +459,7 @@ bool Sage2ShroudClass::Apply(CameraClass& camera)
 	s_pending = false;
 	s_misses = 0;
 
-	float constants[13][4];
+	float constants[16][4];
 	memset(constants, 0, sizeof(constants));
 	for (int c = 0; c < 4; ++c)	// by column: world.c = (ndc, 1) . column c
 		for (int r = 0; r < 4; ++r)
@@ -427,15 +491,30 @@ bool Sage2ShroudClass::Apply(CameraClass& camera)
 	constants[11][2] = -1.0f / CLEAR_FROM;
 	constants[12][0] = 3.0f;
 	constants[12][1] = -2.0f;
+	// Tiberium Project @feature 10.25 a C&C4 map's octagon: the fade along its diagonals too (c13 to c15; all 0, no
+	// octagon: the diagonals' fade is then 0.4 everywhere, which changes nothing)
+	float cosA, sinA, tx, ty, size;
+	if (Octagon_Frame(s_mapWidth, s_mapHeight, cosA, sinA, tx, ty, size))
+	{
+		constants[13][0] = cosA;
+		constants[13][1] = sinA;
+		constants[13][2] = cosA;
+		constants[13][3] = -sinA;
+		constants[14][0] = tx;
+		constants[14][1] = ty;
+		Border_Curve(size, s_mapBorder, s_cellWidth, constants[15][0], constants[15][3]);
+		constants[15][1] = constants[15][0];
+		constants[15][2] = constants[15][3];
+	}
 
 	IDirect3DBaseTexture9* cloudA = Sage2TextureClass::Get(CLOUD_TEXTURE_A);
 	IDirect3DBaseTexture9* cloudB = Sage2TextureClass::Get(CLOUD_TEXTURE_B);
 	if (!s_loggedOn)
 	{
 		s_loggedOn = true;
-		Sage2_Log("shroud: C&C4's, over the scene: %dx%d texels of %.0fx%.0f, fogged ground at %.2f of its level, map %.0fx%.0f, border %.0f; "
+		Sage2_Log("shroud: C&C4's, over the scene: %dx%d texels of %.0fx%.0f, fogged ground at %.2f of its level, map %.0fx%.0f, border %.0f%s; "
 			"clouds %s, %s", s_width, s_height, s_cellWidth, s_cellHeight, s_fogStrength, s_mapWidth, s_mapHeight, s_mapBorder,
-			cloudA != nullptr ? "A" : "no A", cloudB != nullptr ? "B" : "no B");
+			s_octagon ? " (an octagon: C&C4's)" : "", cloudA != nullptr ? "A" : "no A", cloudB != nullptr ? "B" : "no B");
 	}
 
 	s_savedState->Capture();
@@ -443,7 +522,7 @@ bool Sage2ShroudClass::Apply(CameraClass& camera)
 	device->SetDepthStencilSurface(nullptr);
 	device->SetVertexShader(nullptr);
 	device->SetPixelShader(s_shader);
-	device->SetPixelShaderConstantF(0, &constants[0][0], 13);
+	device->SetPixelShaderConstantF(0, &constants[0][0], 16);
 	device->SetRenderState(D3DRS_ZENABLE, FALSE);
 	device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
 	device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);

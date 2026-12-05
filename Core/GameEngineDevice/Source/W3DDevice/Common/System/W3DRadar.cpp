@@ -59,6 +59,10 @@
 #include "WWMath/vector2i.h"
 #if RTS_ZEROHOUR
 #include "GameClient/TiberiumMinimap.h"	// Tiberium Project
+#ifdef RTS_RENDERER_D3D9
+#include "W3DDevice/GameClient/WorldHeightMap.h"
+#include "WW3D2/sage2/sage2shroud.h"	// Tiberium Project @feature 10.25 C&C4's octagonal maps
+#endif
 #endif
 
 
@@ -1223,6 +1227,22 @@ void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 	void *pBits = surface->Lock(&pitch);
 	const unsigned int bytesPerPixel = Get_Bytes_Per_Pixel(surfaceDesc.Format);
 
+#if RTS_ZEROHOUR && defined(RTS_RENDERER_D3D9)
+	// Tiberium Project @feature 10.25 a C&C4 map's octagon on its minimap (C&C4's shows its map's picture, the corners
+	// past the octagon faded to black as its world is), while C&C4's shroud pass draws that fade in the world: the
+	// playable area and border as the shroud takes them
+	Real octagonWidth = 0.0f, octagonHeight = 0.0f, octagonBorder = 0.0f;
+	const Bool octagon = TiberiumMinimap::tintsTerrain() && Sage2ShroudClass::Is_Octagon() && Sage2ShroudClass::Is_Active()
+		&& TheTerrainRenderObject != nullptr && TheTerrainRenderObject->getMap() != nullptr;
+	if( octagon )
+	{
+		WorldHeightMap *map = TheTerrainRenderObject->getMap();
+		octagonWidth = (Real)(map->getXExtent() - 1 - map->getBorderSizeInline()*2)*MAP_XY_FACTOR;
+		octagonHeight = (Real)(map->getYExtent() - 1 - map->getBorderSizeInline()*2)*MAP_XY_FACTOR;
+		octagonBorder = (Real)map->getBorderSizeInline()*MAP_XY_FACTOR;
+	}
+#endif
+
 	for( y = 0; y < m_textureHeight; y++ )
 	{
 
@@ -1412,6 +1432,16 @@ void W3DRadar::buildTerrainTexture( TerrainLogic *terrain )
 			// Tiberium Project @feature C&C4's minimap: the ground in one colour, its brightness kept (MinimapTerrainColor)
 			if( TiberiumMinimap::tintsTerrain() )
 				TiberiumMinimap::tintTerrain( &color );
+#ifdef RTS_RENDERER_D3D9
+			if( octagon )
+			{
+				const Real shade = Sage2ShroudClass::Border_Factor( worldPoint.x, worldPoint.y, octagonWidth, octagonHeight,
+					octagonBorder, MAP_XY_FACTOR );
+				color.red *= shade;
+				color.green *= shade;
+				color.blue *= shade;
+			}
+#endif
 #endif
 
 			// draw the pixel for the terrain at this point, note that because of the orientation

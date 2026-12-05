@@ -51,6 +51,16 @@ public:
 		unsigned char borderLevel, unsigned char fogLevel, float cellWidth, float cellHeight, int x0, int y0, int x1, int y1);
 	/// The playable area's size (world units, from the world's origin) and the border's width round it
 	static void Set_Map_Extent(float width, float height, float border);
+	/// Tiberium Project @feature 10.25 The map is C&C4's octagon (its WorldInfo's sage2Octagon, which the c4maps
+	/// converter writes; C&C4's engine draws every map so): the border's fade also runs along the two diagonals,
+	/// so the playable area's corners are cut at 45 degrees, as C&C4 draws them. Off: Zero Hour's square.
+	static void Set_Octagon(bool octagon);
+	static bool Is_Octagon();
+	/// Tiberium Project @feature 10.25 How much of the scene shows at (x, y) under C&C4's border fade (Common.fxh's
+	/// CalcMapBorderFactor): 1 inside the playable area (and inside the octagon, on an octagonal map), 0.6 just past
+	/// its edge, 0 at the border's far end; for a playable area of width by height world units with a border of that
+	/// width round it, cell the cell's size (the least border). For drawings of the map, such as the minimap's.
+	static float Border_Factor(float x, float y, float width, float height, float border, float cell);
 	/// Called by W3DShroud each frame it leaves its texture white: Apply() is to draw the shroud
 	static void Draw_This_Frame();
 	/// Over the scene just drawn (RTS3DScene::Flush, after the particles), in its view, by its camera. True: drawn.

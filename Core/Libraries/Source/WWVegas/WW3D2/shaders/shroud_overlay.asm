@@ -19,6 +19,11 @@
 ; c10 = the border's curve by axis (a.x, a.y, b.y, b.x): fade = (a * p + b) * p + c11.x
 ; c11 = (0.4 the border's inner fade, 1, -1 / 0.95, 0)
 ; c12 = (3, -2, 0, 0)
+; (Tiberium Project @feature 10.25) a C&C4 map is an octagon: its border fade also runs along the two diagonals
+; (CalcMapBorderFactor's OctAltCoordTransform and MapBorderOctBoundary.zw), the corners cut at 45 degrees:
+; c13 = (cos, sin, cos, -sin) and c14 = (tx, ty, 0, 0): the position turned about the playable area's middle,
+; q = (x cos - y sin + tx, x sin + y cos + ty); c15 = the curve along both (a, a, b, b); all 0 for a square map
+; (the diagonals' fade then 0.4, which changes nothing)
 ; (Tiberium Project @bugfix an offset is read through .wzyx, not .zwzw: ps_2_0 takes only .xyzw, the replicates,
 ; .yzxw, .zxyw and .wzyx, and Direct3D 9 refuses the shader otherwise; DXVK had let it through)
 
@@ -54,6 +59,13 @@ mul r7.w, r8.y, r8.z
 mad r9.xy, r2, c10, c10.wzyx
 mad r9.xy, r9, r2, c11.x
 max r9.x, r9.x, r9.y
+mov r10.xy, c14
+mad r10.xy, r2.x, c13, r10
+mad r10.xy, r2.y, c13.wzyx, r10
+mad r11.xy, r10, c15, c15.wzyx
+mad r11.xy, r11, r10, c11.x
+max r11.x, r11.x, r11.y
+max r9.x, r9.x, r11.x
 min r9.x, r9.x, c11.y
 add r9.y, c11.y, -r9.x
 add r9.z, c11.x, -r9.x

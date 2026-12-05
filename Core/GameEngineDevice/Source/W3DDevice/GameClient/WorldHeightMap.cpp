@@ -56,6 +56,7 @@
 #include "WW3D2/sage2/sage2post.h"	// Tiberium Project @feature exposure for the map's ground
 #include "WW3D2/sage2/sage2terrain.h"	// Tiberium Project @feature terrains blended across cell borders
 #include "WW3D2/sage2/sage2raytracing.h"	// Tiberium Project @feature the ground for the ray-traced passes
+#include "WW3D2/sage2/sage2shroud.h"	// Tiberium Project @feature 10.25 C&C4's octagonal maps
 #endif
 
 #include "Common/file.h"
@@ -756,6 +757,11 @@ Bool WorldHeightMap::ParseWorldDictDataChunk(DataChunkInput &file, DataChunkInfo
 	static const NameKeyType key_sage2Lighting = NAMEKEY("sage2Lighting");
 	const AsciiString sage2Lighting = MapObject::getWorldDict()->getAsciiString(key_sage2Lighting, &exists);
 	Sage2LightingClass::Set_Map_Lighting(exists ? sage2Lighting.str() : nullptr);
+	// Tiberium Project @feature 10.25 a C&C4 map's octagon (the c4maps converter writes it): its border fades along the
+	// diagonals too, as C&C4 draws every map; drawn only
+	static const NameKeyType key_sage2Octagon = NAMEKEY("sage2Octagon");
+	const Bool octagon = MapObject::getWorldDict()->getBool(key_sage2Octagon, &exists);
+	Sage2ShroudClass::Set_Octagon(exists && octagon);
 #endif
 	return true;
 }
