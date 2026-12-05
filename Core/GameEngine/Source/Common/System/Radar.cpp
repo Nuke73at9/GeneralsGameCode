@@ -1071,6 +1071,12 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 			{
 				// display special message
 				TheInGameUI->message( "RADAR:HarvesterUnderAttack" );
+#if RTS_ZEROHOUR
+				// Tiberium Project @feature (14.03) the announcer's "harvester under attack" (C&C4's HarvesterUnderAttack, Kane's
+				// Wrath's HarvUndAttack), a unit under attack where the player's side has no such line
+				if( obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
+					TheEva->setShouldPlay( TheEva->hasSideSound( EVA_HarvesterUnderAttack ) ? EVA_HarvesterUnderAttack : EVA_UnitUnderAttack );
+#endif
 
 				// play special audio event
 				unitAttackSound = TheAudio->getMiscAudio()->m_radarHarvesterUnderAttackSound;
@@ -1079,6 +1085,12 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 			{
 				// display message
 				TheInGameUI->message( "RADAR:UnitUnderAttack" );
+#if RTS_ZEROHOUR
+				// Tiberium Project @feature (14.03) the announcer's "unit under attack" (C&C4's UnitUnderAttack, Kane's Wrath's
+				// UnitUndAttack)
+				if( obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
+					TheEva->setShouldPlay( EVA_UnitUnderAttack );
+#endif
 
 				// play audio event
 				unitAttackSound = TheAudio->getMiscAudio()->m_radarStructureUnderAttackSound;

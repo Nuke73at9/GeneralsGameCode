@@ -1996,7 +1996,13 @@ bool GameLogic::onCancelUpgrade(MAYBE_UNUSED GameMessage *msg, AIGroupPtr &curre
 		return false;
 
 	// cancel the upgrade
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature (14.03) the announcer's "cancelled" (C&C4's BuildCancelled, Kane's Wrath's Cancelled)
+	if( pu->cancelUpgrade( upgradeT ) && producer->isLocallyViewed() )
+		TheEva->setShouldPlay( EVA_BuildCancelled );
+#else
 	pu->cancelUpgrade( upgradeT );
+#endif
 
 	return true;
 }

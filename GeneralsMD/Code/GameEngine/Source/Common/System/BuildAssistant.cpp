@@ -42,6 +42,7 @@
 #include "Common/MapObject.h"
 #include "GameClient/ControlBar.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameClient/InGameUI.h"
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/AI.h"
@@ -1574,6 +1575,10 @@ void BuildAssistant::sellObject( Object *obj )
 	sellInfo->m_id = obj->getID();
 	sellInfo->m_sellFrame = TheGameLogic->getFrame();
 	m_sellList.push_front( sellInfo );
+
+	// Tiberium Project @feature (14.03) the announcer's "structure sold" (C&C4's and Kane's Wrath's StructureSold)
+	if( obj->isLocallyViewed() )
+		TheEva->setShouldPlay( EVA_StructureSold );
 
 	//
 	// set the model condition in the drawable for this object that will show the buildup

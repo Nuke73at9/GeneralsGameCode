@@ -3189,6 +3189,85 @@ void TiberiumTest::update()
 				pickAndPlayUnitVoiceResponse( &list, GameMessage::MSG_DO_MOVETO, &info );
 			}
 		}
+		else if ( step.action == "queue" && TheGameLogic != nullptr && TheMessageStream != nullptr )
+		{
+			// Tiberium Project @feature (the test, 14.03) the k-th spawned producer's queue, by the messages a player's clicks send:
+			// "queue=k,upgrade,Name" an upgrade queued; "queue=k,base,Template" a construction yard's building begun;
+			// "queue=k,cancel" its last entry cancelled (the sidebar's right click on it); "queue=k,hold,Template",
+			// "queue=k,resume,Template", "queue=k,cancelall,Template" every one of that unit in it held, let go on, cancelled
+			std::vector<std::string> f = split( step.arg.c_str(), ',' );
+			const Int k = !f.empty() ? atoi( f[0].c_str() ) : -1;
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			const std::string what = f.size() > 1 ? f[1] : std::string();
+			const std::string name = f.size() > 2 ? f[2] : std::string();
+			const char *how = obj != nullptr ? "" : " (no such object)";
+			ProductionUpdateInterface *pu = obj != nullptr ? obj->getProductionUpdateInterface() : nullptr;
+			if ( obj != nullptr && what == "upgrade" )
+			{
+				const UpgradeTemplate *up = TheUpgradeCenter != nullptr ? TheUpgradeCenter->findUpgrade( name.c_str() ) : nullptr;
+				if ( up == nullptr )
+					how = " (no such upgrade)";
+				else
+				{
+					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_QUEUE_UPGRADE );
+					msg->appendObjectIDArgument( obj->getID() );
+					msg->appendIntegerArgument( up->getUpgradeNameKey() );
+				}
+			}
+			else if ( obj != nullptr && what == "base" )
+			{
+				const ThingTemplate *kind = TheThingFactory != nullptr ? TheThingFactory->findTemplate( name.c_str() ) : nullptr;
+				if ( kind == nullptr || BaseConstructionUpdate::find( obj ) == nullptr )
+					how = " (no such kind, or no construction yard)";
+				else
+				{
+					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_TIBERIUM_BASE_QUEUE );
+					msg->appendObjectIDArgument( obj->getID() );
+					msg->appendIntegerArgument( kind->getTemplateID() );
+				}
+			}
+			else if ( obj != nullptr && what == "cancel" )
+			{
+				const ProductionEntry *last = nullptr;
+				for ( const ProductionEntry *e = pu != nullptr ? pu->firstProduction() : nullptr; e != nullptr; e = pu->nextProduction( e ) )
+					last = e;
+				if ( BaseConstructionUpdate::find( obj ) != nullptr )
+				{
+					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_TIBERIUM_BASE_CANCEL );
+					msg->appendObjectIDArgument( obj->getID() );
+				}
+				else if ( last == nullptr )
+					how = " (nothing queued)";
+				else if ( last->getProductionType() == PRODUCTION_UPGRADE && last->getProductionUpgrade() != nullptr )
+				{
+					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_CANCEL_UPGRADE );
+					msg->appendIntegerArgument( last->getProductionUpgrade()->getUpgradeNameKey() );
+					msg->appendObjectIDArgument( obj->getID() );
+				}
+				else
+				{
+					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_CANCEL_UNIT_CREATE );
+					msg->appendIntegerArgument( last->getProductionID() );
+					msg->appendObjectIDArgument( obj->getID() );
+				}
+			}
+			else if ( obj != nullptr && ( what == "hold" || what == "resume" || what == "cancelall" ) )
+			{
+				const ThingTemplate *kind = TheThingFactory != nullptr ? TheThingFactory->findTemplate( name.c_str() ) : nullptr;
+				if ( kind == nullptr )
+					how = " (no such kind)";
+				else
+				{
+					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_TIBERIUM_PRODUCTION_HOLD );
+					msg->appendObjectIDArgument( obj->getID() );
+					msg->appendIntegerArgument( kind->getTemplateID() );
+					msg->appendIntegerArgument( what == "hold" ? 1 : what == "resume" ? 0 : 2 );
+				}
+			}
+			else if ( obj != nullptr )
+				how = " (what?)";
+			log( "frame %d: ui: queue %s%s", (int)s_frame, step.arg.c_str(), how );
+		}
 		else if ( step.action == "soundlog" )
 		{
 			// Tiberium Project @feature (the test, 4/12) "soundlog=1|0": each sound event asked for, logged (or not)
@@ -3198,17 +3277,22 @@ void TiberiumTest::update()
 		else if ( step.action == "wipe" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{
 			// Tiberium Project @feature (the test, 4/12) "wipe=foe": every object of the first computer enemy (else the first
-			// other active player) destroyed, so a match reaches its end (the music's: backlog 17.08)
+			// other active player) destroyed, so a match reaches its end (the music's: backlog 17.08); (14.03) "wipe=ally": the
+			// first computer player allied with the local player both ways (-testTeams); "wipe=me": the local player's own
 			Player *ours = ThePlayerList->getLocalPlayer();
-			Player *whose = nullptr;
-			for ( Int pass = 0; pass < 2 && whose == nullptr; ++pass )
+			Player *whose = step.arg == "me" ? ours : nullptr;
+			const Bool ally = step.arg == "ally";
+			for ( Int pass = 0; pass < 2 && whose == nullptr && step.arg != "me"; ++pass )
 				for ( Int n = 0; n < ThePlayerList->getPlayerCount() && whose == nullptr; ++n )
 				{
 					Player *candidate = ThePlayerList->getNthPlayer( n );
 					if ( candidate == nullptr || candidate == ours || candidate == ThePlayerList->getNeutralPlayer()
 						|| candidate->getDefaultTeam() == nullptr || !candidate->isPlayerActive() )
 						continue;
-					if ( pass == 0 && ( candidate->getPlayerType() != PLAYER_COMPUTER
+					if ( ally && ( candidate->getPlayerType() != PLAYER_COMPUTER || candidate->getRelationship( ours->getDefaultTeam() ) != ALLIES
+						|| ours->getRelationship( candidate->getDefaultTeam() ) != ALLIES ) )
+						continue;
+					if ( !ally && pass == 0 && ( candidate->getPlayerType() != PLAYER_COMPUTER
 						|| candidate->getRelationship( ours->getDefaultTeam() ) != ENEMIES ) )
 						continue;
 					whose = candidate;

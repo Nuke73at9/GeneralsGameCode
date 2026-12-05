@@ -46,6 +46,7 @@
 #include "GameClient/GameWindow.h"
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameClient/KeyDefs.h"
 #include "GameClient/Keyboard.h"
 #include "GameClient/Image.h"
@@ -1908,6 +1909,7 @@ namespace
 			TheInGameUI->message( "GUI:ProductionQueueFull" );
 		else if( why == CANMAKE_NO_COMMAND_POINTS )	// Tiberium Project @feature C&C4's command points
 		{
+			TheEva->setShouldPlay( EVA_CannotBuildDueToCPLimit );	// Tiberium Project @feature (14.03)
 			Bool exists = FALSE;
 			UnicodeString text = TheGameText->fetch( "GUI:NoCommandPoints", &exists );
 			TheInGameUI->messageNoFormat( exists ? text : UnicodeString( L"Not enough command points" ) );

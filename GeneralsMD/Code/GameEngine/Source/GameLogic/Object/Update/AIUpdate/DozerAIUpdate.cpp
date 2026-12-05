@@ -55,6 +55,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameClient/InGameUI.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 
 
 // FORWARD DECLARATIONS ///////////////////////////////////////////////////////////////////////////
@@ -585,6 +586,11 @@ StateReturnType DozerActionDoActionState::update()
 
 						// notification for build completion
 						player->onStructureConstructionComplete( dozer, goalObject, dozerAI->getIsRebuild() );
+
+						// Tiberium Project @feature (14.03) the announcer's "construction complete" (C&C4's
+						// BuildingConstructionComplete, Kane's Wrath's ConComplete)
+						if( goalObject->isLocallyViewed() )
+							TheEva->setShouldPlay( EVA_BuildingConstructionComplete );
 
 						player->getAcademyStats()->recordProduction( goalObject, dozer );
 

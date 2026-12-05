@@ -123,6 +123,9 @@ CBCommandStatus ControlBar::processCommandTransitionUI( GameWindow *control, Gad
 //-------------------------------------------------------------------------------------------------
 static void showNoCommandPoints()
 {
+#if RTS_ZEROHOUR
+	TheEva->setShouldPlay( EVA_CannotBuildDueToCPLimit );	// Tiberium Project @feature (14.03) C&C4's CannotBuildDueToCPLimit, Kane's Wrath's InsuffCommand
+#endif
 	Bool exists = FALSE;
 	UnicodeString text = TheGameText->fetch( "GUI:NoCommandPoints", &exists );
 	TheInGameUI->messageNoFormat( exists ? text : UnicodeString( L"Not enough command points" ) );

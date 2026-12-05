@@ -41,6 +41,7 @@
 #include "Common/Recorder.h"
 
 #include "GameClient/InGameUI.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameClient/Diplomacy.h"
 #include "GameClient/GameText.h"
 #include "GameClient/GUICallbacks.h"
@@ -193,6 +194,14 @@ void VictoryConditions::update()
 
 			if (victoriousPlayer)
 				markAllianceVictorious(victoriousPlayer);
+
+			// Tiberium Project @feature (14.03) the announcer's "you are victorious" (C&C4's LocalPlayerVictorious, Kane's
+			// Wrath's YouAreVictori), when the alliance left standing is the player's (not on a game's first frames, where
+			// an empty side counts as beaten and the defeats below are not said either)
+			Player *viewer = rts::getObservedOrLocalPlayer();
+			if (TheGameLogic->getFrame() > 1 && viewer != nullptr && victoriousPlayer != nullptr
+				&& !hasSinglePlayerBeenDefeated(viewer) && (viewer == victoriousPlayer || areAllies(viewer, victoriousPlayer)))
+				TheEva->setShouldPlay(EVA_LocalPlayerVictorious);
 		}
 	}
 
@@ -212,6 +221,19 @@ void VictoryConditions::update()
 				// People are boneheads. Also play a sound
 				static AudioEventRTS leftGameSound("GUIMessageReceived");
 				TheAudio->addAudioEvent(&leftGameSound);
+
+				// Tiberium Project @feature (14.03) the announcer: the player beaten, an ally or an enemy defeated (C&C4's
+				// LocalPlayerDefeated, AllyDefeated, EnemyDefeated; Kane's Wrath's YouHaveLost, AllyDefeated, EnemyDefeated)
+				Player *viewer = rts::getObservedOrLocalPlayer();
+				if( viewer != nullptr )
+				{
+					if( p == viewer )
+						TheEva->setShouldPlay( EVA_LocalPlayerDefeated );
+					else if( viewer->getRelationship( p->getDefaultTeam() ) == ALLIES )
+						TheEva->setShouldPlay( EVA_AllyDefeated );
+					else if( viewer->getRelationship( p->getDefaultTeam() ) == ENEMIES )
+						TheEva->setShouldPlay( EVA_EnemyDefeated );
+				}
 			}
 
 			if (TheGameInfo)

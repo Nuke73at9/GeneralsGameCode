@@ -3350,6 +3350,10 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 
 	if (doAnimation)
 		createVeterancyLevelFX(oldLevel, newLevel);
+
+	// Tiberium Project @feature (14.03) the announcer's "unit promoted" (C&C4's and Kane's Wrath's UnitPromoted)
+	if (provideFeedback && newLevel > oldLevel && isLocallyViewed() && !isKindOf(KINDOF_STRUCTURE))
+		TheEva->setShouldPlay(EVA_UnitPromoted);
 }
 
 void Object::createVeterancyLevelFX(VeterancyLevel oldLevel, VeterancyLevel newLevel)
@@ -5379,7 +5383,9 @@ void Object::onDie( DamageInfo *damageInfo )
 		}
 		else if (isKindOf(KINDOF_INFANTRY) || isKindOf(KINDOF_VEHICLE))
 		{
-			TheEva->setShouldPlay(EVA_UnitLost);
+			// Tiberium Project @feature (14.03) a harvester lost said as one (C&C4's and Kane's Wrath's HarvesterLost) where the
+			// player's side has the line, a unit lost otherwise
+			TheEva->setShouldPlay(isKindOf(KINDOF_HARVESTER) && TheEva->hasSideSound(EVA_HarvesterLost) ? EVA_HarvesterLost : EVA_UnitLost);
 			//Create a fake radar event so the user can use the spacebar to quickly jump to this!
 			TheRadar->tryEvent( RADAR_EVENT_FAKE, getPosition() );
 		}

@@ -92,6 +92,22 @@ const char *const TheEvaMessageNames[] =
   "SUPERWEAPONLAUNCHED_ALLY_SNEAK_ATTACK",
   "SUPERWEAPONLAUNCHED_ENEMY_SNEAK_ATTACK",
 	"BUILDINGCAPTURED",	// Tiberium Project
+	"UNITREADY",	// Tiberium Project @feature (14.03)
+	"UNITCONSTRUCTIONSTARTED",
+	"BUILDINGCONSTRUCTIONSTARTED",
+	"BUILDINGCONSTRUCTIONCOMPLETE",
+	"BUILDCANCELLED",
+	"BUILDONHOLD",
+	"CANNOTBUILDDUETOCPLIMIT",
+	"STRUCTURESOLD",
+	"UNITPROMOTED",
+	"UNITUNDERATTACK",
+	"HARVESTERUNDERATTACK",
+	"HARVESTERLOST",
+	"LOCALPLAYERVICTORIOUS",
+	"LOCALPLAYERDEFEATED",
+	"ALLYDEFEATED",
+	"ENEMYDEFEATED",
 
 	//****************************************************************************
 	//Kris: Don't forget to add another handler below -- it's ghey-ly implemented.
@@ -156,6 +172,22 @@ const ShouldPlayFunc Eva::s_shouldPlayFuncs[] =
   Eva::shouldPlayGenericHandler,
   Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,	// Tiberium Project: BuildingCaptured
+	Eva::shouldPlayGenericHandler,	// Tiberium Project @feature (14.03) the mod's announcements
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
 };
 
 
@@ -401,6 +433,29 @@ void Eva::setShouldPlay(EvaMessage messageToPlay)
 		TiberiumTest::log( "frame %u: eva %s", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, TheEvaMessageNames[messageToPlay] );
 
   // DEBUG_LOG( ( "Eva message %s play requested", messageToName( messageToPlay).str() ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (14.03) whether the side the player hears has a line for the message: the first of the
+// event's sides that is the player's, as processPlayingMessages() picks it, with a sound
+//-------------------------------------------------------------------------------------------------
+Bool Eva::hasSideSound(EvaMessage message) const
+{
+	const Player *player = rts::getObservedOrLocalPlayer();
+	if (player == nullptr)
+		return FALSE;
+	for (EvaCheckInfoPtrVec::const_iterator it = m_allCheckInfos.begin(); it != m_allCheckInfos.end(); ++it)
+	{
+		if (*it == nullptr || (*it)->m_message != message)
+			continue;
+		for (size_t i = 0; i < (*it)->m_evaSideSounds.size(); ++i)
+		{
+			if (player->getSide().compareNoCase((*it)->m_evaSideSounds[i].m_side) == 0)
+				return !(*it)->m_evaSideSounds[i].m_soundNames.empty();
+		}
+		return FALSE;
+	}
+	return FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

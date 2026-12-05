@@ -30,6 +30,7 @@
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
@@ -215,6 +216,9 @@ UpdateSleepTime AssembleStructureUpdate::update()
 	if( player != nullptr )
 	{
 		player->onStructureConstructionComplete( me, obj, FALSE );
+		// Tiberium Project @feature (14.03) the announcer's "construction complete" (C&C4's BuildingConstructionComplete)
+		if( obj->isLocallyViewed() )
+			TheEva->setShouldPlay( EVA_BuildingConstructionComplete );
 		for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
 		{
 			CreateModuleInterface *create = (*m)->getCreate();

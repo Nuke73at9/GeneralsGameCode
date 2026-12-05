@@ -33,6 +33,7 @@
 #include "Common/Upgrade.h"
 #include "Common/Xfer.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
@@ -156,6 +157,9 @@ Bool BaseConstructionUpdate::queue( const ThingTemplate *what )
 	m_framesTotal = max( 1, what->calcTimeToBuild( player ) );
 	m_framesLeft = m_framesTotal;
 	setWakeFrame( me, UPDATE_SLEEP_NONE );
+	// Tiberium Project @feature (14.03) the announcer's "building" (Kane's Wrath's Building, C&C4's BuildingConstructionStarted)
+	if( me->isLocallyViewed() )
+		TheEva->setShouldPlay( EVA_BuildingConstructionStarted );
 	return TRUE;
 }
 
@@ -167,6 +171,9 @@ void BaseConstructionUpdate::cancel()
 		return;
 	if( player != nullptr && m_paid > 0 )
 		player->getMoney()->deposit( m_paid );
+	// Tiberium Project @feature (14.03) the announcer's "cancelled" (Kane's Wrath's Cancelled, C&C4's BuildCancelled)
+	if( getObject()->isLocallyViewed() )
+		TheEva->setShouldPlay( EVA_BuildCancelled );
 	m_building = nullptr;
 	m_framesLeft = m_framesTotal = 0;
 	m_paid = 0;
@@ -301,7 +308,13 @@ UpdateSleepTime BaseConstructionUpdate::update()
 		const Player *player = me->getControllingPlayer();
 		const Bool lowPower = player != nullptr && !player->getEnergy()->hasSufficientPower();
 		if( !lowPower || ( TheGameLogic->getFrame() & 1 ) == 0 )
+		{
 			--m_framesLeft;
+			// Tiberium Project @feature (14.03) built, to place: Kane's Wrath's "construction complete" (ConComplete), said
+			// then and not when the placed building has risen
+			if( m_framesLeft == 0 && me->isLocallyViewed() )
+				TheEva->setShouldPlay( EVA_BuildingConstructionComplete );
+		}
 	}
 
 	// the placed ones rise

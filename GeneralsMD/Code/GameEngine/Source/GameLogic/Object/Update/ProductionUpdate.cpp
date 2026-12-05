@@ -448,6 +448,10 @@ Bool ProductionUpdate::queueCreateUnit( const ThingTemplate *unitType, Productio
 	// tie to the end of the production queue
 	addToProductionQueue( production );
 
+	// Tiberium Project @feature (14.03) the announcer's "training" (C&C4's UnitConstructionStarted, Kane's Wrath's Training)
+	if( getObject()->isLocallyViewed() )
+		TheEva->setShouldPlay( EVA_UnitConstructionStarted );
+
 	return TRUE;  // unit queued
 
 }
@@ -465,7 +469,11 @@ Bool ProductionUpdate::cancelUnitCreate( ProductionID productionID )
 		// are we at the one we want get rid of it
 		if( production->m_productionID == productionID )
 		{
-			return cancelUnitCreate( production );
+			// Tiberium Project @feature (14.03) the announcer's "cancelled" (C&C4's BuildCancelled, Kane's Wrath's Cancelled)
+			const Bool cancelled = cancelUnitCreate( production );
+			if( cancelled && getObject()->isLocallyViewed() )
+				TheEva->setShouldPlay( EVA_BuildCancelled );
+			return cancelled;
 		}
 	}
 
@@ -479,11 +487,19 @@ Bool ProductionUpdate::cancelUnitCreate( ProductionID productionID )
 //-------------------------------------------------------------------------------------------------
 void ProductionUpdate::holdAllUnitsOfType( const ThingTemplate *unitType, Bool hold )
 {
+	Bool newlyHeld = FALSE;
 	for( ProductionEntry *production = m_productionQueue; production; production = production->m_next )
 	{
 		if( production->getProductionType() == PRODUCTION_UNIT && production->getProductionObject() == unitType )
+		{
+			newlyHeld = newlyHeld || ( hold && !production->m_held );
 			production->m_held = hold;
+		}
 	}
+
+	// Tiberium Project @feature (14.03) the announcer's "on hold" (C&C4's BuildOnHold, Kane's Wrath's OnHold)
+	if( newlyHeld && getObject()->isLocallyViewed() )
+		TheEva->setShouldPlay( EVA_BuildOnHold );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -493,6 +509,7 @@ void ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType)
 {
 
 	// search for the production entry in our queue
+	Bool cancelled = FALSE;	// Tiberium Project (14.03)
 	ProductionEntry *production;
 	for( production = m_productionQueue; production; )
 	{
@@ -504,7 +521,8 @@ void ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType)
 			ProductionEntry *temp = production->m_next;
 
 			// cancel the production
-			cancelUnitCreate( production );
+			if( cancelUnitCreate( production ) )
+				cancelled = TRUE;
 
 			// advance
 			production = temp;
@@ -519,6 +537,10 @@ void ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType)
 		}
 
 	}
+
+	// Tiberium Project @feature (14.03) the announcer's "cancelled" (C&C4's BuildCancelled, Kane's Wrath's Cancelled)
+	if( cancelled && getObject()->isLocallyViewed() )
+		TheEva->setShouldPlay( EVA_BuildCancelled );
 
 }
 
@@ -874,6 +896,10 @@ UpdateSleepTime ProductionUpdate::update()
 								AudioEventRTS sound = *newObj->getTemplate()->getPerUnitSound( "VoiceCreate" );
 								sound.setObjectID( newObj->getID() );
 								TheAudio->addAudioEvent( &sound );
+
+								// Tiberium Project @feature (14.03) the announcer's "unit ready" (C&C4's and Kane's Wrath's UnitReady)
+								if( newObj->isLocallyViewed() )
+									TheEva->setShouldPlay( EVA_UnitReady );
 							}
 
 							creationBuilding->getControllingPlayer()->getAcademyStats()->recordProduction( newObj, creationBuilding );

@@ -94,6 +94,24 @@ enum EvaMessage CPP_11(: Int)
   EVA_SuperweaponLaunched_Ally_Sneak_Attack,
   EVA_SuperweaponLaunched_Enemy_Sneak_Attack,
 	EVA_BuildingCaptured,	///< Tiberium Project: the player's engineer took a building (Kane's Wrath's and C&C4's EnemyBuildingCaptured)
+	// Tiberium Project @feature (14.03) C&C4's and Kane's Wrath's announcements Zero Hour has none for, said only where a mod's
+	// Eva event gives them sounds (with their priority, repeat and expiry times); Zero Hour's Eva.ini names none of them
+	EVA_UnitReady,
+	EVA_UnitConstructionStarted,
+	EVA_BuildingConstructionStarted,
+	EVA_BuildingConstructionComplete,
+	EVA_BuildCancelled,
+	EVA_BuildOnHold,
+	EVA_CannotBuildDueToCPLimit,
+	EVA_StructureSold,
+	EVA_UnitPromoted,
+	EVA_UnitUnderAttack,
+	EVA_HarvesterUnderAttack,
+	EVA_HarvesterLost,
+	EVA_LocalPlayerVictorious,
+	EVA_LocalPlayerDefeated,
+	EVA_AllyDefeated,
+	EVA_EnemyDefeated,
 
 	EVA_COUNT,
 	EVA_FIRST = 0,
@@ -196,6 +214,9 @@ class Eva : public SubsystemInterface
 		void addSideSounds(AsciiString name, const std::vector<EvaSideSounds> &sounds);
 
 		void setShouldPlay(EvaMessage messageToPlay);
+		// Tiberium Project @feature (14.03) whether the side the player hears has a line for the message (a mod's message
+		// asked for in place of Zero Hour's more general one only where the side has it: a harvester lost, not a unit)
+		Bool hasSideSound(EvaMessage message) const;
 
 		void setEvaEnabled(Bool enabled);
 
