@@ -68,6 +68,9 @@ public:
 	static Bool getSidebarArea( Int *x, Int *y, Int *w, Int *h );
 	/// C&C4's build panel's top left corner on the screen, and its scale (C&C4's units to the screen's); FALSE when off
 	static Bool getCommandBar( Int *x, Int *y, Real *scale );
+	/// Tiberium Project @feature (11.29) the height the interface's text and parts are sized by (the screen's, at the HUD's
+	/// scale: the interface scale, and narrow screens, change it)
+	static Real getInterfaceHeight();
 	/// test runs: a click on a part of the HUD by what it is: "button" (0 menu, 1 idle worker, 2 beacon,
 	/// 3 general), "row" or "slot" (the commands in the sidebar's Orders tab and the abilities in the panel, in
 	/// order), "group" (several kinds selected: the kinds, in order), "portrait", "stance" and "stancehover" (the
@@ -76,6 +79,8 @@ public:
 	static Bool testPressPower( const char *buttonName );	///< (the test) a click on the cog tab's power with that button
 	/// test runs: what the HUD shows, for the log
 	static void describe( char *buffer, Int size );
+	/// Tiberium Project @feature (11.29) (the test) the HUD's parts checked at many screens and interface scales
+	static void auditLayout( char *buffer, Int size );
 
 	// Tiberium Project @feature what the sidebar's Orders and cog tabs show (the HUD keeps the selection's state)
 	/// the selection's commands for the Orders tab (Zero Hour's buttons: the HUD places them in the cells the sidebar gives)

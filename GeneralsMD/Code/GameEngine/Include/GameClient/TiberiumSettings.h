@@ -36,6 +36,9 @@ public:
 	static Bool isOpen();
 	static Int getStyle();							///< the menus' look (InterfaceStyle in Options.ini): STYLE_GDI or STYLE_NOD
 	static void setStyle( Int style );	///< the look, kept in Options.ini at once
+	/// Tiberium Project @feature (11.29) the interface scale (InterfaceScale in Options.ini, a percent): the HUD's size over
+	/// C&C4's at the screen's height; 1 when it is not set
+	static Real getInterfaceScale();
 
 	// the test harness's: a click on a part ("tab", "option", "accept", "cancel", "defaults"), and what the panel shows
 	static Bool testClick( const char *part, Int row, Int index );

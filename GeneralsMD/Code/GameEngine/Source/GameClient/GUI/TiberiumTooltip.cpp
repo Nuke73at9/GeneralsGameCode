@@ -42,6 +42,7 @@
 #include "GameClient/DisplayStringManager.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/GameFont.h"
+#include "GameClient/TiberiumHUD.h"	// Tiberium Project @tweak (11.29) the interface's size
 #include "GameClient/GameText.h"
 #include "GameClient/InGameUI.h"
 #include "GameLogic/GameLogic.h"
@@ -80,7 +81,7 @@ namespace
 	//-----------------------------------------------------------------------------------------------
 	void ensureLines()
 	{
-		const Int sh = TheDisplay->getHeight();
+		const Int sh = (Int)( TiberiumHUD::getInterfaceHeight() + 0.5f );	// Tiberium Project @tweak (11.29) by the interface's size
 		if( s_linesMade && s_screenHeight == sh )
 			return;
 		if( !s_linesMade )

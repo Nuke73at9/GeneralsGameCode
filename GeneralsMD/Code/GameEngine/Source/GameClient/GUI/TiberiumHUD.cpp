@@ -75,6 +75,7 @@
 #include "Common/Energy.h"	// Tiberium Project: the tier bar's power
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameClient/TiberiumTooltip.h"	// Tiberium Project @feature (11.25)
+#include "GameClient/TiberiumSettings.h"	// Tiberium Project @feature (11.29) the interface scale
 #include "GameLogic/Armor.h"	// Tiberium Project @feature (11.26) the card's counter units
 #include "GameLogic/AttributeModifier.h"
 #include "GameLogic/TiberiumStart.h"
@@ -290,16 +291,25 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	void computeLayout( HUDLayout *L )
+	/// Tiberium Project @feature (11.29) the layout for a screen of sw by sh at an interface scale (the layout audit asks for
+	/// screens other than this one)
+	void computeLayoutFor( HUDLayout *L, Int sw, Int sh, Real scale )
 	{
-		const Int sw = TheDisplay->getWidth(), sh = TheDisplay->getHeight();
 		L->sw = sw;
 		L->sh = sh;
 		// Tiberium Project @feature C&C4's layout: its screen is 768 of its units tall; the radar's panel, the
-		// selection panel and the build panel side by side along the bottom must fit across
-		Real b = sh / BAR_REF_H;
-		if( b * ( 2.0f * BAR_W + SELECTION_W ) > sw )
-			b = sw / ( 2.0f * BAR_W + SELECTION_W );
+		// selection panel and the build panel side by side along the bottom must fit across. Tiberium Project @feature
+		// (11.29) times the player's interface scale; still no wider than that, and the bottom panels no taller than
+		// 45% of the screen
+		Real b = scale * sh / BAR_REF_H;
+		const Real across = sw / ( 2.0f * BAR_W + SELECTION_W );
+		if( b > across )
+			b = across;
+		if( b * BAR_H > 0.45f * sh )
+			b = 0.45f * sh / BAR_H;
+		// (never smaller than C&C4's at 720 lines, where the text is 9 pixels, the least it is drawn at: a smaller scale
+		// left it larger than its boxes; a screen too narrow for that still has the panels fit across)
+		b = max( b, min( 720.0f / BAR_REF_H, across ) );
 		L->b = b;
 		L->gap = max( 2, (Int)( 2.0f * b ) );
 		// the radar's panel, bottom left
@@ -334,6 +344,11 @@ namespace
 		L->ph = (Int)( ART_H * b );
 		L->px = ( sw - L->pw ) / 2;
 		L->py = L->tierY - L->ph - L->gap;
+	}
+
+	void computeLayout( HUDLayout *L )
+	{
+		computeLayoutFor( L, TheDisplay->getWidth(), TheDisplay->getHeight(), TiberiumSettings::getInterfaceScale() );
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -408,9 +423,11 @@ namespace
 	//-----------------------------------------------------------------------------------------------
 	void ensureStrings( const HUDLayout &L )
 	{
-		if( s_name != nullptr && s_fontHeight == L.sh )
+		// (Tiberium Project @tweak 11.29: the fonts by the HUD's scale, which the interface scale changes as well)
+		const Int key = (Int)( L.b * 1000.0f + 0.5f );
+		if( s_name != nullptr && s_fontHeight == key )
 			return;
-		s_fontHeight = L.sh;
+		s_fontHeight = key;
 		if( s_name == nullptr )
 		{
 			s_name = TheDisplayStringManager->newDisplayString();
@@ -2342,22 +2359,40 @@ namespace
 		return min( (Int)row.units.size(), CGROUP_MAX_PICTURES );
 	}
 
-	void controlGroupLayout( const HUDLayout &L, const std::vector<ControlGroupRow> &rows, ControlGroupLayout *G )
+	void controlGroupLayout( const HUDLayout &L, const std::vector<ControlGroupRow> &rows, ControlGroupLayout *G,
+		Bool jukebox = TiberiumMusic::isActive() )
 	{
-		G->tileW = max( 16, (Int)( CGROUP_W * L.b + 0.5f ) );
-		G->tileH = max( 16, (Int)( CGROUP_H * L.b + 0.5f ) );
-		G->gap = max( 1, (Int)( CGROUP_GAP * L.b + 0.5f ) );
-		G->picture = max( 12, (Int)( CGROUP_PICTURE * L.b + 0.5f ) );
-		G->pictureGap = max( 1, (Int)( CGROUP_PICTURE_GAP * L.b + 0.5f ) );
 		G->right = L.sw;
 		G->foot = L.sh - (Int)( CGROUP_FOOT * L.b + 0.5f );
+		const Int n = (Int)rows.size();
+		// Tiberium Project @feature (11.29) the rows between the foot and the top's clock, or the jukebox while it shows: a
+		// bar too tall for that (many groups, a large interface scale, a short screen) drawn smaller
+		Int top = (Int)( 48.0f * L.b );
+		if( jukebox )
+		{
+			std::vector<TiberiumMusic::Entry> entries;
+			TiberiumMusic::getEntries( entries );
+			JukeboxLayout J;
+			jukeboxLayout( L, entries, &J );
+			top = max( top, J.y + J.h + (Int)( CGROUP_GAP * L.b ) );
+		}
+		Real b = L.b;
+		const Real wanted = n * ( CGROUP_H + CGROUP_GAP ) * b;
+		if( n > 0 && wanted > G->foot - top )
+			b = max( 0.4f * L.b, b * (Real)( G->foot - top ) / wanted );
+		G->gap = max( 1, (Int)( CGROUP_GAP * b + 0.5f ) );
+		G->tileH = max( 12, (Int)( CGROUP_H * b + 0.5f ) );
+		if( n > 0 && n * ( G->tileH + G->gap ) - G->gap > G->foot - top )
+			G->tileH = max( 12, ( G->foot - top + G->gap ) / n - G->gap );	// (in whole pixels: rounded up, the rows ran over)
+		G->tileW = max( 12, ( G->tileH * 39 + 20 ) / 40 );
+		G->picture = max( 9, min( (Int)( CGROUP_PICTURE * b + 0.5f ), G->tileH - 2 ) );
+		G->pictureGap = max( 1, (Int)( CGROUP_PICTURE_GAP * b + 0.5f ) );
 		Int widest = G->tileW;
 		for( size_t r = 0; r < rows.size(); ++r )
 		{
 			const Int places = picturesShown( rows[r] ) + ( (Int)rows[r].units.size() > CGROUP_MAX_PICTURES ? 1 : 0 );
 			widest = max( widest, G->tileW + G->gap + places * ( G->picture + G->pictureGap ) );
 		}
-		const Int n = (Int)rows.size();
 		G->w = widest;
 		G->h = n > 0 ? n * ( G->tileH + G->gap ) - G->gap : 0;
 		G->x = G->right - G->w;
@@ -2526,7 +2561,8 @@ namespace
 
 	void drawControlGroups( GameWindow *, WinInstanceData * )
 	{
-		if( s_hidden || s_controlGroups.empty() )
+		// (Tiberium Project @feature 11.29: not while the command bar's tooltip is up above the bar, as C&C4's covers it)
+		if( s_hidden || s_controlGroups.empty() || TiberiumSidebar::isTooltipShown() )
 			return;
 		HUDLayout L;
 		computeLayout( &L );
@@ -2535,12 +2571,13 @@ namespace
 		getArt( &a );
 		ControlGroupLayout G;
 		controlGroupLayout( L, s_controlGroups, &G );
-		if( s_groupNumber == nullptr || s_groupNumberHeight != L.sh )
+		// (the number's size by the tile's, which a bar too tall for the screen draws smaller)
+		if( s_groupNumber == nullptr || s_groupNumberHeight != G.tileH )
 		{
 			if( s_groupNumber == nullptr )
 				s_groupNumber = TheDisplayStringManager->newDisplayString();
-			s_groupNumberHeight = L.sh;
-			s_groupNumber->setFont( TheFontLibrary->getFont( AsciiString( "Arial" ), max( 10, (Int)( 15.0f * L.b ) ), TRUE ) );
+			s_groupNumberHeight = G.tileH;
+			s_groupNumber->setFont( TheFontLibrary->getFont( AsciiString( "Arial" ), max( 9, G.tileH * 15 / 40 ), TRUE ) );
 		}
 		const Bool nod = isNod();
 		const char *side = nod ? "Nod" : "GDI";
@@ -2940,6 +2977,22 @@ Bool TiberiumHUD::getSidebarArea( Int *x, Int *y, Int *w, Int *h )
 }
 
 //-------------------------------------------------------------------------------------------------
+Real TiberiumHUD::getInterfaceHeight()
+{
+	// Tiberium Project @feature (11.29) the height the interface's text and parts are sized by: the HUD's scale in C&C4's
+	// units (its screen 768 tall) while it is up, else the screen's height times the interface scale
+	if( TheDisplay == nullptr )
+		return BAR_REF_H;
+	if( s_on )
+	{
+		HUDLayout L;
+		computeLayout( &L );
+		return L.b * BAR_REF_H;
+	}
+	return TheDisplay->getHeight() * TiberiumSettings::getInterfaceScale();
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool TiberiumHUD::getCommandBar( Int *x, Int *y, Real *scale )
 {
 	if( !s_on || TheDisplay == nullptr )
@@ -3323,6 +3376,86 @@ Bool TiberiumHUD::testClickPart( const char *part, Int index, Bool right )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (11.29) the layout audit (the test): for screens from 1024x768 to 5120x2160, 4:3 to 32:9, at
+	interface scales of 75%, 100% and 150%, the HUD's parts (the radar's panel, the build panel, the selection panel,
+	the tier bar, the two Crawler plates, the control groups bar with ten groups and the units in none, 13 places a row,
+	and the jukebox's header) each inside the screen, none over another, the control groups' tiles and the text no
+	smaller than readable; each problem named, then a count */
+//-------------------------------------------------------------------------------------------------
+void TiberiumHUD::auditLayout( char *buffer, Int size )
+{
+	if( buffer == nullptr || size <= 0 )
+		return;
+	static const Int SCREENS[][2] = { { 1024, 768 }, { 1280, 720 }, { 1280, 1024 }, { 1366, 768 }, { 1600, 900 }, { 1680, 1050 },
+		{ 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 3440, 1440 }, { 3840, 1600 },
+		{ 3840, 2160 }, { 5120, 1440 }, { 5120, 2160 } };
+	static const Real SCALES[] = { 0.75f, 1.0f, 1.5f };
+	struct Part { const char *name; Int x, y, w, h; };
+	std::string out;
+	Int cases = 0, problems = 0;
+	for( size_t si = 0; si < sizeof( SCREENS ) / sizeof( SCREENS[0] ); ++si )
+	{
+		for( size_t ki = 0; ki < sizeof( SCALES ) / sizeof( SCALES[0] ); ++ki )
+		{
+			++cases;
+			HUDLayout L;
+			computeLayoutFor( &L, SCREENS[si][0], SCREENS[si][1], SCALES[ki] );
+			std::vector<Part> parts;
+			Part p;
+			p.name = "radar panel"; p.x = L.lx; p.y = L.ly; p.w = L.lw; p.h = L.lh; parts.push_back( p );
+			p.name = "build panel"; p.x = L.rx; p.y = L.ry; p.w = L.rw; p.h = L.rh; parts.push_back( p );
+			p.name = "selection panel"; p.x = L.px; p.y = L.py; p.w = L.pw; p.h = L.ph; parts.push_back( p );
+			p.name = "tier bar"; p.x = L.tierX; p.y = L.tierY; p.w = L.tierW; p.h = L.tierH; parts.push_back( p );
+			for( Int i = 0; i < 2; ++i )
+			{
+				p.name = i == 0 ? "DEPLOY MCV plate" : "DECOMMISSION plate";
+				crawlerRect( L, 2, i, &p.x, &p.y, &p.w, &p.h );
+				parts.push_back( p );
+			}
+			std::vector<ControlGroupRow> rows( NUM_HOTKEY_SQUADS + 1 );
+			for( size_t r = 0; r < rows.size(); ++r )
+			{
+				rows[r].number = r < (size_t)NUM_HOTKEY_SQUADS ? (Int)( ( r + 1 ) % NUM_HOTKEY_SQUADS ) : -1;
+				rows[r].units.assign( CGROUP_MAX_PICTURES + 1, INVALID_ID );
+				rows[r].selected = FALSE;
+			}
+			ControlGroupLayout G;
+			controlGroupLayout( L, rows, &G, TRUE );	// (as with the jukebox up)
+			p.name = "control groups"; p.x = G.x; p.y = G.y; p.w = G.w; p.h = G.h; parts.push_back( p );
+			std::vector<TiberiumMusic::Entry> none;
+			JukeboxLayout J;
+			jukeboxLayout( L, none, &J );
+			p.name = "jukebox"; p.x = J.x; p.y = J.y; p.w = J.w; p.h = J.h; parts.push_back( p );
+			char head[48];
+			snprintf( head, sizeof( head ), "%dx%d@%d", (int)L.sw, (int)L.sh, (int)( SCALES[ki] * 100.0f + 0.5f ) );
+			std::string found;
+			for( size_t i = 0; i < parts.size(); ++i )
+			{
+				const Part &a = parts[i];
+				if( a.x < 0 || a.y < 0 || a.x + a.w > L.sw || a.y + a.h > L.sh )
+					found += std::string( " " ) + a.name + " off the screen;";
+				for( size_t j = i + 1; j < parts.size(); ++j )
+				{
+					const Part &c = parts[j];
+					if( a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h )
+						found += std::string( " " ) + a.name + " over " + c.name + ";";
+				}
+			}
+			if( G.tileH < 16 )
+				found += " control group tiles under 16 pixels;";
+			if( 9.5f * L.s < 8.5f )
+				found += " text under 9 pixels;";
+			if( !found.empty() )
+			{
+				++problems;
+				out += std::string( "; " ) + head + ":" + found;
+			}
+		}
+	}
+	snprintf( buffer, size, "%d screens and scales, %d with problems%s", (int)cases, (int)problems, out.c_str() );
+}
+
+//-------------------------------------------------------------------------------------------------
 void TiberiumHUD::describe( char *buffer, Int size )
 {
 	if( buffer == nullptr || size <= 0 )
@@ -3536,6 +3669,11 @@ void TiberiumHUD::describe( char *buffer, Int size )
 	const size_t usedGroups = strlen( buffer );
 	if( usedGroups + 1 < (size_t)size )
 		snprintf( buffer + usedGroups, size - usedGroups, "%s", groups.c_str() );
+	// Tiberium Project @feature (11.29) the HUD's scale (C&C4's units to the screen's pixels) and the interface scale
+	const size_t usedScale = strlen( buffer );
+	if( usedScale + 1 < (size_t)size )
+		snprintf( buffer + usedScale, size - usedScale, "; scale %.3f (interface %d%%), build panel at %d,%d %dx%d", (double)L.b,
+			(int)( TiberiumSettings::getInterfaceScale() * 100.0f + 0.5f ), (int)L.rx, (int)L.ry, (int)L.rw, (int)L.rh );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -2887,6 +2887,15 @@ void TiberiumTest::update()
 			log( "frame %d: ui: hud%s%s%s: %s", (int)s_frame, clicked ? " click " : "", clicked ? step.arg.c_str() : "",
 				clicked ? ( took ? " (taken)" : " (missed)" ) : "", what );
 		}
+#if RTS_ZEROHOUR
+		else if ( step.action == "hudaudit" )
+		{
+			// Tiberium Project @feature (11.29) the HUD's layout checked at many screens and interface scales
+			char what[4000];
+			TiberiumHUD::auditLayout( what, sizeof( what ) );
+			log( "frame %d: ui: hud audit: %s", (int)s_frame, what );
+		}
+#endif
 		else if ( step.action == "music" )
 		{
 			// Tiberium Project @feature C&C4's music: what it follows and plays; with "theme" the jukebox's next theme,

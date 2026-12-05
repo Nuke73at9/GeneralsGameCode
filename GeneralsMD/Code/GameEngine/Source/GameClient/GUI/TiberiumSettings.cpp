@@ -44,7 +44,7 @@ namespace
 {
 	//-----------------------------------------------------------------------------------------------
 	// the settings: each a row of choices on one of the pages
-	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_COUNT };
+	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_SCALE, ROW_COUNT };
 	enum { PAGE_PACE, PAGE_INTERFACE, PAGE_COUNT, TAB_ZERO_HOUR = PAGE_COUNT, TAB_COUNT };
 	enum { MAX_CHOICES = 7 };
 
@@ -65,10 +65,15 @@ namespace
 		{ PAGE_PACE, "GAME SPEED", "Real-time game speed", "The same speed at any frame rate", 2, { "Off", "On" } },
 		{ PAGE_PACE, nullptr, "Skirmish speed", "Logic frames a second in skirmish games", 4, { "Slow 20", "Normal 30", "Fast 45", "Very fast 60" } },
 		{ PAGE_INTERFACE, "LOOK", "Style", "The menus' look", 2, { "GDI", "Nod" } },
+		// Tiberium Project @feature (11.29) the interface's size
+		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size: 100% is C&C4's at your screen's height", 6,
+			{ "75%", "90%", "100%", "110%", "125%", "150%" } },
 	};
 	const char *const s_tabNames[TAB_COUNT] = { "FRAME RATE AND SPEED", "INTERFACE", "ZERO HOUR'S OPTIONS" };
 	const Int s_fpsValues[7] = { 30, 60, 120, 144, 165, 240, 0 };
 	const Int s_tickValues[4] = { 20, 30, 45, 60 };
+	const Int s_scaleValues[6] = { 75, 90, 100, 110, 125, 150 };
+	const Int SCALE_DEFAULT = 2;				///< 100%
 
 	// what a click lands on
 	enum HitKind { HIT_NONE, HIT_TAB, HIT_CHOICE, HIT_BACK, HIT_DEFAULTS, HIT_ACCEPT };
@@ -83,6 +88,7 @@ namespace
 	Int s_page = PAGE_PACE;
 	Int s_choice[ROW_COUNT];						///< the choice lit in each row, -1: none (the key is not in Options.ini)
 	Int s_style = -1;										///< the look in use (-1: not read yet)
+	Real s_interfaceScale = -1.0f;			///< Tiberium Project @feature (11.29) the interface scale in use (-1: not read yet)
 	Int s_hover = -1;										///< index into s_hits
 	std::vector<Hit> s_hits;						///< as last drawn
 
@@ -110,6 +116,11 @@ namespace
 			if( s_tickValues[i] == tick )
 				s_choice[ROW_SKIRMISH] = i;
 		s_choice[ROW_STYLE] = TiberiumSettings::getStyle();
+		s_choice[ROW_SCALE] = SCALE_DEFAULT;
+		const Int percent = (Int)( TiberiumSettings::getInterfaceScale() * 100.0f + 0.5f );
+		for( Int i = 0; i < 6; ++i )
+			if( s_scaleValues[i] == percent )
+				s_choice[ROW_SCALE] = i;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -130,6 +141,11 @@ namespace
 		if( s_choice[ROW_SKIRMISH] >= 0 )
 			prefs.setInt( "TickRate", s_tickValues[s_choice[ROW_SKIRMISH]] );
 		prefs.setAsciiString( "InterfaceStyle", s_choice[ROW_STYLE] == TiberiumSettings::STYLE_NOD ? "Nod" : "GDI" );
+		if( s_choice[ROW_SCALE] >= 0 )
+		{
+			prefs.setInt( "InterfaceScale", s_scaleValues[s_choice[ROW_SCALE]] );
+			s_interfaceScale = s_scaleValues[s_choice[ROW_SCALE]] / 100.0f;
+		}
 		prefs.write();
 
 		s_style = s_choice[ROW_STYLE] == TiberiumSettings::STYLE_NOD ? TiberiumSettings::STYLE_NOD : TiberiumSettings::STYLE_GDI;
@@ -155,6 +171,7 @@ namespace
 		s_choice[ROW_REALTIME] = 0;
 		s_choice[ROW_SKIRMISH] = 1;
 		s_choice[ROW_STYLE] = TiberiumSettings::STYLE_GDI;
+		s_choice[ROW_SCALE] = SCALE_DEFAULT;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -361,6 +378,19 @@ Int TiberiumSettings::getStyle()
 }
 
 //-------------------------------------------------------------------------------------------------
+Real TiberiumSettings::getInterfaceScale()
+{
+	// Tiberium Project @feature (11.29) Options.ini's InterfaceScale, a percent, kept between 50% and 200%
+	if( s_interfaceScale < 0.0f )
+	{
+		OptionPreferences prefs;
+		const Int percent = prefs.getInt( "InterfaceScale", 100 );
+		s_interfaceScale = min( 200, max( 50, percent ) ) / 100.0f;
+	}
+	return s_interfaceScale;
+}
+
+//-------------------------------------------------------------------------------------------------
 void TiberiumSettings::setStyle( Int style )
 {
 	s_style = style == STYLE_NOD ? STYLE_NOD : STYLE_GDI;
@@ -446,9 +476,11 @@ void TiberiumSettings::describe( char *buffer, Int size )
 		return;
 	if( s_window == nullptr )
 	{
-		snprintf( buffer, size, "closed; style %s", getStyle() == STYLE_NOD ? "Nod" : "GDI" );
+		snprintf( buffer, size, "closed; style %s, interface scale %d%%", getStyle() == STYLE_NOD ? "Nod" : "GDI",
+			(int)( getInterfaceScale() * 100.0f + 0.5f ) );
 		return;
 	}
-	snprintf( buffer, size, "open; page %d; %d parts; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d", (int)s_page, (int)s_hits.size(),
-		(int)s_choice[ROW_FPS], (int)s_choice[ROW_VSYNC], (int)s_choice[ROW_SMOOTH], (int)s_choice[ROW_REALTIME], (int)s_choice[ROW_SKIRMISH], (int)s_choice[ROW_STYLE] );
+	snprintf( buffer, size, "open; page %d; %d parts; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d, scale %d", (int)s_page, (int)s_hits.size(),
+		(int)s_choice[ROW_FPS], (int)s_choice[ROW_VSYNC], (int)s_choice[ROW_SMOOTH], (int)s_choice[ROW_REALTIME], (int)s_choice[ROW_SKIRMISH], (int)s_choice[ROW_STYLE],
+		(int)s_choice[ROW_SCALE] );
 }

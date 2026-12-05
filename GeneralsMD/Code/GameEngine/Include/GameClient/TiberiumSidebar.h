@@ -69,6 +69,8 @@ public:
 	static void describe( char *buffer, Int size );
 	/// Tiberium Project @feature (11.25) test runs: the tooltip over the cell the cursor rests on ("none")
 	static void describeTip( char *buffer, Int size );
+	/// Tiberium Project @feature (11.29) whether the command bar's tooltip is up (the control groups bar under it steps aside)
+	static Bool isTooltipShown();
 	/// Tiberium Project @feature (11.26) the units the player's producers make now (the Units tab's items, C&C4's buttons left
 	/// out): the card's counter units are found among them
 	static void getUnitKinds( std::vector<const ThingTemplate *> *out );

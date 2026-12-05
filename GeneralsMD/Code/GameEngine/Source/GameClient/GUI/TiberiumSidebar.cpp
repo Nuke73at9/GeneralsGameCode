@@ -36,6 +36,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/GameClient.h"	// Tiberium Project @feature (11.29) the client frame
 #include "GameClient/Display.h"
 #include "GameClient/DisplayString.h"
 #include "GameClient/DisplayStringManager.h"
@@ -1070,7 +1071,7 @@ namespace
 	//-----------------------------------------------------------------------------------------------
 	void ensureStrings()
 	{
-		const Int sh = TheDisplay->getHeight();
+		const Int sh = (Int)( TiberiumHUD::getInterfaceHeight() + 0.5f );	// Tiberium Project @tweak (11.29) by the interface's size
 		if( s_label != nullptr && s_fontScreenHeight == sh )
 			return;
 		s_fontScreenHeight = sh;
@@ -1397,6 +1398,7 @@ namespace
 	}
 
 	void drawTooltip( const SidebarLayout &L, Color accent );
+	UnsignedInt s_tipDrawnFrame = 0;		///< Tiberium Project @feature (11.29) the client frame the tooltip was last drawn in (+1)
 
 	//-----------------------------------------------------------------------------------------------
 	void drawSidebar( GameWindow *, WinInstanceData * )
@@ -1885,6 +1887,7 @@ namespace
 		TiberiumTooltip::Card card;
 		if( !cardFor( s_tab, s_hoverItem, &card ) )
 			return;
+		s_tipDrawnFrame = TheGameClient != nullptr ? TheGameClient->getFrame() + 1 : 0;
 		if( L.panel )
 			TiberiumTooltip::draw( card, L.x + L.w, L.y - L.gap, accent );
 		else
@@ -2520,6 +2523,14 @@ void TiberiumSidebar::getUnitKinds( std::vector<const ThingTemplate *> *out )
 		if( items[i].thing != nullptr && items[i].special == SPECIAL_NONE
 				&& std::find( out->begin(), out->end(), items[i].thing ) == out->end() )
 			out->push_back( items[i].thing );
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool TiberiumSidebar::isTooltipShown()
+{
+	// Tiberium Project @feature (11.29) drawn in this client frame or the last (the HUD's parts drawn before the bar see the
+	// last frame's)
+	return s_tipDrawnFrame != 0 && TheGameClient != nullptr && TheGameClient->getFrame() <= s_tipDrawnFrame;
 }
 
 //-------------------------------------------------------------------------------------------------

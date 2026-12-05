@@ -125,7 +125,8 @@ namespace
 
 	Real scale()
 	{
-		return TheDisplay != nullptr ? (Real)TheDisplay->getHeight() / 720.0f : 1.0f;
+		// (Tiberium Project @tweak 11.29: by the interface's size, which the interface scale changes)
+		return TheDisplay != nullptr ? TiberiumHUD::getInterfaceHeight() / 720.0f : 1.0f;
 	}
 
 	Int px( Real v )
