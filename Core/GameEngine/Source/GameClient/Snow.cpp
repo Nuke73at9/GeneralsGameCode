@@ -102,6 +102,16 @@ SnowManager::~SnowManager()
 
 OVERRIDE<WeatherSetting> TheWeatherSetting = nullptr;
 
+// Tiberium Project @feature a range by its least and most ("ParticleWidth = 1.0 4.0", C&C4's Low and
+// High); one number alone is both
+static void parseRealRange( INI *ini, void * /*instance*/, void *store, const void * /*userData*/ )
+{
+	RealRange *range = (RealRange *)store;
+	range->lo = INI::scanReal( ini->getNextToken() );
+	const char *token = ini->getNextTokenOrNull();
+	range->hi = token ? INI::scanReal( token ) : range->lo;
+}
+
 // PRIVATE DATA ///////////////////////////////////////////////////////////////////////////////////
 const FieldParse WeatherSetting::m_weatherSettingFieldParseTable[] =
 {
@@ -118,6 +128,18 @@ const FieldParse WeatherSetting::m_weatherSettingFieldParseTable[] =
 	{ "SnowVelocity",							INI::parseReal,nullptr,			offsetof( WeatherSetting, m_snowVelocity ) },
 	{ "SnowPointSprites",						INI::parseBool,nullptr,			offsetof( WeatherSetting, m_usePointSprites ) },
 	{ "SnowEnabled",							INI::parseBool,nullptr,			offsetof( WeatherSetting, m_snowEnabled ) },
+	// Tiberium Project @feature C&C4's weather particles (W3DWeatherParticles)
+	{ "ParticleTexture",						INI::parseAsciiString,nullptr,	offsetof( WeatherSetting, m_particleTexture ) },
+	{ "ParticleCount",							INI::parseInt,nullptr,			offsetof( WeatherSetting, m_particleCount ) },
+	{ "ParticleBox",							INI::parseCoord3D,nullptr,		offsetof( WeatherSetting, m_particleBox ) },
+	{ "ParticleWidth",							parseRealRange,nullptr,			offsetof( WeatherSetting, m_particleWidth ) },
+	{ "ParticleHeight",							parseRealRange,nullptr,			offsetof( WeatherSetting, m_particleHeight ) },
+	{ "ParticleAlpha",							parseRealRange,nullptr,			offsetof( WeatherSetting, m_particleAlpha ) },
+	{ "ParticleSpeed",							parseRealRange,nullptr,			offsetof( WeatherSetting, m_particleSpeed ) },
+	{ "ParticleDirection",						INI::parseCoord3D,nullptr,		offsetof( WeatherSetting, m_particleDirection ) },
+	{ "ParticleRandomDirection",				INI::parseCoord3D,nullptr,		offsetof( WeatherSetting, m_particleRandomDirection ) },
+	{ "ParticleStretch",						INI::parseReal,nullptr,			offsetof( WeatherSetting, m_particleStretch ) },
+	{ "WeatherType",							INI::parseAsciiString,nullptr,	offsetof( WeatherSetting, m_weatherType ) },	// Tiberium Project @feature
 	{ nullptr, nullptr, nullptr, 0 },
 };
 

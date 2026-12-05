@@ -19,6 +19,7 @@
 // FILE: W3DSnow.h /////////////////////////////////////////////////////////
 
 #include "W3DDevice/GameClient/W3DSnow.h"
+#include "W3DDevice/GameClient/W3DWeatherParticles.h"	// Tiberium Project @feature C&C4's weather particles
 #include "W3DDevice/GameClient/HeightMap.h"
 #include "GameClient/View.h"
 #include "WW3D2/dx8wrapper.h"
@@ -48,11 +49,14 @@ W3DSnowManager::W3DSnowManager()
 	m_indexBuffer=nullptr;
 	m_snowTexture=nullptr;
 	m_VertexBufferD3D=nullptr;
+	m_weatherParticles = NEW W3DWeatherParticles;	// Tiberium Project @feature C&C4's weather particles
 }
 
 W3DSnowManager::~W3DSnowManager()
 {
 	ReleaseResources();
+	delete m_weatherParticles;	// Tiberium Project @feature C&C4's weather particles
+	m_weatherParticles = nullptr;
 }
 
 void W3DSnowManager::init()
@@ -64,6 +68,11 @@ void W3DSnowManager::init()
 /** Releases all W3D/D3D assets before a reset.. */
 void W3DSnowManager::ReleaseResources()
 {
+	// Tiberium Project @feature C&C4's weather particles: their index buffer and texture too (made
+	// again when next drawn)
+	if (m_weatherParticles)
+		m_weatherParticles->releaseResources();
+
 	REF_PTR_RELEASE(m_snowTexture);
 
 	if (m_VertexBufferD3D)
@@ -159,10 +168,16 @@ void W3DSnowManager::updateIniSettings()
 void W3DSnowManager::reset()
 {
 	SnowManager::reset();
+	if (m_weatherParticles)
+		m_weatherParticles->reset();	// Tiberium Project @feature C&C4's weather particles: their clock
 }
 
 void W3DSnowManager::update()
 {
+	// Tiberium Project @feature C&C4's weather particles move by the same clock as the snow
+	if (m_weatherParticles)
+		m_weatherParticles->update(WW3D::Get_Logic_Frame_Time_Seconds());
+
 	// TheSuperHackers @tweak The snow render update is now decoupled from the logic step.
 	m_time += WW3D::Get_Logic_Frame_Time_Seconds();
 
@@ -333,6 +348,11 @@ flush_particles:
 
 void W3DSnowManager::render(RenderInfoClass &rinfo)
 {
+	// Tiberium Project @feature C&C4's weather particles, where the map's Weather asks for them (and the
+	// scripts have not hidden the weather)
+	if (m_weatherParticles && m_isVisible)
+		m_weatherParticles->render(rinfo);
+
 	if (!TheWeatherSetting->m_snowEnabled || !m_isVisible)
 		return;
 

@@ -25,6 +25,7 @@
 class DX8IndexBufferClass;
 class RenderInfoClass;
 class TextureClass;
+class W3DWeatherParticles;
 #include "WW3D2/d3d8fwd.h"
 
 class W3DSnowManager : public SnowManager
@@ -57,4 +58,5 @@ class W3DSnowManager : public SnowManager
 	Real m_heightTraveled;	///<height that snow flake traveled this frame.
 	Int m_totalRendered;	///<total number of snow particles rendered this frame - only for profiling.
 	Real m_cullOverscan;	///<how much extra padding to put on the sides of AABoxes when view culling.
+	W3DWeatherParticles *m_weatherParticles;	///< Tiberium Project @feature C&C4's weather particles
 };

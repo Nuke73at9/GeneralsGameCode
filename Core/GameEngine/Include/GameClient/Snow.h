@@ -49,6 +49,29 @@ class WeatherSetting : public Overridable
 		Bool    m_usePointSprites;		///<used to disable hardware point-sprite support.
 		Bool	m_snowEnabled;			///<enable/disable snow on the map.
 
+		// Tiberium Project @feature C&C4's weather particles (its WeatherParticle: rain, snow, a blizzard,
+		// ash), drawn by W3DWeatherParticles as C&C4's Rain.fx draws them. Boxes ParticleBox in size lie
+		// side by side over the whole map, each holding the same ParticleCount particles; each moves along
+		// ParticleDirection, turned by up to ParticleRandomDirection toward minus, at a speed in
+		// ParticleSpeed, and wraps round its box. The boxes are as tall as the terrain's range of heights
+		// plus ParticleBox's height, so the particles fill the air from the lowest ground to that much over
+		// the highest. ParticleStretch 1 draws each one as a streak ParticleHeight long along its way
+		// (rain), 0 as a flake facing the camera. Off unless a map's map.ini sets ParticleCount.
+		AsciiString m_particleTexture;	///< each particle's texture (C&C4's DiffuseTexture)
+		Int		m_particleCount;		///< particles in each box (NumParticlesPerBox; 0: none)
+		Coord3D	m_particleBox;			///< each box's size (BoxSize)
+		RealRange m_particleWidth;		///< a particle's width (Width)
+		RealRange m_particleHeight;		///< its height, or its streak's length (Height)
+		RealRange m_particleAlpha;		///< its opacity (Alpha)
+		RealRange m_particleSpeed;		///< its speed, world units a second (MotionSpeed)
+		Coord3D	m_particleDirection;	///< the way they move; its length scales the speed (MotionDir)
+		Coord3D	m_particleRandomDirection;	///< each particle's own turn from it (RandomDir)
+		Real	m_particleStretch;		///< 1: a streak along its way (rain); 0: a flake (Stretch)
+		// Tiberium Project @feature the map's weather as C&C4 names it (NORMAL, LIGHT_RAIN, ..., BLIZZARD, ASH): the
+		// effects C&C4 plays in one weather only (its TerrainScorch nuggets' Weather) go by it. NORMAL unless a map's
+		// map.ini says otherwise
+		AsciiString m_weatherType;
+
 	public:
 		WeatherSetting()
 		{
@@ -65,6 +88,17 @@ class WeatherSetting : public Overridable
 			m_snowEnabled=FALSE;
 			m_snowMaxPointSize=64.0f;
 			m_snowMinPointSize=0.0f;
+			// Tiberium Project @feature C&C4's weather particles: none (C&C4's light rain otherwise)
+			m_particleCount=0;
+			m_particleBox.set(1000.0f, 1000.0f, 50.0f);
+			m_particleWidth.lo=1.0f;	m_particleWidth.hi=4.0f;
+			m_particleHeight.lo=10.0f;	m_particleHeight.hi=50.0f;
+			m_particleAlpha.lo=0.2f;	m_particleAlpha.hi=0.5f;
+			m_particleSpeed.lo=250.0f;	m_particleSpeed.hi=450.0f;
+			m_particleDirection.set(0.0f, 0.0f, -1.0f);
+			m_particleRandomDirection.zero();
+			m_particleStretch=1.0f;
+			m_weatherType="NORMAL";	// Tiberium Project @feature the map's weather by C&C4's name
 		}
 
 		static const FieldParse m_weatherSettingFieldParseTable[];		///< the parse table for INI definition

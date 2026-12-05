@@ -51,6 +51,7 @@
 #include "GameClient/Drawable.h"
 #include "GameClient/ParticleSys.h"
 #include "GameClient/Shadow.h"	// Tiberium Project (the dynamic decals)
+#include "GameClient/Snow.h"	// Tiberium Project (the weather a scorch plays in)
 #include "GameLogic/PartitionManager.h"
 
 // Tiberium Project @feature house-coloured particles: the colour of whoever the effects played now are for
@@ -611,6 +612,12 @@ public:
 
 	virtual void doFXPos(const Coord3D *primary, const Matrix3D* /*primaryMtx*/, const Real /*primarySpeed*/, const Coord3D * /*secondary*/, const Real /*overrideRadius*/ ) const override
 	{
+		// Tiberium Project @feature a scorch C&C4 leaves in one weather only (its nugget's Weather: its explosions
+		// scorch the ground in NORMAL weather, not in rain or snow), by the map's weather (Weather's WeatherType)
+		if (m_weather.isNotEmpty() && TheWeatherSetting != nullptr
+			&& m_weather.compareNoCase(TheWeatherSetting->m_weatherType) != 0)
+			return;
+
 		if (primary)
 		{
 			Int scorch = m_scorch;
@@ -632,6 +639,7 @@ public:
 		{
 			{ "Type",				parseScorchType,			nullptr, offsetof( TerrainScorchFXNugget, m_scorch ) },
 			{ "Radius",			INI::parseReal,				nullptr, offsetof( TerrainScorchFXNugget, m_radius ) },
+			{ "Weather",		INI::parseAsciiString,		nullptr, offsetof( TerrainScorchFXNugget, m_weather ) },	// Tiberium Project @feature
 			{ nullptr, nullptr, nullptr, 0 }
 		};
 
@@ -662,6 +670,7 @@ protected:
 private:
 	Int		m_scorch;
 	Real	m_radius;
+	AsciiString m_weather;	///< Tiberium Project @feature the only weather it plays in (C&C4's names); empty: any
 };
 EMPTY_DTOR(TerrainScorchFXNugget)
 
