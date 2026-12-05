@@ -108,6 +108,16 @@ const char *const TheEvaMessageNames[] =
 	"LOCALPLAYERDEFEATED",
 	"ALLYDEFEATED",
 	"ENEMYDEFEATED",
+	"CRAWLERUNDERATTACK",	// Tiberium Project @feature (14.03) C&C4's Crawler, node and stealth news
+	"CRAWLERHEAVYDAMAGED",
+	"CRAWLERCRITICAL",
+	"CRAWLERDECOMMISSIONED",
+	"ENEMYCRAWLERDESTROYED",
+	"ALLYLOSTCRAWLER",
+	"DEPLOYMENTSUCCESSFUL",
+	"CONTROLNODEGAINED",
+	"CONTROLNODELOST",
+	"ENEMYSTEALTHUNITDISCOVERED",
 
 	//****************************************************************************
 	//Kris: Don't forget to add another handler below -- it's ghey-ly implemented.
@@ -179,6 +189,16 @@ const ShouldPlayFunc Eva::s_shouldPlayFuncs[] =
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,	// Tiberium Project @feature (14.03) C&C4's Crawler, node and stealth news
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,

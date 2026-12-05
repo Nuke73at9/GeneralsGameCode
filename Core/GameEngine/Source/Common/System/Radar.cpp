@@ -1063,6 +1063,18 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 		//
 		Player *player = rts::getObservedOrLocalPlayer();
 
+#if RTS_ZEROHOUR
+		// Tiberium Project @feature (14.03) the object's own announcement for an attack on the player's own (C&C4's damagedOwner: a
+		// Crawler under attack) where the player's side has the line, in place of the general one
+		const EvaMessage ownAttack = (EvaMessage)obj->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DAMAGED_OWNER );
+		const Bool ownSaid = ownAttack != EVA_Invalid && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer()
+			&& TheEva->hasSideSound( ownAttack );
+		if( ownSaid )
+			TheEva->setShouldPlay( ownAttack );
+#else
+		const Bool ownSaid = FALSE;
+#endif
+
 		// create a message for the attack event
 		if( obj->isKindOf( KINDOF_INFANTRY ) || obj->isKindOf( KINDOF_VEHICLE ) )
 		{
@@ -1074,7 +1086,7 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 #if RTS_ZEROHOUR
 				// Tiberium Project @feature (14.03) the announcer's "harvester under attack" (C&C4's HarvesterUnderAttack, Kane's
 				// Wrath's HarvUndAttack), a unit under attack where the player's side has no such line
-				if( obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
+				if( !ownSaid && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
 					TheEva->setShouldPlay( TheEva->hasSideSound( EVA_HarvesterUnderAttack ) ? EVA_HarvesterUnderAttack : EVA_UnitUnderAttack );
 #endif
 
@@ -1088,7 +1100,7 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 #if RTS_ZEROHOUR
 				// Tiberium Project @feature (14.03) the announcer's "unit under attack" (C&C4's UnitUnderAttack, Kane's Wrath's
 				// UnitUndAttack)
-				if( obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
+				if( !ownSaid && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
 					TheEva->setShouldPlay( EVA_UnitUnderAttack );
 #endif
 
@@ -1103,7 +1115,10 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 		{
 			// play EVA. If its our object, play Base under attack.
 			if (obj->getControllingPlayer()->isLocalPlayer())
-				TheEva->setShouldPlay(EVA_BaseUnderAttack);
+			{
+				if (!ownSaid)	// Tiberium Project (14.03)
+					TheEva->setShouldPlay(EVA_BaseUnderAttack);
+			}
 			else if (player->getRelationship(obj->getTeam()) == ALLIES)
 				TheEva->setShouldPlay(EVA_AllyUnderAttack);
 

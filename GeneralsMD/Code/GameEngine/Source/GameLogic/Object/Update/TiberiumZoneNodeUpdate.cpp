@@ -26,10 +26,12 @@
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/GameUtility.h"	// Tiberium Project (14.03)
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameClient/FXList.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
@@ -50,6 +52,14 @@ namespace
 		if( !player->isPlayableSide() )
 			return FALSE;
 		return player->getPlayerType() == PLAYER_HUMAN || player->getPlayerType() == PLAYER_COMPUTER;
+	}
+
+	/// Tiberium Project (14.03) the player the announcer speaks to (the local one, or the one observed) or its ally
+	Bool isSeenAsOurs( const Player *player )
+	{
+		const Player *viewer = rts::getObservedOrLocalPlayer();
+		return player != nullptr && viewer != nullptr
+			&& ( player == viewer || viewer->getRelationship( player->getDefaultTeam() ) == ALLIES );
 	}
 
 	/// one side: the same player or allies
@@ -369,6 +379,10 @@ UpdateSleepTime TiberiumZoneNodeUpdate::update()
 			// back to nobody's; the side here goes on to take it
 			if( d->m_loseFX != nullptr )
 				FXList::doFXObj( d->m_loseFX, me );
+			// Tiberium Project @feature (14.03) the announcer's "control node lost" for the side that held it (C&C4's
+			// ControlPointLost: ControlNodeLost)
+			if( isSeenAsOurs( holder ) )
+				TheEva->setShouldPlay( EVA_ControlNodeLost );
 			me->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
 		}
 		else
@@ -378,6 +392,10 @@ UpdateSleepTime TiberiumZoneNodeUpdate::update()
 				taker = side;
 			if( d->m_captureFX != nullptr )
 				FXList::doFXObj( d->m_captureFX, me );
+			// Tiberium Project @feature (14.03) the announcer's "control node gained" for the side that takes it (C&C4's
+			// ControlPointCaptured: ControlNodeGained)
+			if( isSeenAsOurs( taker ) )
+				TheEva->setShouldPlay( EVA_ControlNodeGained );
 			me->setTeam( taker->getDefaultTeam() );
 			m_capturer = -1;
 		}

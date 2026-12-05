@@ -38,6 +38,7 @@
 #include "Common/TiberiumTest.h"
 #include "Common/Upgrade.h"
 #include "Common/Xfer.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
@@ -824,6 +825,9 @@ void TiberiumStart::decommission( Player *player, ObjectID id )
 		if( start )
 			e->graceUntil = e->leaveFrame + pt->getStartRedeployTime() + GRACE;
 		obj->setDisabledUntil( DISABLED_EMP, e->leaveFrame );
+		// Tiberium Project @feature (14.03) its own announcement (C&C4's Crawler's RecycleLifetimeUpdate EvaEvent)
+		if( obj->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DECOMMISSIONED ) != EVA_Invalid && obj->isLocallyViewed() )
+			TheEva->setShouldPlay( (EvaMessage)obj->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DECOMMISSIONED ) );
 		if( TiberiumTest::isActive() )
 			TiberiumTest::log( "frame %u: start: player %d decommissions its %s: gone on frame %u", now, (int)e->player,
 				obj->getTemplate()->getName().str(), e->leaveFrame );
@@ -870,6 +874,9 @@ void TiberiumStart::decommissionUnits( Player *player, const ObjectID *ids, Int 
 		if( first == nullptr )
 			first = obj;
 		++started;
+		// Tiberium Project @feature (14.03) its own announcement, if it has one (C&C4's units' have none)
+		if( obj->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DECOMMISSIONED ) != EVA_Invalid && obj->isLocallyViewed() )
+			TheEva->setShouldPlay( (EvaMessage)obj->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DECOMMISSIONED ) );
 	}
 	if( started > 0 && TheAudio != nullptr && TheGlobalData->m_decommissionSound.isNotEmpty() )
 	{

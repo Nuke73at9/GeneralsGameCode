@@ -59,6 +59,7 @@
 #include "Common/BitFlagsIO.h"
 
 #include "GameClient/Drawable.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameClient/FXList.h"
 #include "GameClient/GameText.h"
 #include "GameClient/Image.h"
@@ -187,6 +188,10 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "VeterancyIcons",					ThingTemplate::parseVeterancyIcons,	nullptr,		0 },	// Tiberium Project @feature
 	{ "LevelUpFX",							INI::parseFXList,				nullptr,		offsetof( ThingTemplate, m_levelUpFX ) },	// Tiberium Project @feature
 	{ "MinimapIcon",						INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_minimapIconName ) },	// Tiberium Project @feature
+#if RTS_ZEROHOUR
+	{ "EvaEvent",								ThingTemplate::parseEvaEvent,				nullptr,		0 },	// Tiberium Project @feature (14.03)
+	{ "EvaHealthEvent",					ThingTemplate::parseEvaHealthEvent,	nullptr,		0 },	// Tiberium Project @feature (14.03)
+#endif
 
 	//Code renderer handles these states now.
 	//{ "InventoryImageEnabled",	INI::parseAsciiString,	nullptr,		offsetof( ThingTemplate, m_inventoryImage[ INV_IMAGE_ENABLED ] ) },
@@ -945,6 +950,56 @@ void ArmorTemplateSet::parseArmorTemplateSet( INI* ini )
 	ini->initFromINI(this, myFieldParse);
 }
 
+#if RTS_ZEROHOUR
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (14.03) "EvaEvent = DIE_ENEMY EnemyCrawlerDestroyed": an object's own announcement for a type
+	of news (SAGE's EvaEntry: dieOwner, dieAlly, dieEnemy, damagedOwner, genericallyCreated; and its decommission) */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseEvaEvent( INI* ini, void *instance, void * /*store*/, const void * /*userData*/ )
+{
+	static const char *const s_types[] = { "DIE_OWNER", "DIE_ALLY", "DIE_ENEMY", "DAMAGED_OWNER", "CREATED", "DECOMMISSIONED", nullptr };
+	static_assert( ARRAY_SIZE( s_types ) == OBJECT_EVA_COUNT + 1, "Incorrect array size" );
+	ThingTemplate *self = (ThingTemplate *)instance;
+	const Int type = INI::scanIndexList( ini->getNextToken(), s_types );
+	Eva::parseEvaMessageFromIni( ini, instance, &self->m_evaEvents[ type ], nullptr );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (14.03) "EvaHealthEvent = 50% CrawlerHeavyDamaged": the player's own's announcement as its
+	health falls to that share of its most (C&C4's ReactionFXOnDamage trigger with an EvaEventToPlay), two at most */
+//-------------------------------------------------------------------------------------------------
+void ThingTemplate::parseEvaHealthEvent( INI* ini, void *instance, void * /*store*/, const void * /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	Int slot = 0;
+	while( slot < OBJECT_EVA_HEALTH_COUNT && self->m_evaHealthEvents[ slot ] != EVA_Invalid )
+		++slot;
+	if( slot >= OBJECT_EVA_HEALTH_COUNT )
+		throw INI_INVALID_DATA;
+	const Real share = INI::scanPercentToReal( ini->getNextToken() );
+	if( share <= 0.0f || share > 1.0f )
+		throw INI_INVALID_DATA;
+	Eva::parseEvaMessageFromIni( ini, instance, &self->m_evaHealthEvents[ slot ], nullptr );
+	self->m_evaHealthShares[ slot ] = share;
+}
+
+//-------------------------------------------------------------------------------------------------
+Int ThingTemplate::getEvaHealthEvent( Real healthShare ) const
+{
+	Int best = EVA_Invalid;
+	Real bestShare = 2.0f;
+	for( Int i = 0; i < OBJECT_EVA_HEALTH_COUNT; ++i )
+	{
+		if( m_evaHealthEvents[ i ] != EVA_Invalid && healthShare <= m_evaHealthShares[ i ] && m_evaHealthShares[ i ] < bestShare )
+		{
+			best = m_evaHealthEvents[ i ];
+			bestShare = m_evaHealthShares[ i ];
+		}
+	}
+	return best;
+}
+#endif
+
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 // Tiberium Project @feature CommandPoints: the number, and that it was given (so the size rule leaves it, 0 included)
@@ -1163,6 +1218,16 @@ ThingTemplate::ThingTemplate() :
 	m_levelUpFX = nullptr;
 	m_hasVeterancyIcons = FALSE;
 	m_minimapIcon = nullptr;	// Tiberium Project @feature
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature (14.03) no announcements of its own
+	for( Int i = 0; i < OBJECT_EVA_COUNT; ++i )
+		m_evaEvents[ i ] = EVA_Invalid;
+	for( Int i = 0; i < OBJECT_EVA_HEALTH_COUNT; ++i )
+	{
+		m_evaHealthEvents[ i ] = EVA_Invalid;
+		m_evaHealthShares[ i ] = 0.0f;
+	}
+#endif
 
 	m_shadowType = SHADOW_NONE;
 	m_shadowSizeX = 0.0f;

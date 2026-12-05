@@ -262,6 +262,9 @@ public:
 
 	Bool isLocallyControlled() const;
 	Bool isLocallyViewed() const;
+	/// Tiberium Project @feature (14.03) objects made while this is set are made in another's place (a form's swap,
+	/// ReplaceSelfUpdate): they say no announcement of their own for being made (ThingTemplate EvaEvent CREATED)
+	static void setMakingReplacement( Bool on ) { s_makingReplacement = on; }
 	Bool isNeutralControlled() const;
 
 	Bool getIsUndetectedDefector() const { return BitIsSet(m_privateStatus, UNDETECTED_DEFECTOR); }
@@ -708,6 +711,9 @@ protected:
 	void removeThreat();
 
 	virtual void reactToTransformChange(const Matrix3D* oldMtx, const Coord3D* oldPos, Real oldAngle) override;
+
+private:
+	static Bool s_makingReplacement;	///< Tiberium Project @feature (14.03) setMakingReplacement
 
 private:
 

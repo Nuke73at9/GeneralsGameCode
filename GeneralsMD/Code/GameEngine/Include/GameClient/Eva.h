@@ -112,6 +112,18 @@ enum EvaMessage CPP_11(: Int)
 	EVA_LocalPlayerDefeated,
 	EVA_AllyDefeated,
 	EVA_EnemyDefeated,
+	// Tiberium Project @feature (14.03) C&C4's Crawler, control node and stealth news, mostly asked for by an object's own
+	// announcements (ThingTemplate EvaEvent, EvaHealthEvent; StealthUpdate's EnemyDetectionEvaEvent)
+	EVA_CrawlerUnderAttack,
+	EVA_CrawlerHeavyDamaged,
+	EVA_CrawlerCritical,
+	EVA_CrawlerDecommissioned,
+	EVA_EnemyCrawlerDestroyed,
+	EVA_AllyLostCrawler,
+	EVA_DeploymentSuccessful,
+	EVA_ControlNodeGained,
+	EVA_ControlNodeLost,
+	EVA_EnemyStealthUnitDiscovered,
 
 	EVA_COUNT,
 	EVA_FIRST = 0,

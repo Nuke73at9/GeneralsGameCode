@@ -564,6 +564,8 @@ Object::Object( const ThingTemplate *tt, const ObjectStatusMaskType &objectStatu
  * Note: Have to do this in virtual init() method because virtual methods
  * don't become virtual until AFTER the constructor has completed, and we
  * need to send our type in this message via virtual getType(). */
+Bool Object::s_makingReplacement = FALSE;	// Tiberium Project @feature (14.03)
+
 //-------------------------------------------------------------------------------------------------
 void Object::initObject()
 {
@@ -642,6 +644,13 @@ void Object::initObject()
 	{
 		ThePlayerList->getNeutralPlayer()->getAcademyStats()->recordMine();
 	}
+
+	// Tiberium Project @feature (14.03) its own announcement as the player's is made (C&C4's genericallyCreated: a Crawler's
+	// "deployment successful", its announcer's boot-up line), not on a game's first frames nor in another's place (a form's
+	// swap); one that arrives (TiberiumArrivalUpdate) says it as it comes out
+	if( getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_CREATED ) != EVA_Invalid && TheGameLogic->getFrame() > 1
+		&& !s_makingReplacement && isLocallyViewed() && findUpdateModule( NAMEKEY( "TiberiumArrivalUpdate" ) ) == nullptr )
+		TheEva->setShouldPlay( (EvaMessage)getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_CREATED ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2032,6 +2041,17 @@ void Object::attemptDamage( DamageInfo *damageInfo )
 			isLocallyControlled() &&
 			!isKindOf( KINDOF_NO_ATTACK_WARNING ) )
 		TheRadar->tryUnderAttackEvent( this );
+
+	// Tiberium Project @feature (14.03) the player's own hurt to a share of its health that has an announcement (C&C4's
+	// ReactionFXOnDamage triggers for their owner: a Crawler heavily damaged at half, critical at a third), the lowest it is
+	// under; the announcer's own time between keeps it from repeating
+	if( damageInfo->out.m_actualDamageDealt > 0.0f && damageInfo->in.m_damageType != DAMAGE_PENALTY
+		&& damageInfo->in.m_damageType != DAMAGE_HEALING && body != nullptr && body->getMaxHealth() > 0.0f && isLocallyViewed() )
+	{
+		const Int message = getTemplate()->getEvaHealthEvent( body->getHealth() / body->getMaxHealth() );
+		if( message != EVA_Invalid && !isEffectivelyDead() )
+			TheEva->setShouldPlay( (EvaMessage)message );
+	}
 
 }
 
@@ -5377,18 +5397,35 @@ void Object::onDie( DamageInfo *damageInfo )
 
 	if (isLocallyViewed() && !selfInflicted) // wasLocallyViewed? :-)
 	{
+		// Tiberium Project @feature (14.03) its own announcement (C&C4's dieOwner) where the player's side has the line
+		const EvaMessage ownLoss = (EvaMessage)getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DIE_OWNER );
+		const Bool ownSaid = ownLoss != EVA_Invalid && TheEva->hasSideSound( ownLoss );
+		if (ownSaid)
+			TheEva->setShouldPlay(ownLoss);
 		if (isKindOf(KINDOF_STRUCTURE) && isKindOf(KINDOF_MP_COUNT_FOR_VICTORY))
 		{
-			TheEva->setShouldPlay(EVA_BuldingLost);
+			if (!ownSaid)
+				TheEva->setShouldPlay(EVA_BuldingLost);
 		}
 		else if (isKindOf(KINDOF_INFANTRY) || isKindOf(KINDOF_VEHICLE))
 		{
 			// Tiberium Project @feature (14.03) a harvester lost said as one (C&C4's and Kane's Wrath's HarvesterLost) where the
 			// player's side has the line, a unit lost otherwise
-			TheEva->setShouldPlay(isKindOf(KINDOF_HARVESTER) && TheEva->hasSideSound(EVA_HarvesterLost) ? EVA_HarvesterLost : EVA_UnitLost);
+			if (!ownSaid)
+				TheEva->setShouldPlay(isKindOf(KINDOF_HARVESTER) && TheEva->hasSideSound(EVA_HarvesterLost) ? EVA_HarvesterLost : EVA_UnitLost);
 			//Create a fake radar event so the user can use the spacebar to quickly jump to this!
 			TheRadar->tryEvent( RADAR_EVENT_FAKE, getPosition() );
 		}
+	}
+	// Tiberium Project @feature (14.03) an ally's or an enemy's, by its own announcement (C&C4's dieAlly, dieEnemy: an ally's
+	// Crawler lost, an enemy's destroyed, an enemy's arrival pod landed)
+	else if (!isLocallyViewed() && getControllingPlayer() != nullptr && rts::getObservedOrLocalPlayer() != nullptr)
+	{
+		const Relationship seen = rts::getObservedOrLocalPlayer()->getRelationship( getTeam() );
+		const Int loss = seen == ALLIES ? getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DIE_ALLY )
+			: seen == ENEMIES ? getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DIE_ENEMY ) : (Int)EVA_Invalid;
+		if (loss != EVA_Invalid)
+			TheEva->setShouldPlay((EvaMessage)loss);
 	}
 
 	// This call won't do anything if we aren't actually in the list.

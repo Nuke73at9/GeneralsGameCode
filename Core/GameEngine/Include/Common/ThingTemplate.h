@@ -642,6 +642,29 @@ public:
 	const Image* getMinimapIcon() const { return m_minimapIcon; }
 	const AsciiString& getMinimapIconName() const { return m_minimapIconName; }
 
+#if RTS_ZEROHOUR
+	/// Tiberium Project @feature (14.03) an object's own announcements (SAGE's EvaEvents, by its EvaEntry types), said in place of
+	/// the general message where the side the player hears has a line for them: "EvaEvent = DIE_ENEMY EnemyCrawlerDestroyed"
+	enum ObjectEvaType
+	{
+		OBJECT_EVA_DIE_OWNER,				///< the player's own lost (C&C4's dieOwner)
+		OBJECT_EVA_DIE_ALLY,				///< an ally's lost (dieAlly)
+		OBJECT_EVA_DIE_ENEMY,				///< an enemy's destroyed (dieEnemy)
+		OBJECT_EVA_DAMAGED_OWNER,		///< the player's own under attack, with the radar's warning (damagedOwner)
+		OBJECT_EVA_CREATED,					///< the player's own made, or out of its arrival's pod (genericallyCreated)
+		OBJECT_EVA_DECOMMISSIONED,	///< the player's own decommissioned (C&C4's RecycleLifetimeUpdate EvaEvent)
+		OBJECT_EVA_COUNT
+	};
+	enum { OBJECT_EVA_HEALTH_COUNT = 2 };
+	/// the type's announcement, an EvaMessage, or -1 (EVA_Invalid) for none
+	Int getEvaEvent( ObjectEvaType type ) const { return m_evaEvents[ type ]; }
+	/// the player's own's announcement as its health falls to a share of its most ("EvaHealthEvent = 50% CrawlerHeavyDamaged":
+	/// C&C4's ReactionFXOnDamage triggers' EvaEventToPlay): that of the lowest share it is at or under, or -1 for none
+	Int getEvaHealthEvent( Real healthShare ) const;
+	static void parseEvaEvent( INI* ini, void *instance, void *store, const void *userData );
+	static void parseEvaHealthEvent( INI* ini, void *instance, void *store, const void *userData );
+#endif
+
 	AsciiString getUpgradeCameoName( Int n)const{ return m_upgradeCameoUpgradeNames[n];	}
 
 	const WeaponTemplateSetVector& getWeaponTemplateSets() const {return m_weaponTemplateSets;}
@@ -748,6 +771,11 @@ private:
 	const Image *					m_veterancyIcons[LEVEL_COUNT];	///< Tiberium Project @feature VeterancyIcons, found (resolveNames)
 	const FXList *				m_levelUpFX;								///< Tiberium Project @feature LevelUpFX (none: Zero Hour's star)
 	const Image *					m_minimapIcon;							///< Tiberium Project @feature MinimapIcon, found (resolveNames)
+#if RTS_ZEROHOUR
+	Int										m_evaEvents[ OBJECT_EVA_COUNT ];					///< Tiberium Project @feature (14.03) EvaEvent, by type
+	Int										m_evaHealthEvents[ OBJECT_EVA_HEALTH_COUNT ];	///< Tiberium Project @feature (14.03) EvaHealthEvent
+	Real									m_evaHealthShares[ OBJECT_EVA_HEALTH_COUNT ];	///< (their shares of the most health, 0 to 1)
+#endif
 
 	// ---- Real-sized things
 	Real					m_fenceWidth;								///< Fence width for fence type objects.

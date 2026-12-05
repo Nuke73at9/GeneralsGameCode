@@ -31,6 +31,7 @@
 #include "Common/Xfer.h"
 #include "GameClient/Drawable.h"
 #include "GameClient/FXList.h"
+#include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameLogic/AI.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -161,6 +162,10 @@ void TiberiumArrivalUpdate::comeOut()
 	else
 		me->clearDisabled( DISABLED_HELD );
 	m_stage = STAGE_DONE;
+	// Tiberium Project @feature (14.03) the player's own come out: its own announcement (C&C4's genericallyCreated: a Crawler's
+	// "deployment successful")
+	if( me->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_CREATED ) != EVA_Invalid && me->isLocallyViewed() )
+		TheEva->setShouldPlay( (EvaMessage)me->getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_CREATED ) );
 	if( TiberiumTest::isActive() )
 		TiberiumTest::log( "frame %u: arrival: %s comes out at %.0f %.0f facing %.0f, busy until %u", now, me->getTemplate()->getName().str(),
 			me->getPosition()->x, me->getPosition()->y, me->getOrientation() * 180.0f / PI, now + d->m_busyTime );

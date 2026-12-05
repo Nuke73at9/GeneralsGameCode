@@ -118,7 +118,10 @@ void ReplaceSelfUpdate::replace()
 	TheAI->pathfinder()->removeObjectFromPathfindMap( me );
 	TheGameLogic->destroyObject( me );
 
+	// (Tiberium Project @feature 14.03: made in its place, so no announcement of its own for being made)
+	Object::setMakingReplacement( TRUE );
 	Object *made = TheThingFactory->newObject( replacement, team );
+	Object::setMakingReplacement( FALSE );
 	made->setTransformMatrix( &transform );
 	TheAI->pathfinder()->addObjectToPathfindMap( made );
 
