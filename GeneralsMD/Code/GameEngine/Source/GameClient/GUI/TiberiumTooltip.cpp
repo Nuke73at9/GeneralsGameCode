@@ -643,11 +643,13 @@ void TiberiumTooltip::cardForBuild( const CommandButton *button, const ThingTemp
 		line.format( TheGameText->fetch( "TOOLTIP:Cost" ).str(), cost );
 		card->facts.push_back( line );
 	}
-	// low power slows what factories make (ThingTemplate::calcTimeToBuild: LowEnergyPenaltyModifier), no power at all as
-	// much as too little (Energy::getEnergySupplyRatio: none made is none to spare, even with none used)
-	if( ( thing != nullptr || upgrade != nullptr ) && TheGlobalData->m_LowEnergyPenaltyModifier > 0.0f
-			&& player->getEnergy() != nullptr && player->getEnergy()->getEnergySupplyRatio() < 1.0f )
-		card->facts.push_back( player->getEnergy()->getProduction() <= 0
+	// low power slows what factories make (ThingTemplate::calcTimeToBuild: LowEnergyPenaltyModifier; not research), no power
+	// at all as much as too little (Energy::getEnergySupplyRatio: none made is none to spare, even with none used, unless
+	// TiberiumGameData LowEnergyPenaltyNeedsUse)
+	const Energy *energy = player->getEnergy();
+	if( thing != nullptr && TheGlobalData->m_LowEnergyPenaltyModifier > 0.0f && energy != nullptr && energy->getEnergySupplyRatio() < 1.0f
+			&& !( TheGlobalData->m_lowEnergyPenaltyNeedsUse && energy->getConsumption() == 0 ) )
+		card->facts.push_back( energy->getProduction() <= 0
 			? text( "TOOLTIP:TiberiumNoPower", L"No power: production slowed" )
 			: text( "TOOLTIP:TiberiumLowPower", L"Low power: production slowed" ) );
 	if( button != nullptr && button->getDescriptionLabel().isNotEmpty() )

@@ -281,6 +281,10 @@ public:
 	/// needs, the credits, command points or support points missing, the wait, what disables it), and the command bar's
 	/// own tooltip in C&C4's look over its builds, powers and C&C4's buttons (TiberiumTooltip.h)
 	Bool m_tooltips;
+	/// Tiberium Project @feature (09.16) LowEnergyPenaltyNeedsUse: production slows for want of power only while power is
+	/// used (Zero Hour's rule slows it as much for a player who makes none and uses none: a base before its first power
+	/// plant, and all game long C&C4's crawler classes, which build none)
+	Bool m_lowEnergyPenaltyNeedsUse;
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

@@ -1713,6 +1713,12 @@ Int ThingTemplate::calcTimeToBuild( const Player* player) const
 	// Adjust build time based on energy supply.
 
 	Real EnergyPercent = player->getEnergy()->getEnergySupplyRatio();	//I'm at 80% Energy
+#if RTS_ZEROHOUR
+	// Tiberium Project @feature (09.16) with TiberiumGameData LowEnergyPenaltyNeedsUse, a player who uses no power is not
+	// short of it (the ratio gives 0 for 0 of 0, while Energy::hasSufficientPower says enough)
+	if( TheGlobalData->m_lowEnergyPenaltyNeedsUse && player->getEnergy()->getConsumption() == 0 )
+		EnergyPercent = 1.0f;
+#endif
 	if (EnergyPercent > 1.0f)
 		EnergyPercent = 1.0f;	// getEnergySupplyRatio() returns a true ratio, but we don't care about excess.
 	Real EnergyShort = 1.0f - EnergyPercent;					//so I am 20% short
