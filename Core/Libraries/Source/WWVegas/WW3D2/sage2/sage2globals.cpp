@@ -177,6 +177,10 @@ namespace
 
 	bool s_linearLights = false;		// Sage2LinearLights
 	std::string s_macroName = "tsnoiseurb";	// Sage2TerrainMacro, empty for none
+	// Tiberium Project @feature C&C4's cloud shadows: a repeat every 660 by 660, -0.04 and 0 of one a second (its Weather.xml)
+	float s_cloudScale[2] = { 1.0f / 660.0f, 1.0f / 660.0f };
+	float s_cloudOffset[2] = { -0.04f, 0.0f };
+	std::string s_cloudTexture;		// the map's own cloud texture, lower case, no extension; empty: tscloudmed
 
 	// a light colour (display values, as the map stores it) as the effects take it
 	void Light_Color(float v[3])
@@ -221,7 +225,11 @@ namespace
 			case SAGE2_BIND_TEXTURE_SCROLL_NOD: effect.Set_Texture(i, Texture_Or("nod_scroll", s_white)); return true;
 			case SAGE2_BIND_TEXTURE_BUFF_HEXGRID: effect.Set_Texture(i, Texture_Or("buff_hexgrid", s_black)); return true;
 			case SAGE2_BIND_TEXTURE_BUFF_SHIELDRAMP: effect.Set_Texture(i, Texture_Or("buff_shieldramp", s_black)); return true;
-			case SAGE2_BIND_TEXTURE_CLOUD: effect.Set_Texture(i, Texture_Or("tscloudmed", s_white)); return true;
+			case SAGE2_BIND_TEXTURE_CLOUD:
+				// Tiberium Project @feature the map's own cloud texture (C&C4's EnvironmentData Cloud), else TSCloudMed
+				effect.Set_Texture(i, s_cloudTexture.empty() ? Texture_Or("tscloudmed", s_white)
+					: Texture_Or(s_cloudTexture.c_str(), Texture_Or("tscloudmed", s_white)));
+				return true;
 			case SAGE2_BIND_TEXTURE_MACRO: effect.Set_Texture(i, s_macroName.empty() ? s_white : Texture_Or(s_macroName.c_str(), s_white)); return true;
 			case SAGE2_BIND_TEXTURE_SHADOW_MAP: effect.Set_Texture(i, Sage2ShadowClass::Is_Available() ? Sage2ShadowClass::Get_Texture() : s_white); return true;
 			case SAGE2_BIND_TEXTURE_TOP_VIEW: effect.Set_Texture(i, Sage2TopViewClass::Is_Available() ? Sage2TopViewClass::Get_Texture() : s_clear); return true;
@@ -793,14 +801,20 @@ void Sage2GlobalsClass::Apply(Sage2EffectClass& effect, const Sage2DrawState& dr
 				effect.Set_Float(i, v, 4);
 				break;
 			case SAGE2_BIND_CLOUD_MULTIPLIER:
-				// C&C4's cloud layer: the texture repeats about every 1600 world units
-				v[0] = v[1] = 1.0f / 1600.0f; v[2] = v[3] = 0.0f;
+				// Tiberium Project @tweak C&C4's cloud layer: the texture repeats every CloudTextureSize world units (C&C4's
+				// Weather asset; it had been one every 1600). Its z terms (the cloud's place by height) are C&C4's engine's
+				// and not read: none, as Zero Hour's flat cloud layer
+				v[0] = s_cloudScale[0]; v[1] = s_cloudScale[1]; v[2] = v[3] = 0.0f;
 				effect.Set_Float(i, v, 4);
 				break;
 			case SAGE2_BIND_CLOUD_OFFSET:
 			{
-				float t = WW3D::Get_Sync_Time() * 0.001f;
-				v[0] = t * 0.0035f; v[1] = t * 0.0015f;
+				// Tiberium Project @tweak the drift, CloudOffsetPerSecond of a repeat a second (C&C4's Weather asset; it
+				// had been 0.0035 and 0.0015), kept within a repeat so the coordinates stay exact
+				const float t = WW3D::Get_Sync_Time() * 0.001f;
+				v[0] = fmodf(t * s_cloudOffset[0], 1.0f);
+				v[1] = fmodf(t * s_cloudOffset[1], 1.0f);
+				v[2] = v[3] = 0.0f;
 				effect.Set_Float(i, v, 4);
 				break;
 			}
@@ -855,6 +869,30 @@ void Sage2GlobalsClass::Set_Linear_Lights(bool linear)
 bool Sage2GlobalsClass::Get_Linear_Lights() { return s_linearLights; }
 
 //-------------------------------------------------------------------------------------------------
+void Sage2GlobalsClass::Set_Clouds(float sizeX, float sizeY, float offsetX, float offsetY, const char* texture)
+{
+	// Tiberium Project @feature C&C4's cloud shadows (see sage2globals.h); a size of 1 or less keeps the last
+	const float scaleX = sizeX > 1.0f ? 1.0f / sizeX : s_cloudScale[0];
+	const float scaleY = sizeY > 1.0f ? 1.0f / sizeY : s_cloudScale[1];
+	std::string name;
+	if (texture != nullptr)
+		for (const char* c = texture; *c != '\0'; ++c)
+			name += (char)((*c >= 'A' && *c <= 'Z') ? *c + ('a' - 'A') : *c);
+	const size_t dot = name.rfind('.');
+	if (dot != std::string::npos && (name.compare(dot, std::string::npos, ".dds") == 0 || name.compare(dot, std::string::npos, ".tga") == 0))
+		name.erase(dot);
+	if (scaleX == s_cloudScale[0] && scaleY == s_cloudScale[1] && offsetX == s_cloudOffset[0] && offsetY == s_cloudOffset[1]
+		&& name == s_cloudTexture)
+		return;
+	s_cloudScale[0] = scaleX;
+	s_cloudScale[1] = scaleY;
+	s_cloudOffset[0] = offsetX;
+	s_cloudOffset[1] = offsetY;
+	s_cloudTexture = name;
+	Sage2_Log("globals: clouds %s, a repeat every %.0f by %.0f, drifting %.3f, %.3f of one a second",
+		name.empty() ? "tscloudmed" : name.c_str(), 1.0f / scaleX, 1.0f / scaleY, offsetX, offsetY);
+}
+
 void Sage2GlobalsClass::Set_Macro_Texture(const char* name)
 {
 	s_macroName.clear();

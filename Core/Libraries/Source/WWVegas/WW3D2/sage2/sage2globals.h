@@ -200,6 +200,11 @@ public:
 	/// repetition of its textures across wide fields. Every RA3 and C&C4 skirmish map names
 	/// TSNoiseUrb (EnvironmentData); "none" leaves the ground as it is.
 	static void Set_Macro_Texture(const char* name);
+	/// Tiberium Project @feature C&C4's cloud shadows (its Weather asset's Cloud): the cloud texture repeats every
+	/// sizeX by sizeY world units and drifts offsetX, offsetY of a repeat a second (C&C4's Weather.xml: 660 by 660,
+	/// -0.04 and 0; a map's own Weather may set another drift). texture: the map's own cloud texture (empty, or one
+	/// that cannot be loaded: TSCloudMed). Read by C&C4's terrain and object effects.
+	static void Set_Clouds(float sizeX, float sizeY, float offsetX, float offsetY, const char* texture);
 	static bool Get_Linear_Lights();
 
 	/// Releases the stand-in textures (before the device goes away).

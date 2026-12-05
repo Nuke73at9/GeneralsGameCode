@@ -71,6 +71,14 @@ class WeatherSetting : public Overridable
 		// effects C&C4 plays in one weather only (its TerrainScorch nuggets' Weather) go by it. NORMAL unless a map's
 		// map.ini says otherwise
 		AsciiString m_weatherType;
+		// Tiberium Project @feature C&C4's cloud shadows (its Weather asset's Cloud): the cloud texture repeats every
+		// CloudTextureSize world units and drifts CloudOffsetPerSecond of a repeat a second. C&C4's Weather.xml gives
+		// 660 by 660 and -0.04, 0; a map's overrides.xml may set its own drift. Drawn by the C&C4 renderer's terrain and
+		// objects only (Zero Hour's own cloud layer keeps its own). CloudTexture: the map's own (its EnvironmentData
+		// Cloud; empty: TSCloudMed, as most of C&C4's maps name)
+		Coord2D	m_cloudTextureSize;
+		Coord2D	m_cloudOffsetPerSecond;
+		AsciiString m_cloudTexture;
 
 	public:
 		WeatherSetting()
@@ -99,6 +107,9 @@ class WeatherSetting : public Overridable
 			m_particleRandomDirection.zero();
 			m_particleStretch=1.0f;
 			m_weatherType="NORMAL";	// Tiberium Project @feature the map's weather by C&C4's name
+			// Tiberium Project @feature C&C4's cloud shadows: its Weather.xml's own
+			m_cloudTextureSize.x=660.0f;	m_cloudTextureSize.y=660.0f;
+			m_cloudOffsetPerSecond.x=-0.04f;	m_cloudOffsetPerSecond.y=0.0f;
 		}
 
 		static const FieldParse m_weatherSettingFieldParseTable[];		///< the parse table for INI definition

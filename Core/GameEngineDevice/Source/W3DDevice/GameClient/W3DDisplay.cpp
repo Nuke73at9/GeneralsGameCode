@@ -67,6 +67,7 @@ static void drawFramerateBar();
 #include "GameClient/GraphDraw.h"
 #include "GameClient/Line2D.h"
 #include "GameClient/Mouse.h"
+#include "GameClient/Snow.h"	// Tiberium Project @feature C&C4's cloud shadows (the Weather settings)
 #include "GameClient/GlobalLanguage.h"
 #include "GameClient/Water.h"
 
@@ -2803,6 +2804,12 @@ static void feedSceneLights()
 		toLight[i][2] = -light.lightPos.z;
 	}
 	Sage2GlobalsClass::Set_Scene_Lights(ambient, diffuse, toLight, count);
+	// Tiberium Project @feature C&C4's cloud shadows: the map's Weather (its map.ini, else Weather.ini) gives the
+	// cloud layer's size and drift
+	if (TheWeatherSetting != nullptr)
+		Sage2GlobalsClass::Set_Clouds(TheWeatherSetting->m_cloudTextureSize.x, TheWeatherSetting->m_cloudTextureSize.y,
+			TheWeatherSetting->m_cloudOffsetPerSecond.x, TheWeatherSetting->m_cloudOffsetPerSecond.y,
+			TheWeatherSetting->m_cloudTexture.str());
 }
 
 // W3DDisplay::renderShadowMap ================================================

@@ -140,6 +140,10 @@ const FieldParse WeatherSetting::m_weatherSettingFieldParseTable[] =
 	{ "ParticleRandomDirection",				INI::parseCoord3D,nullptr,		offsetof( WeatherSetting, m_particleRandomDirection ) },
 	{ "ParticleStretch",						INI::parseReal,nullptr,			offsetof( WeatherSetting, m_particleStretch ) },
 	{ "WeatherType",							INI::parseAsciiString,nullptr,	offsetof( WeatherSetting, m_weatherType ) },	// Tiberium Project @feature
+	// Tiberium Project @feature C&C4's cloud shadows (its Weather asset's Cloud)
+	{ "CloudTextureSize",					INI::parseCoord2D,nullptr,		offsetof( WeatherSetting, m_cloudTextureSize ) },
+	{ "CloudOffsetPerSecond",				INI::parseCoord2D,nullptr,		offsetof( WeatherSetting, m_cloudOffsetPerSecond ) },
+	{ "CloudTexture",						INI::parseAsciiString,nullptr,	offsetof( WeatherSetting, m_cloudTexture ) },
 	{ nullptr, nullptr, nullptr, 0 },
 };
 
