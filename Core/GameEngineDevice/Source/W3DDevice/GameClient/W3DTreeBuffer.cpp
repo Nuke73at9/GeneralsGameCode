@@ -1248,7 +1248,10 @@ void W3DTreeBuffer::allocateTreeBuffers()
 #ifdef RTS_RENDERER_D3D9
 	// Tiberium Project @feature the same shader as vs_3_0, so the fixed-function shaders can draw the trees'
 	// texture stages after it (they cannot follow a vs_1_1 shader); without it they stay fixed-function
-	DX8Wrapper::_Get_D3D_Device8()->Set_Vertex_Shader_Substitute(m_dwTreeVertexShader, IDirect3DDevice8::SUBSTITUTE_TREES);
+	// (Tiberium Project @feature 05.29 logged when the device refuses it: the trees then keep their light through a storm's
+	// flash, as with Zero Hour's own shader)
+	if (FAILED(DX8Wrapper::_Get_D3D_Device8()->Set_Vertex_Shader_Substitute(m_dwTreeVertexShader, IDirect3DDevice8::SUBSTITUTE_TREES)))
+		Sage2_Log("trees: the vs_3_0 trees shader was refused; Zero Hour's vs_1_1 shader draws the trees");
 #endif
 
 	hr = W3DShaderManager::LoadAndCreateD3DShader("shaders\\Trees.pso", &Declaration[0], 0, false, &m_dwTreePixelShader);
@@ -1802,6 +1805,13 @@ void W3DTreeBuffer::drawTrees(CameraClass * camera, RefRenderObjListIterator *pD
 			DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  32, &offset,  1 );
 			DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  33, &offset,  1 );
 		}
+#ifdef RTS_RENDERER_D3D9
+		// Tiberium Project @feature 05.29 c34 - the storm's flash on the trees (the vs_3_0 shader the fixed-function
+		// shaders draw them with adds it to their light, as the effects add it to their ambient); trees lit Zero Hour's
+		// way, and Zero Hour's own vs_1_1 shader, keep their light
+		Vector4 lightning(s_sage2TreeLight ? Sage2GlobalsClass::Get_Lightning() : 0.0f, 0, 0, 0);
+		DX8Wrapper::_Get_D3D_Device8()->SetVertexShaderConstant(  34, &lightning,  1 );
+#endif
 
 		DX8Wrapper::Set_Vertex_Shader(m_dwTreeVertexShader);
 #if 0

@@ -259,7 +259,7 @@ VSOut VSScreen(VSScreenIn v)
 // again as vs_3_0, with this vertex shader's outputs, so the emulation's pixel shader can draw the
 // trees' texture stages after it (a vs_1_1 shader goes only with the fixed-function pixel stage or
 // ps_1/ps_2). The registers the tree buffer sets: c4 to c7 the world-view-projection matrix (rows),
-// c8 no sway and c9 on the sway of each type, c32 and c33 the shroud's offset and scale. The
+// c8 no sway and c9 on the sway of each type, c32 and c33 the shroud's offset and scale, c34 the storm's flash. The
 // inputs as the adapter declares Direct3D 8's registers: v0 the position, v1 (blend weight) the
 // sway type, the darkening and the height of the tree's base, v2 (blend indices) the colour, v7
 // the texture coordinates.
@@ -267,6 +267,10 @@ float4 TreeMatrix[4] : register(c4);
 float4 TreeSway[24] : register(c8);
 float4 TreeShroudOffset : register(c32);
 float4 TreeShroudScale : register(c33);
+// Tiberium Project @feature 05.29 x: the storm's flash (W3DDisplay's lightning, which the effects add to their ambient),
+// added to the trees' light in linear light, as C&C4's tree effect has the ambient; 0 for none. (Until build_shaders.py
+// runs fxc again, patch_trees_vs.py writes this into fxc's earlier fixedfunction_trees_vs.h.)
+float4 TreeLightning : register(c34);
 
 struct VSTreeIn
 {
@@ -285,7 +289,12 @@ VSOut VSTrees(VSTreeIn v)
 	float4 swayed = float4(position.xyz + (position.z - v.Data.z) * sway.xyz, 1.0);
 	o.Position = float4(dot(swayed, TreeMatrix[0]), dot(swayed, TreeMatrix[1]), dot(swayed, TreeMatrix[2]),
 		dot(swayed, TreeMatrix[3]));
-	o.Diffuse = saturate(float4(v.Color.rgb * v.Data.y, v.Color.a));
+	// Tiberium Project @feature 05.29 the storm's flash: the vertex's light (on the display's curve, halved for the
+	// doubling blend, as the tree buffer lights it for the C&C4 look) to linear light, the flash added, and back
+	float3 light = v.Color.rgb;
+	if (TreeLightning.x > 0.0)
+		light = pow(pow(light * 2.0, 2.2) + TreeLightning.x, 1.0 / 2.2) * 0.5;
+	o.Diffuse = saturate(float4(light * v.Data.y, v.Color.a));
 	o.Specular = float4(0.0, 0.0, 0.0, 0.0);
 	o.Tex0 = float4(v.Tex.xy, 0.0, 1.0);
 	o.Tex1 = (position + TreeShroudOffset) * TreeShroudScale;
