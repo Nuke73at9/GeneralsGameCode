@@ -118,6 +118,10 @@ public:
 	/// what holds the structure itself up (its upgrade, power, being disabled, an enemy near), REINFORCE_WORKING if nothing
 	SquadReinforceStatus getHold() const;
 	static SquadReinforceUpdate *find( const Object *structure );
+	/// Tiberium Project @feature (12.16, the skirmish AI) how far from its edge a squad's middle must be, and how many squads
+	/// it reinforces at once (0: any number)
+	Real getReinforceRadius() const { return getSquadReinforceUpdateModuleData()->m_radius; }
+	Int getMaxSquads() const { return getSquadReinforceUpdateModuleData()->m_maxSquads; }
 
 private:
 	Bool isEnemyNear() const;

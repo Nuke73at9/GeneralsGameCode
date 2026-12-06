@@ -46,6 +46,7 @@
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "GameClient/ControlBar.h"
+#include "GameClient/TerrainVisual.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/AISkirmishPlayer.h"
 #include "GameLogic/AIStateMachine.h"
@@ -58,6 +59,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/SquadReinforceUpdate.h"
 #include "GameLogic/Module/SquadUpdate.h"
 #include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -92,6 +94,11 @@ namespace
 	const UnsignedInt BASE_PERIOD = 5 * LOGICFRAMES_PER_SECOND;	///< how often it looks over its base
 	const UnsignedInt BASE_STALL = 20 * LOGICFRAMES_PER_SECOND;	///< nothing begun for this long: its scripts have stalled
 	const UnsignedInt SUPERWEAPON_AFTER = 8 * 60 * LOGICFRAMES_PER_SECOND;	///< its superweapon not before this far into a match
+	const UnsignedInt FIGHTING = 3 * LOGICFRAMES_PER_SECOND;	///< Tiberium Project (12.16) a squad whose soldiers fired or were hurt this lately fights
+	// Tiberium Project (12.16) its squads' refills (Kane's Wrath's)
+	const UnsignedInt REFILL_GIVE_UP = 120 * LOGICFRAMES_PER_SECOND;	///< a squad not full again by now goes back to its duties ...
+	const UnsignedInt REFILL_RETRY = 45 * LOGICFRAMES_PER_SECOND;	///< ... and is not sent again before this
+	const Int REFILL_SQUADS = 3;		///< squads it has before it builds a structure to refill them
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
 	/// without a gun: Object::isAbleToAttack alone takes a dozer for one)
@@ -137,15 +144,84 @@ namespace
 		return TRUE;
 	}
 
+	/// whether a kind has a behavior module of that name
+	Bool hasBehavior( const ThingTemplate *tmpl, NameKeyType module )
+	{
+		const ModuleInfo &modules = tmpl->getBehaviorModuleInfo();
+		for( Int i = 0; i < modules.getCount(); ++i )
+			if( NAMEKEY( modules.getNthName( i ) ) == module )
+				return TRUE;
+		return FALSE;
+	}
+
 	/// Tiberium Project @bugfix (12.16) a squad's kind (Kane's Wrath's: SquadUpdate), armed through its soldiers
 	Bool isSquadTemplate( const ThingTemplate *tmpl )
 	{
 		static const NameKeyType squad = NAMEKEY( "SquadUpdate" );
-		const ModuleInfo &modules = tmpl->getBehaviorModuleInfo();
-		for( Int i = 0; i < modules.getCount(); ++i )
-			if( NAMEKEY( modules.getNthName( i ) ) == squad )
+		return hasBehavior( tmpl, squad );
+	}
+
+	/// Tiberium Project @bugfix (12.16) a squad whose soldiers fight, on their own or at the squad's target, while the squad
+	/// itself stands idle (measured: a worn squad fighting at home was taken for idle, sent off, and lost on the way)
+	Bool isSquadFighting( Object *unit )
+	{
+		SquadUpdate *su = SquadUpdate::getSquadUpdate( unit );
+		if( su == nullptr )
+			return FALSE;
+		if( su->isInCombat( FIGHTING ) )
+			return TRUE;
+		std::vector<Object *> soldiers;
+		su->getSoldiers( soldiers );
+		for( size_t i = 0; i < soldiers.size(); ++i )
+		{
+			AIUpdateInterface *ai = soldiers[i]->getAIUpdateInterface();
+			if( ai != nullptr && ai->isAttacking() )
 				return TRUE;
+		}
 		return FALSE;
+	}
+
+	/// Tiberium Project @feature (12.16) a kind of structure that brings squads' dead back (SquadReinforceUpdate)
+	Bool refillsSquads( const ThingTemplate *tmpl )
+	{
+		static const NameKeyType refill = NAMEKEY( "SquadReinforceUpdate" );
+		return hasBehavior( tmpl, refill );
+	}
+
+	/// Tiberium Project @feature (12.16) whether a squad stands by the structure that refills it (its middle well within
+	/// the structure's reach of its edge: its soldiers' middle moves as they stand)
+	Bool standsBy( const Object *squad, const Object *structure, const SquadReinforceUpdate *refiller )
+	{
+		const Real reach = refiller->getReinforceRadius() * 0.8f;
+		return ThePartitionManager->getDistanceSquared( structure, squad, FROM_BOUNDINGSPHERE_2D ) <= reach * reach;
+	}
+
+	/// Tiberium Project @feature (12.16) a squad sent to stand by the structure that refills it: halfway into its reach,
+	/// on the squad's side of it
+	void goRefill( Object *squad, const Object *structure, const SquadReinforceUpdate *refiller )
+	{
+		const Coord3D *from = structure->getPosition();
+		Real dx = squad->getPosition()->x - from->x;
+		Real dy = squad->getPosition()->y - from->y;
+		const Real len = WWMath::Sqrt( dx * dx + dy * dy );
+		if( len > 0.0f )
+		{
+			dx /= len;
+			dy /= len;
+		}
+		else
+		{
+			dx = 1.0f;
+			dy = 0.0f;
+		}
+		const Real out = structure->getGeometryInfo().getBoundingCircleRadius() + refiller->getReinforceRadius() * 0.5f;
+		Coord3D to;
+		to.x = from->x + dx * out;
+		to.y = from->y + dy * out;
+		to.z = TheTerrainLogic->getGroundHeight( to.x, to.y );
+		AIUpdateInterface *ai = squad->getAIUpdateInterface();
+		if( ai != nullptr )
+			ai->aiMoveToPosition( &to, CMD_FROM_AI );
 	}
 
 	/// Tiberium Project @bugfix (12.16) whether a unit of the AI's could fight a victim, after moving if need be; a squad
@@ -426,7 +502,7 @@ void AISkirmishPlayer::commandArmy()
 		// idle, or standing guard at home (where its scripts' teams wait between their orders): its to command
 		const StateID state = ai->getCurrentStateID();
 		const Bool guarding = home && ( state == AI_GUARD || state == AI_GUARD_RETALIATE ) && !ai->isAttacking();
-		if( !( ai->isIdle() || guarding ) || gathering.count( unit->getTeam() ) > 0 )
+		if( !( ai->isIdle() || guarding ) || isSquadFighting( unit ) || gathering.count( unit->getTeam() ) > 0 )
 		{
 			m_idleSince.erase( unit->getID() );
 			continue;
@@ -450,6 +526,9 @@ void AISkirmishPlayer::commandArmy()
 		else
 			++it;
 	}
+
+	// Tiberium Project (12.16) its squads short of soldiers: to a structure that refills them (no longer free for the rest)
+	refillSquads( base, muster.structures, freeHome, freeAfield, idleHome, now );
 
 	// the control nodes: its takers kept at their nodes, and new takers sent (they are no longer free for the rest)
 	takeNodes( base, freeHome, freeAfield, idleHome, now );
@@ -1199,7 +1278,8 @@ void AISkirmishPlayer::takeNodes( const Coord3D &base, std::vector<Object *> &fr
 		{
 			Object *unit = TheGameLogic->findObjectByID( it->second.units[u] );
 			AIUpdateInterface *ai = unit->getAIUpdateInterface();
-			if( ai != nullptr && ai->isIdle() && distanceSquared( *node->getPosition(), unit->getPosition() ) > radius * radius * 0.49f )
+			if( ai != nullptr && ai->isIdle() && !isSquadFighting( unit )
+					&& distanceSquared( *node->getPosition(), unit->getPosition() ) > radius * radius * 0.49f )
 			{
 				std::vector<Object *> one( 1, unit );
 				attackMove( one, *node->getPosition(), STANCE_GUARD );
@@ -1291,13 +1371,17 @@ void AISkirmishPlayer::commandBase()
 	if( now < m_nextBaseFrame || m_player == nullptr || !m_player->isPlayerActive() )
 		return;
 	m_nextBaseFrame = now + BASE_PERIOD;
+
+	// its structures by kind
+	Muster muster;
+	m_player->iterateObjects( musterOne, &muster );
+	// Tiberium Project (12.16) a structure that refills its squads, for any side whose data has them
+	buildForSquads( muster.soldiers, muster.structures, now );
 	const PlayerTemplate *side = m_player->getPlayerTemplate();
 	if( side == nullptr || side->getStartArrivalCount() == 0 )
 		return;
 
-	// its structures by kind, and whether its base is being built or waits on a request it can meet now
-	Muster muster;
-	m_player->iterateObjects( musterOne, &muster );
+	// whether its base is being built or waits on a request it can meet now
 	Bool busy = FALSE;
 	for( size_t i = 0; i < muster.structures.size() && !busy; ++i )
 		busy = muster.structures[i]->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION );
@@ -1368,4 +1452,247 @@ void AISkirmishPlayer::commandBase()
 	if( TiberiumTest::isActive() )
 		TiberiumTest::log( "frame %u: AI player %d's base: its scripts idle, it builds %s at %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
 			best->getTemplateName().str(), best->getLocation()->x, best->getLocation()->y );
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) its squads short of soldiers (Kane's Wrath's): one with nothing to do goes to the
+	nearest structure of its own that brings its dead back (SquadReinforceUpdate, which refills a squad standing by it),
+	at home when it lacks a soldier, afield when it has lost half of them or more, while it can pay for them and the
+	structure is working (not waiting on its upgrade or power, disabled, or with an enemy near). It stays there until it
+	is full; if its structure is lost, or it is not full in time, it goes back to its duties and is not sent again for a
+	while; one its scripts take into a team of theirs is theirs. A structure gets no more squads than it refills at once, and one more waiting. The squads on their way are
+	taken out of the units free for the rest. */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::refillSquads( const Coord3D &base, const std::vector<Object *> &structures, std::vector<Object *> &freeHome,
+	std::vector<Object *> &freeAfield, std::vector<Object *> &idleHome, UnsignedInt now )
+{
+	const Int playerIndex = (Int)m_player->getPlayerIndex();
+
+	// (its node takers are its node missions')
+	std::set<ObjectID> takers;
+	for( std::map<ObjectID, NodeMission>::const_iterator it = m_nodeMissions.begin(); it != m_nodeMissions.end(); ++it )
+		takers.insert( it->second.units.begin(), it->second.units.end() );
+
+	// the squads on their way, or being refilled: kept at it, or back to their duties
+	std::set<ObjectID> busy;
+	std::map<ObjectID, Int> serving;
+	for( std::map<ObjectID, RefillMission>::iterator it = m_refills.begin(); it != m_refills.end(); )
+	{
+		Object *squad = TheGameLogic->findObjectByID( it->first );
+		SquadUpdate *su = squad != nullptr && !squad->isEffectivelyDead() ? SquadUpdate::getSquadUpdate( squad ) : nullptr;
+		Object *structure = TheGameLogic->findObjectByID( it->second.structure );
+		SquadReinforceUpdate *refiller = structure != nullptr && !structure->isEffectivelyDead()
+			&& structure->getControllingPlayer() == m_player ? SquadReinforceUpdate::find( structure ) : nullptr;
+		const char *end = nullptr;
+		Bool wait = FALSE;
+		if( su == nullptr )
+			end = "lost";
+		else if( su->getStrength() >= su->getCapacity() )
+			end = "full again";
+		else if( ( squad->getTeam() != nullptr ? squad->getTeam()->getID() : TEAM_ID_INVALID ) != it->second.team )
+			end = "taken by its scripts";
+		else if( refiller == nullptr || !refiller->serves( squad ) )
+		{
+			end = "its structure is gone";
+			wait = TRUE;
+		}
+		else if( now - it->second.started >= REFILL_GIVE_UP )
+		{
+			end = "not full in time";
+			wait = TRUE;
+		}
+		if( end != nullptr )
+		{
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d's squad %u: %s (%d of %d, %s)", now, playerIndex, (UnsignedInt)it->first, end,
+					su != nullptr ? su->getStrength() : 0, su != nullptr ? su->getCapacity() : 0,
+					su != nullptr ? SquadUpdate::getReinforceStatusName( su->getReinforceStatus() ) : "-" );
+			if( wait )
+				m_refillRetry[ it->first ] = now + REFILL_RETRY;
+			m_refills.erase( it++ );
+			continue;
+		}
+		// (one that stopped short of its structure goes on to it)
+		AIUpdateInterface *ai = squad->getAIUpdateInterface();
+		if( ai != nullptr && ai->isIdle() && !isSquadFighting( squad ) && !standsBy( squad, structure, refiller ) )
+			goRefill( squad, structure, refiller );
+		busy.insert( it->first );
+		++serving[ it->second.structure ];
+		++it;
+	}
+	for( std::map<ObjectID, UnsignedInt>::iterator it = m_refillRetry.begin(); it != m_refillRetry.end(); )
+	{
+		if( now >= it->second || TheGameLogic->findObjectByID( it->first ) == nullptr )
+			m_refillRetry.erase( it++ );
+		else
+			++it;
+	}
+
+	// its structures that refill squads and are working
+	std::vector<Object *> refillers;
+	for( size_t i = 0; i < structures.size(); ++i )
+	{
+		SquadReinforceUpdate *refiller = SquadReinforceUpdate::find( structures[i] );
+		if( refiller != nullptr && refiller->getHold() == REINFORCE_WORKING )
+			refillers.push_back( structures[i] );
+	}
+
+	// a squad short of soldiers, with nothing to do: to the nearest of them that serves it and has room
+	std::vector<Object *> *pools[] = { &idleHome, &freeHome, &freeAfield };
+	const Int poolCount = (Int)( sizeof( pools ) / sizeof( pools[0] ) );
+	const Int money = (Int)m_player->getMoney()->countMoney();
+	Int committed = 0;
+	std::set<ObjectID> looked;
+	for( Int p = 0; p < poolCount && !refillers.empty(); ++p )
+	{
+		for( size_t i = 0; i < pools[p]->size(); ++i )
+		{
+			Object *squad = (*pools[p])[i];
+			if( !looked.insert( squad->getID() ).second || busy.count( squad->getID() ) > 0 || takers.count( squad->getID() ) > 0
+					|| m_refillRetry.count( squad->getID() ) > 0 )
+				continue;
+			SquadUpdate *su = SquadUpdate::getSquadUpdate( squad );
+			if( su == nullptr || !su->isReinforceable() )
+				continue;
+			const Int strength = su->getStrength();
+			const Int capacity = su->getCapacity();
+			const Bool home = distanceSquared( base, squad->getPosition() ) <= HOME * HOME;
+			if( strength >= capacity || ( !home && strength * 2 > capacity ) )
+				continue;
+			const Int cost = ( capacity - strength ) * su->getReinforceCost( m_player );
+			if( committed + cost > money )
+				continue;
+			Object *best = nullptr;
+			Real bestDistance = 0.0f;
+			for( size_t k = 0; k < refillers.size(); ++k )
+			{
+				SquadReinforceUpdate *refiller = SquadReinforceUpdate::find( refillers[k] );
+				const Int room = refiller->getMaxSquads() > 0 ? refiller->getMaxSquads() + 1 : 4;
+				if( !refiller->serves( squad ) || serving[ refillers[k]->getID() ] >= room )
+					continue;
+				const Real d = distanceSquared( *refillers[k]->getPosition(), squad->getPosition() );
+				if( best == nullptr || d < bestDistance )
+				{
+					best = refillers[k];
+					bestDistance = d;
+				}
+			}
+			if( best == nullptr )
+				continue;
+			goRefill( squad, best, SquadReinforceUpdate::find( best ) );
+			RefillMission mission;
+			mission.structure = best->getID();
+			mission.started = now;
+			mission.team = squad->getTeam() != nullptr ? squad->getTeam()->getID() : TEAM_ID_INVALID;
+			m_refills[ squad->getID() ] = mission;
+			busy.insert( squad->getID() );
+			++serving[ best->getID() ];
+			committed += cost;
+			m_idleSince.erase( squad->getID() );
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d sends its %s %u (%d of %d, %s) to be refilled at its %s at %.0f %.0f", now, playerIndex,
+					squad->getTemplate()->getName().str(), (UnsignedInt)squad->getID(), strength, capacity, home ? "at home" : "afield",
+					best->getTemplate()->getName().str(), best->getPosition()->x, best->getPosition()->y );
+		}
+	}
+
+	// the squads on their way are not free for the rest
+	for( Int p = 0; p < poolCount && !busy.empty(); ++p )
+	{
+		std::vector<Object *> kept;
+		for( size_t i = 0; i < pools[p]->size(); ++i )
+			if( busy.count( (*pools[p])[i]->getID() ) == 0 )
+				kept.push_back( (*pools[p])[i] );
+		pools[p]->swap( kept );
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) a structure that refills its squads (SquadReinforceUpdate), when it has squads that
+	could be refilled and has none of those structures, standing, being built or asked for: the first its builder can
+	put up and it can afford, on rings round its base's middle where it may build and it is safe, asked of its base
+	builder as its scripts ask (a priority entry of its build list, built once, rebuilt if lost, as theirs are). Its
+	data decides: Zero Hour's own sides have no squads, nor such structures. */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::buildForSquads( const std::vector<Object *> &soldiers, const std::vector<Object *> &structures, UnsignedInt now )
+{
+	Int squads = 0;
+	for( size_t i = 0; i < soldiers.size(); ++i )
+	{
+		SquadUpdate *su = SquadUpdate::getSquadUpdate( soldiers[i] );
+		if( su != nullptr && su->isReinforceable() )
+			++squads;
+	}
+	if( squads < REFILL_SQUADS )
+		return;
+	for( size_t i = 0; i < structures.size(); ++i )
+		if( SquadReinforceUpdate::find( structures[i] ) != nullptr )
+			return;
+	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr; info = info->getNext() )
+	{
+		const ThingTemplate *plan = TheThingFactory->findTemplate( info->getTemplateName() );
+		if( plan != nullptr && refillsSquads( plan )
+				&& ( TheGameLogic->findObjectByID( info->getObjectID() ) != nullptr || info->isPriorityBuild() ) )
+			return;
+	}
+
+	// what its builder can put up that refills squads
+	Coord3D center;
+	if( !getCommandBase( &center ) )
+	{
+		if( structures.empty() )
+			return;
+		center = *structures.front()->getPosition();
+	}
+	Object *dozer = findDozer( &center );
+	const CommandSet *set = dozer != nullptr && TheControlBar != nullptr ? TheControlBar->findCommandSet( dozer->getCommandSetString() ) : nullptr;
+	if( set == nullptr )
+		return;
+	const CommandSet *pages[ ControlBar::MAX_COMMAND_SET_PAGES ];
+	const Int pageCount = TheControlBar->getCommandSetPages( set, pages, ControlBar::MAX_COMMAND_SET_PAGES );
+	const Int money = (Int)m_player->getMoney()->countMoney();
+	const ThingTemplate *plan = nullptr;
+	for( Int b = 0; b < MAX_COMMANDS_PER_SET * pageCount && plan == nullptr; ++b )
+	{
+		const CommandButton *button = pages[ b / MAX_COMMANDS_PER_SET ]->getCommandButton( b % MAX_COMMANDS_PER_SET );
+		if( button == nullptr || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT || button->getThingTemplate() == nullptr )
+			continue;
+		const ThingTemplate *kind = button->getThingTemplate();
+		if( refillsSquads( kind ) && TheBuildAssistant->canMakeUnit( dozer, kind ) == CANMAKE_OK
+				&& money >= kind->calcCostToBuild( m_player ) + RESERVE )
+			plan = kind;
+	}
+	if( plan == nullptr )
+		return;
+
+	// where: on rings round its base's middle, the first place it may build on that is safe
+	const Real angle = plan->getPlacementViewAngle();
+	const Real step = 2.0f * plan->getTemplateGeometryInfo().getBoundingCircleRadius() + 30.0f;
+	Coord3D at;
+	Bool found = FALSE;
+	for( Int ring = 2; ring <= 8 && !found; ++ring )
+	{
+		const Int spots = 6 * ring;
+		for( Int k = 0; k < spots && !found; ++k )
+		{
+			const Real a = 2.0f * PI * (Real)k / (Real)spots;
+			at.x = center.x + ring * step * WWMath::CosTrig( a );
+			at.y = center.y + ring * step * WWMath::SinTrig( a );
+			at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+			found = TheBuildAssistant->isLocationLegalToBuild( &at, plan, angle,
+				BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player ) == LBC_OK
+				&& isLocationSafe( &at, plan );
+		}
+	}
+	// (isLocationLegalToBuild shows where it would build, as for a player placing a building: none of it is the AI's to show)
+	if( TheTerrainVisual != nullptr )
+		TheTerrainVisual->removeAllBibs();
+	if( !found )
+		return;
+	// (a build list's place is on the ground: its builder adds the ground's height)
+	at.z = 0.0f;
+	m_player->addToPriorityBuildList( plan->getName(), &at, angle );
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI player %d's base: for its %d squads, it builds %s at %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
+			squads, plan->getName().str(), at.x, at.y );
 }

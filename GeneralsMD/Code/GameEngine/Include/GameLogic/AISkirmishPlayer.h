@@ -144,6 +144,19 @@ protected:
 	UnsignedInt m_baseBusySince;		///< when its base was last being built or waiting on a request of its scripts
 	void takeNodes( const Coord3D &base, std::vector<Object *> &freeHome, std::vector<Object *> &freeAfield,
 		std::vector<Object *> &idleHome, UnsignedInt now );
+	// Tiberium Project @feature (12.16) its squads short of soldiers (Kane's Wrath's), sent to a structure of its own that
+	// brings their dead back (SquadReinforceUpdate); such a structure built for them when it has none
+	struct RefillMission
+	{
+		ObjectID structure;
+		UnsignedInt started;
+		UnsignedInt team;			///< (TeamID) its team when sent: a script that takes it into another has a use for it
+	};
+	std::map<ObjectID, RefillMission> m_refills;		///< each squad on its way to (or at) the structure refilling it
+	std::map<ObjectID, UnsignedInt> m_refillRetry;	///< a squad whose refill failed: when it may go again
+	void refillSquads( const Coord3D &base, const std::vector<Object *> &structures, std::vector<Object *> &freeHome,
+		std::vector<Object *> &freeAfield, std::vector<Object *> &idleHome, UnsignedInt now );
+	void buildForSquads( const std::vector<Object *> &soldiers, const std::vector<Object *> &structures, UnsignedInt now );
 
 protected:
 	Int m_curFrontBaseDefense; // First is 0.

@@ -1242,7 +1242,8 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 4;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base
+	XferVersion currentVersion = 5;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	// 5 its squads' refills
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1364,6 +1365,55 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &losses.retry );
 			if( xfer->getXferMode() == XFER_LOAD )
 				m_nodeLosses[node] = losses;
+		}
+	}
+	// Tiberium Project (12.16) its squads' refills
+	if( version >= 5 )
+	{
+		UnsignedInt count = (UnsignedInt)m_refills.size();
+		xfer->xferUnsignedInt( &count );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_refills.clear();
+		std::map<ObjectID, RefillMission>::iterator it = m_refills.begin();
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			ObjectID squad = INVALID_ID;
+			RefillMission mission;
+			mission.structure = INVALID_ID;
+			mission.started = 0;
+			mission.team = 0;
+			if( xfer->getXferMode() != XFER_LOAD )
+			{
+				squad = it->first;
+				mission = it->second;
+				++it;
+			}
+			xfer->xferObjectID( &squad );
+			xfer->xferObjectID( &mission.structure );
+			xfer->xferUnsignedInt( &mission.started );
+			xfer->xferUnsignedInt( &mission.team );
+			if( xfer->getXferMode() == XFER_LOAD )
+				m_refills[squad] = mission;
+		}
+		UnsignedInt retries = (UnsignedInt)m_refillRetry.size();
+		xfer->xferUnsignedInt( &retries );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_refillRetry.clear();
+		std::map<ObjectID, UnsignedInt>::iterator rt = m_refillRetry.begin();
+		for( UnsignedInt i = 0; i < retries; ++i )
+		{
+			ObjectID squad = INVALID_ID;
+			UnsignedInt when = 0;
+			if( xfer->getXferMode() != XFER_LOAD )
+			{
+				squad = rt->first;
+				when = rt->second;
+				++rt;
+			}
+			xfer->xferObjectID( &squad );
+			xfer->xferUnsignedInt( &when );
+			if( xfer->getXferMode() == XFER_LOAD )
+				m_refillRetry[squad] = when;
 		}
 	}
 

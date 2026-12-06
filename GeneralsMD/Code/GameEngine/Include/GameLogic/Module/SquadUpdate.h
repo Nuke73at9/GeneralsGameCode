@@ -179,13 +179,14 @@ public:
 	SquadReinforceStatus getReinforceStatus() const;
 	Real getReinforceProgress() const;					///< 0 to 1 of the next soldier (0 when none is on the way)
 	ObjectID getReinforcer() const;								///< the structure reinforcing it now, or INVALID_ID
+	/// Tiberium Project @feature reinforcement: whether any of its soldiers fought or was hurt in the last 'window' frames
+	/// (also the skirmish AI's, 12.16: a squad whose soldiers fight while it stands is not idle)
+	Bool isInCombat( UnsignedInt window ) const;
 	static const char *getReinforceStatusName( SquadReinforceStatus s );
 
 private:
 	/// where place k is with the squad's middle at 'center', the formation facing (c, s)
 	Coord3D placeAt( Int k, const Coord3D &center, Real c, Real s ) const;
-	/// Tiberium Project @feature reinforcement: whether any of its soldiers fought or was hurt in the last 'window' frames
-	Bool isInCombat( UnsignedInt window ) const;
 	/// one of its dead made again beside the others, with its rank, its upgrades and its powers' timers (null: none could be)
 	Object *reinforceOne();
 
