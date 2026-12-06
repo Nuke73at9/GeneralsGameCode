@@ -38,6 +38,7 @@
 class BuildListInfo;
 class SpecialPowerTemplate;
 class Team;
+class ThingTemplate;
 
 
 /**
@@ -163,6 +164,12 @@ protected:
 	// Tiberium Project @feature (12.16) another factory when its money piles up (a side with a Tiberium start)
 	void buildForSurplus( const std::vector<Object *> &structures, Int dozers, UnsignedInt now );
 	UnsignedInt m_richSince;		///< since when its money has stayed over the surplus (0: it has not)
+public:
+	/// Tiberium Project @feature (12.16) the Crawler a skirmish AI calls next (its start's after a loss, or its Crawler
+	/// power's): the class whose fighting units are worth most against its enemy's army, by its difficulty as its factories
+	/// pick (TiberiumStart asks); -1 where it cannot weigh them, its caller's own pick then
+	static Int chooseCrawler( Player *player, const std::vector<const ThingTemplate *> &crawlers );
+protected:
 	// Tiberium Project @feature (12.16) its fights afield, by C&C4's unit managers' rules (a side with a Tiberium start):
 	// what is losing falls back, its injured come home, what would die before long is decommissioned
 	void commandFights( const Coord3D &base, const std::vector<Object *> &soldiers, const std::vector<Object *> &structures,

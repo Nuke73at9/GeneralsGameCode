@@ -2626,3 +2626,113 @@ void AISkirmishPlayer::commandFights( const Coord3D &base, const std::vector<Obj
 			++it;
 	}
 }
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) the Crawler a skirmish AI calls next (its start's after a loss, or Kane's Wrath's
+	Crawler power's): the class whose fighting units, those it can build now (its own command set's and its deployed
+	form's), are worth most against its enemy's army, the best of each counting, picked by its difficulty as its factories
+	pick their units (hard near the best, medium the better half; easy as before, at random). -1 where it cannot weigh
+	them (no enemy army, every class alike): the caller's own pick then. C&C4's own AI keeps its personality's class; the
+	port's changes it as it redeploys (custom) */
+//----------------------------------------------------------------------------------------------------------
+Int AISkirmishPlayer::chooseCrawler( Player *player, const std::vector<const ThingTemplate *> &crawlers )
+{
+	if( player == nullptr || !player->isSkirmishAIPlayer() || crawlers.size() < 2 || TheControlBar == nullptr
+			|| TheThingFactory == nullptr )
+		return -1;
+	const GameDifficulty difficulty = player->getPlayerDifficulty();
+	if( difficulty == DIFFICULTY_EASY )
+		return -1;
+	EnemyArmy army;
+	weighEnemyArmy( player, player->getCurrentEnemy(), &army );
+	if( army.worth <= 0.0f )
+		return -1;
+	static const NameKeyType replaceKey = NAMEKEY( "ReplaceSelfUpdate" );
+	std::vector<Real> worth( crawlers.size(), -1.0f );
+	std::vector<const ThingTemplate *> best( crawlers.size(), nullptr );
+	for( size_t c = 0; c < crawlers.size(); ++c )
+	{
+		if( crawlers[c] == nullptr )
+			continue;
+		std::vector<const ThingTemplate *> forms( 1, crawlers[c] );
+		const ModuleInfo &modules = crawlers[c]->getBehaviorModuleInfo();
+		for( Int i = 0; i < modules.getCount(); ++i )
+		{
+			if( NAMEKEY( modules.getNthName( i ) ) != replaceKey )
+				continue;
+			const ReplaceSelfUpdateModuleData *d = (const ReplaceSelfUpdateModuleData *)modules.getNthData( i );
+			const ThingTemplate *into = d != nullptr ? TheThingFactory->findTemplate( d->m_replacementName ) : nullptr;
+			if( into != nullptr && std::find( forms.begin(), forms.end(), into ) == forms.end() )
+				forms.push_back( into );
+		}
+		for( size_t f = 0; f < forms.size(); ++f )
+		{
+			const CommandSet *set = TheControlBar->findCommandSet( forms[f]->friend_getCommandSetString() );
+			if( set == nullptr )
+				continue;
+			const CommandSet *pages[ ControlBar::MAX_COMMAND_SET_PAGES ];
+			const Int pageCount = TheControlBar->getCommandSetPages( set, pages, ControlBar::MAX_COMMAND_SET_PAGES );
+			for( Int b = 0; b < MAX_COMMANDS_PER_SET * pageCount; ++b )
+			{
+				const CommandButton *button = pages[ b / MAX_COMMANDS_PER_SET ]->getCommandButton( b % MAX_COMMANDS_PER_SET );
+				if( button == nullptr || button->getCommandType() != GUI_COMMAND_UNIT_BUILD || button->getThingTemplate() == nullptr )
+					continue;
+				// (what it can build now: not one whose tier it has yet to buy)
+				if( ( button->getOptions() & NEED_UPGRADE ) && button->getUpgradeTemplate() != nullptr
+						&& !player->hasUpgradeComplete( button->getUpgradeTemplate() ) )
+					continue;
+				const ThingTemplate *unit = button->getThingTemplate();
+				if( unit->isKindOf( KINDOF_DOZER ) || unit->isKindOf( KINDOF_HARVESTER ) || unit->isKindOf( KINDOF_STRUCTURE )
+					|| ( !unit->canPossiblyHaveAnyWeapon() && !isSquadTemplate( unit ) ) )
+					continue;
+				const Real w = worthAgainst( unit, army, player );
+				if( w > worth[c] )
+				{
+					worth[c] = w;
+					best[c] = unit;
+				}
+			}
+		}
+	}
+	Real lo = 0.0f, hi = 0.0f;
+	Bool any = FALSE;
+	for( size_t c = 0; c < crawlers.size(); ++c )
+	{
+		if( worth[c] < 0.0f )
+			continue;
+		lo = any ? min( lo, worth[c] ) : worth[c];
+		hi = any ? max( hi, worth[c] ) : worth[c];
+		any = TRUE;
+	}
+	if( !any || hi <= lo || hi - lo <= 0.001f * hi )
+		return -1;
+	Real target;
+	if( difficulty == DIFFICULTY_HARD )
+	{
+		// (four even draws summed: near enough a normal spread, its deviation made 0.25)
+		Real sum = 0.0f;
+		for( Int d = 0; d < 4; ++d )
+			sum += GameLogicRandomValueReal( 0.0f, 1.0f );
+		target = 1.0f - WWMath::Fabs( ( sum - 2.0f ) * 0.433f );
+	}
+	else
+		target = GameLogicRandomValueReal( 0.5f, 1.0f );
+	Int choice = -1;
+	Real gap = 2.0f;
+	for( size_t c = 0; c < crawlers.size(); ++c )
+	{
+		if( worth[c] < 0.0f )
+			continue;
+		const Real g = WWMath::Fabs( ( worth[c] - lo ) / ( hi - lo ) - target );
+		if( g < gap )
+		{
+			gap = g;
+			choice = (Int)c;
+		}
+	}
+	if( TiberiumTest::isActive() && choice >= 0 )
+		TiberiumTest::log( "frame %u: AI player %d calls %s (of %d classes, its best unit %s, its worth against the enemy %.2f between the worst and the best)",
+			TheGameLogic->getFrame(), (Int)player->getPlayerIndex(), crawlers[choice]->getName().str(), (Int)crawlers.size(),
+			best[choice] != nullptr ? best[choice]->getName().str() : "none", ( worth[choice] - lo ) / ( hi - lo ) );
+	return choice;
+}

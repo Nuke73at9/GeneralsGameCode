@@ -41,6 +41,7 @@
 #include "GameClient/Eva.h"	// Tiberium Project (14.03)
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
+#include "GameLogic/AISkirmishPlayer.h"	// Tiberium Project (12.16: the AI's next Crawler)
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -364,6 +365,17 @@ namespace
 		return count > 1 ? GameLogicRandomValue( 0, count - 1 ) : 0;
 	}
 
+	/// Tiberium Project @feature (12.16) the next Crawler of a computer player's: a skirmish AI's by its classes' worth
+	/// against its enemy (AISkirmishPlayer::chooseCrawler), else at random
+	Int aiChoice( Player *player, const PlayerTemplate *pt, Int list )
+	{
+		std::vector<const ThingTemplate *> crawlers;
+		for( Int i = 0; i < listCount( pt, list ); ++i )
+			crawlers.push_back( TheThingFactory != nullptr ? TheThingFactory->findTemplate( listName( pt, list, i ) ) : nullptr );
+		const Int choice = AISkirmishPlayer::chooseCrawler( player, crawlers );
+		return choice >= 0 ? choice : randomChoice( pt, list );
+	}
+
 	Bool isAI( const Player *player )
 	{
 		return player != nullptr && player->getPlayerType() == PLAYER_COMPUTER;
@@ -643,7 +655,7 @@ void TiberiumStart::update()
 			if( !e.crawler && isAI( player ) && redeploys( player ) && player->isPlayerActive() && now >= getRedeployFrame( player, LIST_START ) )
 			{
 				const Coord3D spot = findSpotNear( player, e.home );
-				pick( player, randomChoice( pt, LIST_START ), &spot, TRUE, LIST_START );
+				pick( player, aiChoice( player, pt, LIST_START ), &spot, TRUE, LIST_START );
 			}
 		}
 
@@ -693,7 +705,7 @@ void TiberiumStart::update()
 				{
 					const UnsignedInt ready = getRedeployFrame( player, LIST_POWER );
 					if( !e.powerCrawler && ready != 0 && now >= ready )
-						choice = randomChoice( pt, LIST_POWER );
+						choice = aiChoice( player, pt, LIST_POWER );
 				}
 				if( choice >= 0 )
 				{
