@@ -46,7 +46,10 @@
 // as it is). AREA (a unit with no weapons of its own, which never has a victim: C&C4's support aircraft, Kane's Wrath's
 // Steel Talons repair APC): where most of those the power is for are within its radius (the power's cursor's) about a
 // spot within the unit's sight: its allies in a fight (Allies:Yes) or its enemies, an enemy's structure
-// (Structures:Yes); at least MinTargets of them; a power aimed at nothing about the unit itself.
+// (Structures:Yes); at least MinTargets of them; a power aimed at nothing about the unit itself. MOVEMENT (Kane's
+// Wrath's SPECIAL_POWER_MOVEMENT: the Commando's jump jets, the Firehawk's stratofighter) on the unit's way somewhere
+// farther than MinimumCutoff (Kane's Wrath's own), out of a fight: at the spot toward where it goes, at most Range away
+// (0: there).
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -60,6 +63,7 @@
 //     Power = C4SP_SpecialPower_GDIStructureGToggleEMP TOGGLE Reach:120 Victim:No
 //     Power = C4SP_SpecialPower_GDIAircraftFArmorUp TOGGLE SelfDefense:0.1
 //     Power = C4SP_SpecialPower_NODAircraftJPurgeBuffs AREA MinTargets:1
+//     Power = KWSP_SpecialPower_GDICommandoJumpJet_Dispatch MOVEMENT MinimumCutoff:272 Range:408
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -82,6 +86,7 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_MANUAL_RELOAD,	///< Tiberium Project @feature (12.02) a clip reloaded sooner than it would be
 	AI_ABILITY_BURROW,			///< Tiberium Project @feature (12.02) under the ground while it waits, up to fight
 	AI_ABILITY_AREA,				///< Tiberium Project @feature (12.02) where most of those it is for are, for a unit with no weapons
+	AI_ABILITY_MOVEMENT,		///< Tiberium Project @feature (12.02) on its way, toward where it goes (Kane's Wrath's MOVEMENT)
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -104,6 +109,8 @@ public:
 		Bool allies;				///< Tiberium Project (12.02): AREA: for its allies in a fight, else its enemies
 		Bool structures;		///< ... for an enemy's structures
 		Int minTargets;			///< ... at least this many within the power's radius
+		Real minDistance;		///< Tiberium Project (12.02): MOVEMENT: only on the way somewhere farther than this
+		Real range;					///< ... the spot at most this far toward it (0: there)
 	};
 	std::vector<Power> m_powers;
 	UnsignedInt m_scanDelay;		///< frames between looks

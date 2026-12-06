@@ -33,6 +33,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -55,6 +56,7 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"MANUAL_RELOAD",
 	"BURROW",
 	"AREA",
+	"MOVEMENT",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -385,6 +387,8 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 	power.allies = FALSE;
 	power.structures = FALSE;
 	power.minTargets = 1;
+	power.minDistance = 0.0f;
+	power.range = 0.0f;
 	INI::parseSpecialPowerTemplate( ini, nullptr, &power.power, nullptr );
 	power.heuristic = (AIAbilityHeuristic)INI::scanIndexList( ini->getNextToken(), TheAIAbilityHeuristicNames );
 	// Tiberium Project @feature its charge and worth
@@ -404,6 +408,10 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 			power.atCaster = INI::scanBool( value );
 		else if( stricmp( key, "Reach" ) == 0 )		// Tiberium Project (12.02) TOGGLE's
 			power.reach = INI::scanReal( value );
+		else if( stricmp( key, "MinimumCutoff" ) == 0 )		// Tiberium Project (12.02) MOVEMENT's
+			power.minDistance = INI::scanReal( value );
+		else if( stricmp( key, "Range" ) == 0 )
+			power.range = INI::scanReal( value );
 		else if( stricmp( key, "Victim" ) == 0 )
 			power.victim = INI::scanBool( value );
 		else if( stricmp( key, "SelfDefense" ) == 0 )
@@ -661,6 +669,31 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 							me->getTemplate()->getName().str(), under ? "comes up to fight" : "burrows as it waits" );
 					module->doSpecialPower( 0 );
 				}
+				break;
+			}
+			case AI_ABILITY_MOVEMENT:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's MOVEMENT: on its way somewhere farther than MinimumCutoff,
+				// out of a fight: at the spot toward where it goes, at most Range away
+				const Coord3D *goal = ai->isMoving() ? ai->getGoalPosition() : nullptr;
+				if( victim != nullptr || goal == nullptr || power.power->getSpecialPowerType() != SPECIAL_ABILITY_AT_LOCATION )
+					break;
+				const Coord3D *at = me->getPosition();
+				const Real dx = goal->x - at->x, dy = goal->y - at->y;
+				const Real dist = WWMath::Sqrt( dx * dx + dy * dy );
+				if( dist <= power.minDistance || dist < 1.0f )
+					break;
+				Coord3D spot = *goal;
+				if( power.range > 0.0f && dist > power.range )
+				{
+					spot.x = at->x + dx * power.range / dist;
+					spot.y = at->y + dy * power.range / dist;
+					spot.z = TheTerrainLogic->getGroundHeight( spot.x, spot.y );
+				}
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s uses %s on its way, %.0f to go, to %.0f %.0f", now,
+						(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), power.power->getName().str(), dist, spot.x, spot.y );
+				module->doSpecialPowerAtLocation( &spot, INVALID_ANGLE, 0 );
 				break;
 			}
 			case AI_ABILITY_AREA:
