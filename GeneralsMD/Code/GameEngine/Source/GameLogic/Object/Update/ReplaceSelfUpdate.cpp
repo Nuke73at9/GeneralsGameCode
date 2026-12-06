@@ -118,14 +118,22 @@ void ReplaceSelfUpdate::replace()
 	TheAI->pathfinder()->removeObjectFromPathfindMap( me );
 	TheGameLogic->destroyObject( me );
 
+	// Tiberium Project @bugfix a structure comes in under construction and is finished at once below, as a yard's or a
+	// dozer's is, so its power is counted once, as it is finished. Made complete, its team had counted its power as it
+	// joined and the completion counted it again (measured: a command center deployed from Kane's Wrath's MCV made 20
+	// power for its 10 until the game was saved and loaded, when 10 were left)
+	ObjectStatusMaskType status;
+	if( replacement->isKindOf( KINDOF_STRUCTURE ) )
+		status.set( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
 	// (Tiberium Project @feature 14.03: made in its place, so no announcement of its own for being made)
 	Object::setMakingReplacement( TRUE );
-	Object *made = TheThingFactory->newObject( replacement, team );
+	Object *made = TheThingFactory->newObject( replacement, team, status );
 	Object::setMakingReplacement( FALSE );
 	made->setTransformMatrix( &transform );
 	TheAI->pathfinder()->addObjectToPathfindMap( made );
 
 	// made in place, not built: complete at once
+	made->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
 	for( BehaviorModule **m = made->getBehaviorModules(); *m; ++m )
 	{
 		CreateModuleInterface *create = (*m)->getCreate();
