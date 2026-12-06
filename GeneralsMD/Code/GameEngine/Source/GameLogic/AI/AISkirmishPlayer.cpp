@@ -1268,9 +1268,9 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 9;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	XferVersion currentVersion = 10;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
 	// 5 its squads' refills, 6 its money left unspent, 7 its units' health as last looked over (its fights), 8 what its
-	// construction yards build for its build list, 9 its opening
+	// construction yards build for its build list, 9 its opening, 10 the factories whose last work was an upgrade
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1508,6 +1508,24 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 	else if( xfer->getXferMode() == XFER_LOAD )
 	{
 		m_openingDone = TRUE;
+	}
+	// Tiberium Project (12.02) the factories whose last work from it was an upgrade of its army
+	if( version >= 10 )
+	{
+		UnsignedInt count = (UnsignedInt)m_upgradedLast.size();
+		xfer->xferUnsignedInt( &count );
+		std::set<ObjectID>::iterator it = m_upgradedLast.begin();
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_upgradedLast.clear();
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			ObjectID id = INVALID_ID;
+			if( xfer->getXferMode() != XFER_LOAD )
+				id = *it++;
+			xfer->xferObjectID( &id );
+			if( xfer->getXferMode() == XFER_LOAD )
+				m_upgradedLast.insert( id );
+		}
 	}
 
 }

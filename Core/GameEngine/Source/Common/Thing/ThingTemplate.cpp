@@ -168,6 +168,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "AIWorthDamageType",	DamageTypeFlags::parseSingleBitFromINI,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamageType ) },	// Tiberium Project @feature (12.16)
 	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
 	{ "AIOpening",	ThingTemplate::parseAIOpening,	nullptr,	0 },	// Tiberium Project @feature (12.16)
+	{ "AIUpgrades",	ThingTemplate::parseAIUpgrades,	nullptr,	0 },	// Tiberium Project @feature (12.02)
 	{ "RefundValue",					INI::parseUnsignedShort,						nullptr,   offsetof( ThingTemplate, m_refundValue ) },
 	{ "BuildCompletion",			INI::parseByteSizedIndexList,				BuildCompletionNames,		offsetof( ThingTemplate, m_buildCompletion ) },
 	{ "EnergyProduction",			INI::parseInt,											nullptr,   offsetof( ThingTemplate, m_energyProduction ) },
@@ -313,6 +314,7 @@ const FieldParse ThingTemplate::s_objectReskinFieldParseTable[] =
 	{ "AIWorthDamageType",	DamageTypeFlags::parseSingleBitFromINI,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamageType ) },	// Tiberium Project @feature (12.16)
 	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
 	{ "AIOpening",	ThingTemplate::parseAIOpening,	nullptr,	0 },	// Tiberium Project @feature (12.16)
+	{ "AIUpgrades",	ThingTemplate::parseAIUpgrades,	nullptr,	0 },	// Tiberium Project @feature (12.02)
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1061,6 +1063,16 @@ void ThingTemplate::parseAIOpening( INI* ini, void *instance, void * /*store*/, 
 		opening.orders.push_back( order );
 	}
 	self->m_aiOpenings.push_back( opening );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) "AIUpgrades = A B C": the upgrades the skirmish AI buys at a factory of this kind, in
+// that order (C&C4's class upgrades as its AI lists them); a second line adds to the first
+void ThingTemplate::parseAIUpgrades( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	for( const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull() )
+		self->m_aiUpgrades.push_back( AsciiString( token ) );
 }
 
 //-------------------------------------------------------------------------------------------------

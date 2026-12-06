@@ -36,7 +36,10 @@
 #include <vector>
 
 class BuildListInfo;
+class CommandSet;
 class Object;
+class ProductionUpdateInterface;
+class UpgradeTemplate;
 class SpecialPowerTemplate;
 class Team;
 class ThingTemplate;
@@ -207,6 +210,10 @@ protected:
 	// Tiberium Project @feature (12.16) C&C4's opening (SkirmishOpeningMove, by its class and difficulty): what its first
 	// Crawler builds before anything else, its tech included
 	void runOpening( const std::vector<Object *> &producers, UnsignedInt now );
+	// Tiberium Project @feature (12.02) its army's upgrades: the next one a factory sells that it can buy now, queued; the
+	// factories whose last work from it was one (with money to spare, they build a unit next)
+	const UpgradeTemplate *nextArmyUpgrade( Object *factory, ProductionUpdateInterface *pu, const CommandSet *const *pages, Int pageCount );
+	std::set<ObjectID> m_upgradedLast;
 	ObjectID m_openingFactory;		///< the factory its opening is for (INVALID_ID: none yet)
 	Int m_openingChoice;					///< which of its kind's AIOpening lines (-1: none)
 	Int m_openingStep;						///< its next order

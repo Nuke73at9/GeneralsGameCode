@@ -1354,11 +1354,13 @@ void AISkirmishPlayer::commandProduction()
 		}
 
 		std::vector<const ThingTemplate *> choices;
+		Bool buildsUnits = FALSE;	// (Tiberium Project (12.02) a factory of units: its army's upgrades are bought at those)
 		for( Int b = 0; b < MAX_COMMANDS_PER_SET * pageCount; ++b )
 		{
 			const CommandButton *button = pages[ b / MAX_COMMANDS_PER_SET ]->getCommandButton( b % MAX_COMMANDS_PER_SET );
 			if( button == nullptr || button->getCommandType() != GUI_COMMAND_UNIT_BUILD || button->getThingTemplate() == nullptr )
 				continue;
+			buildsUnits = TRUE;
 			// (Tiberium Project: not one whose tier it has yet to buy)
 			if( ( button->getOptions() & NEED_UPGRADE ) && button->getUpgradeTemplate() != nullptr && !m_player->hasUpgradeComplete( button->getUpgradeTemplate() ) )
 				continue;
@@ -1378,6 +1380,26 @@ void AISkirmishPlayer::commandProduction()
 			if( !already )
 				choices.push_back( unit );
 		}
+		// Tiberium Project @feature (12.02) its army's upgrades (a side with a Tiberium start), at a factory of units: when it
+		// can build none (its army fills its command points, or it cannot pay), or every other time it is given work while
+		// its money piles up, the next it sells of its kind's AIUpgrades (C&C4's class upgrades, in its AI's order) or,
+		// without them, of the player upgrades on its pages (Kane's Wrath's: custom), that it can buy now and afford leaving
+		// twice the reserve (C&C4's AI buys them with its upgrade points, apart from its units; here both cost money).
+		// Measured: in 400-second games the AIs bought no upgrade but their tiers and those their abilities wait for
+		if( side != nullptr && side->getStartArrivalCount() > 0 && buildsUnits
+			&& ( choices.empty() || ( rich && m_upgradedLast.count( factory->getID() ) == 0 ) ) )
+		{
+			const UpgradeTemplate *armyUp = nextArmyUpgrade( factory, pu, pages, pageCount );
+			if( armyUp != nullptr )
+			{
+				m_factoryIdleSince.erase( factory->getID() );
+				m_upgradedLast.insert( factory->getID() );
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI player %d's %s buys its army's %s (%s)", now, (Int)m_player->getPlayerIndex(),
+						factory->getTemplate()->getName().str(), armyUp->getUpgradeName().str(), choices.empty() ? "no unit to build" : "money to spare" );
+				continue;
+			}
+		}
 		if( choices.empty() )
 			continue;
 		// Tiberium Project @feature (12.16) by its worth against its enemy's army (measured: Kane's Wrath's AIs picked at
@@ -1395,6 +1417,7 @@ void AISkirmishPlayer::commandProduction()
 		if( pu->queueCreateUnit( unit, pu->requestUniqueUnitID() ) )
 		{
 			m_factoryIdleSince.erase( factory->getID() );
+			m_upgradedLast.erase( factory->getID() );
 			if( TiberiumTest::isActive() )
 				TiberiumTest::log( "frame %u: AI player %d's idle %s builds %s (of %d, its worth against the enemy %.2f between the worst and the best)",
 					now, (Int)m_player->getPlayerIndex(), factory->getTemplate()->getName().str(), unit->getName().str(),
@@ -1408,6 +1431,70 @@ void AISkirmishPlayer::commandProduction()
 		else
 			++it;
 	}
+	for( std::set<ObjectID>::iterator it = m_upgradedLast.begin(); it != m_upgradedLast.end(); )
+	{
+		if( seen.count( *it ) == 0 )
+			m_upgradedLast.erase( it++ );
+		else
+			++it;
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) the next upgrade of its army a factory sells that it can buy now (see commandProduction):
+	its kind's AIUpgrades in their order, or without them its pages' player upgrades but the tiers (those its tier step
+	buys); queued, or null where none can be */
+//----------------------------------------------------------------------------------------------------------
+const UpgradeTemplate *AISkirmishPlayer::nextArmyUpgrade( Object *factory, ProductionUpdateInterface *pu, const CommandSet *const *pages,
+	Int pageCount )
+{
+	if( TheUpgradeCenter == nullptr )
+		return nullptr;
+	// what its pages sell
+	std::vector<const UpgradeTemplate *> sold;
+	for( Int b = 0; b < MAX_COMMANDS_PER_SET * pageCount; ++b )
+	{
+		const CommandButton *button = pages[ b / MAX_COMMANDS_PER_SET ]->getCommandButton( b % MAX_COMMANDS_PER_SET );
+		if( button == nullptr || button->getUpgradeTemplate() == nullptr
+			|| ( button->getCommandType() != GUI_COMMAND_PLAYER_UPGRADE && button->getCommandType() != GUI_COMMAND_OBJECT_UPGRADE ) )
+			continue;
+		const UpgradeTemplate *up = button->getUpgradeTemplate();
+		if( std::find( sold.begin(), sold.end(), up ) == sold.end() )
+			sold.push_back( up );
+	}
+	// in its kind's order, else theirs (not the tiers)
+	std::vector<const UpgradeTemplate *> wanted;
+	const std::vector<AsciiString> &order = factory->getTemplate()->getAIUpgrades();
+	for( size_t i = 0; i < order.size(); ++i )
+	{
+		const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade( order[i] );
+		if( up != nullptr && std::find( sold.begin(), sold.end(), up ) != sold.end() )
+			wanted.push_back( up );
+	}
+	if( order.empty() )
+	{
+		// (the player's own: a structure's own upgrade, Zero Hour's mines on a building, is no army's)
+		for( size_t i = 0; i < sold.size(); ++i )
+			if( sold[i]->getUpgradeType() == UPGRADE_TYPE_PLAYER && !opensUnits( pages, pageCount, sold[i] ) )
+				wanted.push_back( sold[i] );
+	}
+	const Int money = (Int)m_player->getMoney()->countMoney();
+	for( size_t i = 0; i < wanted.size(); ++i )
+	{
+		const UpgradeTemplate *up = wanted[i];
+		if( up->getUpgradeType() == UPGRADE_TYPE_PLAYER && ( m_player->hasUpgradeComplete( up ) || m_player->hasUpgradeInProduction( up ) ) )
+			continue;
+		if( up->getUpgradeType() == UPGRADE_TYPE_OBJECT && ( factory->hasUpgrade( up ) || pu->isUpgradeInQueue( up ) ) )
+			continue;
+		const UpgradeTemplate *before = up->getNeededUpgradeName().isEmpty() ? nullptr : TheUpgradeCenter->findUpgrade( up->getNeededUpgradeName() );
+		if( before != nullptr && !m_player->hasUpgradeComplete( before ) )
+			continue;
+		if( money - up->calcCostToBuild( m_player ) < 2 * RESERVE || pu->canQueueUpgrade( up ) != CANMAKE_OK )
+			continue;
+		if( pu->queueUpgrade( up ) )
+			return up;
+	}
+	return nullptr;
 }
 
 //----------------------------------------------------------------------------------------------------------

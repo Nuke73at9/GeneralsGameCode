@@ -662,6 +662,9 @@ public:
 		std::vector<AIOpeningOrder> orders;
 	};
 	const std::vector<AIOpening>& getAIOpenings() const { return m_aiOpenings; }
+	/// Tiberium Project @feature (12.02) the upgrades the skirmish AI buys at a factory of its kind, in its order (C&C4's
+	/// class upgrades as its AI's upgrade states list them): "AIUpgrades = C4Up_Upgrade_GDI_Offense_Range ..."
+	const std::vector<AsciiString>& getAIUpgrades() const { return m_aiUpgrades; }
 
 #if RTS_ZEROHOUR
 	/// Tiberium Project @feature (14.03) an object's own announcements (SAGE's EvaEvents, by its EvaEntry types), said in place of
@@ -712,6 +715,7 @@ protected:
 	static void parseCommandPoints( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
 	static void parseVeterancyIcons( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
 	static void parseAIOpening( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project (12.16)
+	static void parseAIUpgrades( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project (12.02)
 	static void parseWeaponTemplateSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parsePrerequisites( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseModuleName(INI* ini, void *instance, void* /*store*/, const void* userData);
@@ -838,6 +842,7 @@ private:
 	DamageType			m_aiWorthDamageType;					///< Tiberium Project @feature (12.16) AIWorthDamageType
 	Bool						m_aiWorthAntiAir;							///< Tiberium Project @feature (12.16) AIWorthAntiAir
 	std::vector<AIOpening>	m_aiOpenings;					///< Tiberium Project @feature (12.16) AIOpening, each line one
+	std::vector<AsciiString>	m_aiUpgrades;				///< Tiberium Project @feature (12.02) AIUpgrades, in order
 	Bool						m_hasVeterancyIcons;					///< Tiberium Project @feature one or more of VeterancyIcons found
 
 	// ---- Bool-sized things
