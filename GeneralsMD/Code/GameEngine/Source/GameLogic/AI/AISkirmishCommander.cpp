@@ -126,6 +126,8 @@ namespace
 	const UnsignedInt YARD_GIVE_UP = 30 * LOGICFRAMES_PER_SECOND;	///< ... and given back (refunded) after this
 	const Real YARD_STEP = 25.0f;		///< its place sought on rings this far apart round the build list's spot ...
 	const Int YARD_RINGS = 12;			///< ... this many
+	const Real YARD_FAR_STEP = 50.0f;	///< then farther out, on rings this far apart (and their spots this far apart) ...
+	const Real YARD_FAR = 1000.0f;		///< ... as far as this from the spot, wherever its build areas reach
 	const UnsignedInt YARD_NO_ROOM_WAIT = 30 * LOGICFRAMES_PER_SECOND;	///< a spot it found no room about is its dozers' this long
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
@@ -2379,10 +2381,12 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 	rises in 3). Now its base builder hands a structure of its build list to a yard of its that is free and
 	builds it now, before a dozer (which still builds what the yard does not, its defences, and in parallel), and places
 	it once ready at the list's spot, or the nearest place about it where the yard may (its build areas, the ground,
-	nothing in the way); with nowhere to put it for half a minute it is given back, and the spot waits as a lost
-	building's does before it is tried again. A structure the yard has no room for about its spot is its dozers', and
-	that spot is not searched again for half a minute (measured: refineries the list puts by a Tiberium field, among
-	its crystals or beyond the base's build areas and zones). Zero Hour's sides have no yard. */
+	nothing in the way), sought finely near the spot and then more coarsely across its base, as a player puts a
+	structure wherever the base has room (measured: the refineries the list puts by a Tiberium field had no room among
+	its crystals, or stood beyond the base's build areas and zones, for the yard or its dozers). With nowhere to put it
+	for half a minute it is given back, and the spot waits as a lost building's does before it is tried again; a
+	structure the yard has no room for at all is its dozers', and that spot is not searched again for half a minute.
+	Zero Hour's sides have no yard. */
 //----------------------------------------------------------------------------------------------------------
 namespace
 {
@@ -2516,14 +2520,18 @@ Bool AISkirmishPlayer::findYardSpot( Object *yardObj, const ThingTemplate *plan,
 	const Real angle = info->getAngle();
 	const Coord3D wanted = *info->getLocation();
 	Bool found = FALSE;
-	for( Int ring = 0; ring <= YARD_RINGS && !found; ++ring )
+	// (near the spot finely; then farther out, more coarsely, wherever its build areas reach: a player puts a structure
+	// wherever its base has room for it, a refinery whose spot by a field is full among the crystals too)
+	const Int farRings = (Int)( ( YARD_FAR - YARD_RINGS * YARD_STEP ) / YARD_FAR_STEP );
+	for( Int ring = 0; ring <= YARD_RINGS + farRings && !found; ++ring )
 	{
-		const Int spots = ring > 0 ? 8 * ring : 1;
+		const Real radius = ring <= YARD_RINGS ? ring * YARD_STEP : YARD_RINGS * YARD_STEP + ( ring - YARD_RINGS ) * YARD_FAR_STEP;
+		const Int spots = ring == 0 ? 1 : ring <= YARD_RINGS ? 8 * ring : (Int)( 2.0f * PI * radius / YARD_FAR_STEP );
 		for( Int k = 0; k < spots && !found; ++k )
 		{
 			const Real a = ring > 0 ? 2.0f * PI * (Real)k / (Real)spots : 0.0f;
-			spot->x = wanted.x + ring * YARD_STEP * WWMath::CosTrig( a );
-			spot->y = wanted.y + ring * YARD_STEP * WWMath::SinTrig( a );
+			spot->x = wanted.x + radius * WWMath::CosTrig( a );
+			spot->y = wanted.y + radius * WWMath::SinTrig( a );
 			spot->z = TheTerrainLogic->getGroundHeight( spot->x, spot->y );
 			if( !yard->isWithinBuildRadius( spot ) )
 				continue;
