@@ -27,7 +27,8 @@
 //     (more for each wave, less on a harder AI) they attack-move on its enemy's nearest building;
 //   - pushes: a unit idle out in the field attack-moves on the enemy building nearest it;
 // and every three seconds it keeps a factory that has had no work for a while building fighting units
-// it can afford (leaving money for its scripts; at once, and with more factories, while its money piles
+// it can afford, picked by their worth against its enemy's army (leaving money for its scripts; at once,
+// and with more factories, while its money piles
 // up, a side with a Tiberium start), buying first a tier its units wait on (C&C4's tech ranks),
 // and deploys a Crawler that is not deployed. Units its
 // scripts are still gathering into a team are left alone, but for meeting a danger at its base. The
@@ -67,6 +68,11 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/ReplaceSelfUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SpawnBehavior.h"
+#include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/Armor.h"
+#include "GameLogic/ArmorSet.h"
+#include "GameLogic/WeaponSet.h"
 #include "GameLogic/TiberiumStart.h"	// Tiberium Project
 
 #include <algorithm>
@@ -103,6 +109,8 @@ namespace
 	// Tiberium Project (12.16) its money left unspent (a side with a Tiberium start)
 	const Int SURPLUS = 5000;			///< money it holds over this is more than it spends: its factories build at once ...
 	const UnsignedInt SURPLUS_TIME = 20 * LOGICFRAMES_PER_SECOND;	///< ... and held this long, it builds another factory
+	// Tiberium Project (12.16) its factories' picks
+	const Real SUFFERED_LEAST = 0.01f;		///< the least damage a second for each of the enemy's dollars a unit is reckoned to take
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
 	/// without a gun: Object::isAbleToAttack alone takes a dozer for one)
@@ -362,6 +370,265 @@ namespace
 			}
 		if( ( factory || obj->isKindOf( KINDOF_FS_POWER ) ) && obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 			f->building = TRUE;
+	}
+
+	/// Tiberium Project (12.16) a weapon's damage a shot against an armour, its further damage (FollowUp) with it; none of
+	/// a weapon's own that kills its firer (a Fanatic's: its damage is its own death)
+	Real shotDamage( const WeaponTemplate *weapon, const ArmorTemplate *armor, Int depth = 0 )
+	{
+		const WeaponBonus bonus;
+		Real damage = 0.0f;
+		if( ( weapon->getAffectsMask() & WEAPON_KILLS_SELF ) == 0 )
+			damage = armor != nullptr ? armor->adjustDamage( weapon->getDamageType(), weapon->getPrimaryDamage( bonus ) )
+				: weapon->getPrimaryDamage( bonus );
+		const std::vector<WeaponFollowUp> &followUps = weapon->getFollowUps();
+		for( size_t i = 0; i < followUps.size() && depth < 2 && TheWeaponStore != nullptr; ++i )
+		{
+			const WeaponTemplate *then = TheWeaponStore->findWeaponTemplate( followUps[i].m_weaponName );
+			if( then != nullptr && then != weapon )
+				damage += (Real)max( followUps[i].m_count, 1 ) * shotDamage( then, armor, depth + 1 );
+		}
+		return damage;
+	}
+
+	/// a weapon's damage a second against an armour, its clip's reload counted and the middle of its delays taken (no
+	/// random number drawn); none where it cannot fire at such a target, on the ground or in the air
+	Real weaponDps( const WeaponTemplate *weapon, const ArmorTemplate *armor, Bool airborne )
+	{
+		if( weapon == nullptr )
+			return 0.0f;
+		const Int anti = weapon->getAntiMask();
+		if( airborne ? ( anti & ( WEAPON_ANTI_AIRBORNE_VEHICLE | WEAPON_ANTI_AIRBORNE_INFANTRY ) ) == 0 : ( anti & WEAPON_ANTI_GROUND ) == 0 )
+			return 0.0f;
+		const WeaponBonus bonus;
+		const Real damage = shotDamage( weapon, armor );
+		Real frames = 0.5f * (Real)( weapon->getMinDelayBetweenShots() + weapon->getMaxDelayBetweenShots() );
+		const Int clip = weapon->getClipSize();
+		// (a clip reloaded only at its airfield, or never: half a minute a clip, the trip there and back)
+		if( clip > 0 )
+			frames += ( weapon->getReloadType() == AUTO_RELOAD ? (Real)weapon->getClipReloadTime( bonus )
+				: (Real)( 30 * LOGICFRAMES_PER_SECOND ) ) / (Real)clip;
+		return damage * (Real)LOGICFRAMES_PER_SECOND / max( frames, 1.0f );
+	}
+
+	/// a squad kind's soldiers, as its SpawnBehavior makes them (none for any other kind)
+	void squadSoldiers( const ThingTemplate *kind, std::vector<const ThingTemplate *> &soldiers )
+	{
+		soldiers.clear();
+		if( !isSquadTemplate( kind ) )
+			return;
+		static const NameKeyType spawn = NAMEKEY( "SpawnBehavior" );
+		const ModuleInfo &modules = kind->getBehaviorModuleInfo();
+		for( Int i = 0; i < modules.getCount(); ++i )
+		{
+			if( NAMEKEY( modules.getNthName( i ) ) != spawn )
+				continue;
+			const SpawnBehaviorModuleData *data = (const SpawnBehaviorModuleData *)modules.getNthData( i );
+			const Int names = (Int)data->m_spawnTemplateNameData.size();
+			for( Int n = 0; n < data->m_spawnNumberData && names > 0; ++n )
+			{
+				const ThingTemplate *soldier = TheThingFactory->findTemplate( data->m_spawnTemplateNameData[ n % names ] );
+				if( soldier != nullptr )
+					soldiers.push_back( soldier );
+			}
+		}
+	}
+
+	/// a kind's damage a second against an armour: its best weapon's (of its usual set, one it takes up by itself: not a
+	/// commando's charges, used only when ordered), a squad's with its soldiers'
+	Real kindDps( const ThingTemplate *kind, const ArmorTemplate *armor, Bool airborne )
+	{
+		Real dps = 0.0f;
+		const WeaponTemplateSet *set = kind->findWeaponTemplateSet( WeaponSetFlags() );
+		for( Int slot = 0; set != nullptr && slot < WEAPONSLOT_COUNT; ++slot )
+			if( set->getNthCommandSourceMask( (WeaponSlotType)slot ) != 0 )
+				dps = max( dps, weaponDps( set->getNth( (WeaponSlotType)slot ), armor, airborne ) );
+		std::vector<const ThingTemplate *> soldiers;
+		squadSoldiers( kind, soldiers );
+		for( size_t i = 0; i < soldiers.size(); ++i )
+			if( soldiers[i] != kind )
+				dps += kindDps( soldiers[i], armor, airborne );
+		return dps;
+	}
+
+	/// a kind's health as its body gives it (a body built on the active body's), a squad's its soldiers' together; and
+	/// its armour, a squad's its first soldier's
+	Real kindHealth( const ThingTemplate *kind, const ArmorTemplate **armor )
+	{
+		std::vector<const ThingTemplate *> soldiers;
+		squadSoldiers( kind, soldiers );
+		if( !soldiers.empty() )
+		{
+			Real health = 0.0f;
+			const ArmorTemplate *first = nullptr;
+			for( size_t i = 0; i < soldiers.size(); ++i )
+			{
+				const ArmorTemplate *one = nullptr;
+				health += soldiers[i] != kind ? kindHealth( soldiers[i], &one ) : 0.0f;
+				if( i == 0 )
+					first = one;
+			}
+			*armor = first;
+			return health;
+		}
+		const ArmorTemplateSet *set = kind->findArmorTemplateSet( ArmorSetFlags() );
+		*armor = set != nullptr ? set->getArmorTemplate() : nullptr;
+		static const NameKeyType active = NAMEKEY( "ActiveBody" ), highlander = NAMEKEY( "HighlanderBody" ),
+			undead = NAMEKEY( "UndeadBody" ), structure = NAMEKEY( "StructureBody" );
+		const ModuleInfo &modules = kind->getBehaviorModuleInfo();
+		for( Int i = 0; i < modules.getCount(); ++i )
+		{
+			const NameKeyType name = NAMEKEY( modules.getNthName( i ) );
+			if( name == active || name == highlander || name == undead || name == structure )
+				return ( (const ActiveBodyModuleData *)modules.getNthData( i ) )->m_maxHealth;
+		}
+		return 0.0f;
+	}
+
+	/// the enemy's army as its production weighs it: each kind of unit with its armour, whether it flies, its health and
+	/// how much of it there is (its price, counted for every one), in the order first met
+	struct EnemyKind
+	{
+		const ThingTemplate *kind;
+		const ArmorTemplate *armor;
+		Bool airborne;
+		Real health;
+		Real worth;
+		Real count;
+	};
+	struct EnemyArmy
+	{
+		std::vector<EnemyKind> kinds;
+		Real worth;
+	};
+
+	void weighEnemy( Object *obj, void *data )
+	{
+		EnemyArmy *army = (EnemyArmy *)data;
+		if( obj->isEffectivelyDead() || obj->isContained() || obj->isKindOf( KINDOF_STRUCTURE ) || obj->isKindOf( KINDOF_PROJECTILE )
+				|| obj->isKindOf( KINDOF_DOZER ) || obj->isKindOf( KINDOF_HARVESTER ) || obj->getBodyModule() == nullptr
+				|| SquadUpdate::getSquadUpdate( obj ) != nullptr || !obj->getTemplate()->canPossiblyHaveAnyWeapon() )
+			return;
+		const ThingTemplate *kind = obj->getTemplate();
+		// (a squad's soldier is worth his share of the squad)
+		Object *squad = SquadUpdate::getSquadOf( obj );
+		Real worth = (Real)kind->calcCostToBuild( obj->getControllingPlayer() );
+		if( squad != nullptr )
+		{
+			SquadUpdate *su = SquadUpdate::getSquadUpdate( squad );
+			std::vector<Object *> soldiers;
+			if( su != nullptr )
+				su->getSoldiers( soldiers );
+			worth = (Real)squad->getTemplate()->calcCostToBuild( obj->getControllingPlayer() ) / (Real)max( (Int)soldiers.size(), 1 );
+		}
+		const Bool airborne = obj->isKindOf( KINDOF_AIRCRAFT );
+		for( size_t i = 0; i < army->kinds.size(); ++i )
+			if( army->kinds[i].kind == kind && army->kinds[i].airborne == airborne )
+			{
+				army->kinds[i].worth += worth;
+				army->kinds[i].count += 1.0f;
+				army->worth += worth;
+				return;
+			}
+		EnemyKind entry;
+		entry.kind = kind;
+		const ArmorTemplateSet *armor = kind->findArmorTemplateSet( ArmorSetFlags() );
+		entry.armor = armor != nullptr ? armor->getArmorTemplate() : nullptr;
+		entry.airborne = airborne;
+		entry.health = max( obj->getBodyModule()->getMaxHealth(), 1.0f );
+		entry.worth = worth;
+		entry.count = 1.0f;
+		army->kinds.push_back( entry );
+		army->worth += worth;
+	}
+
+	/// a kind's worth against that army (Kane's Wrath's AI picks its units by such a measure, its conquer metrics: damage
+	/// a second by damage type against the enemy's armour, by what it can hit): what it destroys, the share of the army
+	/// it would kill a second, its kinds in their shares of its worth; what it suffers, the damage a second the army deals
+	/// it for each of the army's dollars; its health. As Lanchester has an army's strength, its damage times its health,
+	/// for its price squared (as many again for the same money); what the army cannot hurt at all is reckoned as hurt a
+	/// little (SUFFERED_LEAST)
+	Real worthAgainst( const ThingTemplate *kind, const EnemyArmy &army, const Player *player )
+	{
+		if( army.worth <= 0.0f )
+			return 0.0f;
+		const ArmorTemplate *armor = nullptr;
+		const Real health = max( kindHealth( kind, &armor ), 1.0f );
+		const Bool flies = kind->isKindOf( KINDOF_AIRCRAFT );
+		Real destroyed = 0.0f, suffered = 0.0f;
+		for( size_t i = 0; i < army.kinds.size(); ++i )
+		{
+			const EnemyKind &e = army.kinds[i];
+			const Real share = e.worth / army.worth;
+			destroyed += share * kindDps( kind, e.armor, e.airborne ) / e.health;
+			if( e.worth > 0.0f )
+				suffered += share * kindDps( e.kind, armor, flies ) * e.count / e.worth;
+		}
+		const Real cost = (Real)max( kind->calcCostToBuild( player ), 1 );
+		return destroyed * health / max( suffered, SUFFERED_LEAST ) / ( cost * cost );
+	}
+
+	/// the enemy army its production weighs: its chosen enemy's, else every enemy's
+	void weighEnemyArmy( const Player *player, const Player *enemy, EnemyArmy *army )
+	{
+		army->kinds.clear();
+		army->worth = 0.0f;
+		for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
+		{
+			Player *other = ThePlayerList->getNthPlayer( i );
+			if( other == nullptr || other == player || ( enemy != nullptr && other != enemy ) )
+				continue;
+			if( player->getRelationship( other->getDefaultTeam() ) != ENEMIES || other->isPlayerObserver() )
+				continue;
+			other->iterateObjects( weighEnemy, army );
+		}
+	}
+
+	/// Tiberium Project @feature (12.16) a factory's pick by its worth against the enemy's army, as Kane's Wrath's AI picks
+	/// (its personalities' unit builder: a hard AI the best, give or take a spread of 0.25 of the range between the worst
+	/// and the best; a normal one among the better half, an easy one among the worse half); without an enemy army to
+	/// weigh, or with every pick worth the same, any of them, as before. Sets *rank to the pick's place in that range.
+	const ThingTemplate *pickUnit( const std::vector<const ThingTemplate *> &choices, const EnemyArmy &army,
+		const Player *player, GameDifficulty difficulty, Real *rank )
+	{
+		*rank = -1.0f;
+		std::vector<Real> worth( choices.size(), 0.0f );
+		Real lo = 0.0f, hi = 0.0f;
+		for( size_t i = 0; i < choices.size(); ++i )
+		{
+			worth[i] = worthAgainst( choices[i], army, player );
+			lo = i == 0 ? worth[i] : min( lo, worth[i] );
+			hi = i == 0 ? worth[i] : max( hi, worth[i] );
+		}
+		if( army.worth <= 0.0f || hi <= lo || hi - lo <= 0.001f * hi )
+			return choices[ GameLogicRandomValue( 0, (Int)choices.size() - 1 ) ];
+		Real target;
+		if( difficulty == DIFFICULTY_HARD )
+		{
+			// (four even draws summed: near enough a normal spread, its deviation made 0.25)
+			Real sum = 0.0f;
+			for( Int d = 0; d < 4; ++d )
+				sum += GameLogicRandomValueReal( 0.0f, 1.0f );
+			target = 1.0f - WWMath::Fabs( ( sum - 2.0f ) * 0.433f );
+		}
+		else if( difficulty == DIFFICULTY_EASY )
+			target = GameLogicRandomValueReal( 0.0f, 0.5f );
+		else
+			target = GameLogicRandomValueReal( 0.5f, 1.0f );
+		size_t best = 0;
+		Real bestGap = 2.0f;
+		for( size_t i = 0; i < choices.size(); ++i )
+		{
+			const Real r = ( worth[i] - lo ) / ( hi - lo );
+			const Real gap = WWMath::Fabs( r - target );
+			if( gap < bestGap )
+			{
+				best = i;
+				bestGap = gap;
+				*rank = r;
+			}
+		}
+		return choices[ best ];
 	}
 
 	/// the enemy building nearest pos: of enemy if it has one, else of any enemy of player; else the
@@ -777,6 +1044,8 @@ void AISkirmishPlayer::commandProduction()
 	// an idle factory builds
 	std::set<ObjectID> seen;
 	Money *money = m_player->getMoney();
+	EnemyArmy army;
+	Bool weighed = FALSE;
 	// Tiberium Project @feature (12.16) at once, while its money piles up (a side with a Tiberium start: measured, Kane's
 	// Wrath's Nod AI held $21000 to $39000 with its one barracks idle 6 s between its units)
 	const PlayerTemplate *side = m_player->getPlayerTemplate();
@@ -877,13 +1146,25 @@ void AISkirmishPlayer::commandProduction()
 		}
 		if( choices.empty() )
 			continue;
-		const ThingTemplate *unit = choices[ GameLogicRandomValue( 0, (Int)choices.size() - 1 ) ];
+		// Tiberium Project @feature (12.16) by its worth against its enemy's army (measured: Kane's Wrath's AIs picked at
+		// random from what the factory offers)
+		if( !weighed && side != nullptr && side->getStartArrivalCount() > 0 )
+		{
+			weighEnemyArmy( m_player, m_currentEnemy, &army );
+			weighed = TRUE;
+		}
+		// (the sides with a Tiberium start: Zero Hour's sides keep their pick at random)
+		Real rank = -1.0f;
+		const ThingTemplate *unit = side != nullptr && side->getStartArrivalCount() > 0
+			? pickUnit( choices, army, m_player, getAIDifficulty(), &rank )
+			: choices[ GameLogicRandomValue( 0, (Int)choices.size() - 1 ) ];
 		if( pu->queueCreateUnit( unit, pu->requestUniqueUnitID() ) )
 		{
 			m_factoryIdleSince.erase( factory->getID() );
 			if( TiberiumTest::isActive() )
-				TiberiumTest::log( "frame %u: AI player %d's idle %s builds %s", now, (Int)m_player->getPlayerIndex(),
-					factory->getTemplate()->getName().str(), unit->getName().str() );
+				TiberiumTest::log( "frame %u: AI player %d's idle %s builds %s (of %d, its worth against the enemy %.2f between the worst and the best)",
+					now, (Int)m_player->getPlayerIndex(), factory->getTemplate()->getName().str(), unit->getName().str(),
+					(Int)choices.size(), rank );
 		}
 	}
 	for( std::map<ObjectID, UnsignedInt>::iterator it = m_factoryIdleSince.begin(); it != m_factoryIdleSince.end(); )

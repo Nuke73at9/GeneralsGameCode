@@ -483,6 +483,8 @@ public:
 	Real getUnmodifiedAttackRange() const;
 	Real getMinimumAttackRange() const;
 	Int getDelayBetweenShots(const WeaponBonus& bonus) const;
+	Int getMinDelayBetweenShots() const { return m_minDelayBetweenShots; }	///< Tiberium Project (12.16): its delays as written,
+	Int getMaxDelayBetweenShots() const { return m_maxDelayBetweenShots; }	///< for a reckoning that draws no random number
 	Int getClipReloadTime(const WeaponBonus& bonus) const;
 	Real getPrimaryDamage(const WeaponBonus& bonus) const;
 	Real getPrimaryDamageRadius(const WeaponBonus& bonus) const;
