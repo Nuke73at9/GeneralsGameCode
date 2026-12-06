@@ -58,6 +58,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/SquadUpdate.h"
 #include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
@@ -125,9 +126,26 @@ namespace
 			return FALSE;
 		if( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->getProductionUpdateInterface() != nullptr )
 			return FALSE;
+		// Tiberium Project @bugfix (12.16) a squad (Kane's Wrath's) fights for it as one, armed through its soldiers though
+		// it has no weapon of its own; its soldiers take their orders from it (ordered one by one, they left its formation)
+		if( SquadUpdate::getSquadUpdate( obj ) != nullptr )
+			return TRUE;
+		if( SquadUpdate::getSquadOf( obj ) != nullptr )
+			return FALSE;
 		if( !obj->isSelectable() || !obj->isAbleToAttack() )
 			return FALSE;
 		return TRUE;
+	}
+
+	/// Tiberium Project @bugfix (12.16) a squad's kind (Kane's Wrath's: SquadUpdate), armed through its soldiers
+	Bool isSquadTemplate( const ThingTemplate *tmpl )
+	{
+		static const NameKeyType squad = NAMEKEY( "SquadUpdate" );
+		const ModuleInfo &modules = tmpl->getBehaviorModuleInfo();
+		for( Int i = 0; i < modules.getCount(); ++i )
+			if( NAMEKEY( modules.getNthName( i ) ) == squad )
+				return TRUE;
+		return FALSE;
 	}
 
 	/// what the player has, looked over once
@@ -666,8 +684,10 @@ void AISkirmishPlayer::commandProduction()
 			if( ( button->getOptions() & NEED_UPGRADE ) && button->getUpgradeTemplate() != nullptr && !m_player->hasUpgradeComplete( button->getUpgradeTemplate() ) )
 				continue;
 			const ThingTemplate *unit = button->getThingTemplate();
+			// Tiberium Project @bugfix (12.16) a squad too, armed through its soldiers (left out, a Kane's Wrath barracks built
+			// its commando and nothing else)
 			if( unit->isKindOf( KINDOF_DOZER ) || unit->isKindOf( KINDOF_HARVESTER ) || unit->isKindOf( KINDOF_STRUCTURE )
-				|| !unit->canPossiblyHaveAnyWeapon() )
+				|| ( !unit->canPossiblyHaveAnyWeapon() && !isSquadTemplate( unit ) ) )
 				continue;
 			if( (Int)money->countMoney() - unit->calcCostToBuild( m_player ) < RESERVE )
 				continue;
