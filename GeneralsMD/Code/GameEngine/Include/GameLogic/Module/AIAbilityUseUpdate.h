@@ -28,11 +28,16 @@
 // Nod) at the spot among its enemies' things the skirmish AI finds worth most (Zero Hour's superweapon
 // targeting), once the object's stored resource is at MinCharge percent (its charge: SAGE's
 // UseWhenChargeIsAtLeast) and the spot is worth MinValue (SAGE's ValueRequired).
+// Tiberium Project @feature (12.16) MINEFIELD (C&C4's mine layers: its AISpecialPowerInfo's InnerDistanceForMineLaying,
+// OuterDistanceForMineLaying, DeployMinesAtCasterPosition): mines laid as the nearest enemy fighting unit on the ground
+// comes within Outer of the unit and while it is still no nearer than Inner, where the unit stands (AtCaster) or where
+// the enemy is; never while a builder of the AI's has building or repairing to do.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
 //     Power = C4SP_SpecialPower_NODVehicleMToggleDeploy TOGGLE
 //     Power = C4SP_SpecialPowerTemplate_GDIStructureJSuperweapon SUPER_WEAPON MinCharge:100 MinValue:1200
+//     Power = C4SP_SpecialPower_NodLayMines MINEFIELD Inner:408 Outer:816 AtCaster:Yes
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -50,6 +55,7 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_TOGGLE,
 	AI_ABILITY_TRANSFORM,	///< Tiberium Project @feature the state whose weapons suit what is near
 	AI_ABILITY_SUPER_WEAPON,	///< Tiberium Project @feature the spot worth most among its enemies' things
+	AI_ABILITY_MINEFIELD,		///< Tiberium Project @feature (12.16) mines laid where an enemy comes
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -63,6 +69,9 @@ public:
 		AIAbilityHeuristic heuristic;
 		Int minCharge;		///< Tiberium Project: percent of the object's stored resource (0: any)
 		Int minValue;			///< Tiberium Project: SUPER_WEAPON: what the spot must be worth
+		Real innerDistance;		///< Tiberium Project (12.16): MINEFIELD: an enemy nearer than this is too near
+		Real outerDistance;		///< ... and one farther than this too far
+		Bool atCaster;				///< ... the mines where the unit stands, else where the enemy is
 	};
 	std::vector<Power> m_powers;
 	UnsignedInt m_scanDelay;		///< frames between looks

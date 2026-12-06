@@ -27,6 +27,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/SpecialPower.h"
+#include "Common/TiberiumTest.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
 #include "GameLogic/GameLogic.h"
@@ -35,6 +36,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StoredResourceUpdate.h"
 
@@ -45,6 +47,7 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"TOGGLE",
 	"TRANSFORM",
 	"SUPER_WEAPON",
+	"MINEFIELD",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -152,7 +155,38 @@ static Bool findSuperweaponTarget( const Object *me, const AIAbilityUseUpdateMod
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Power = SpecialPowerTemplate Heuristic [MinCharge:<percent>] [MinValue:<cost>] */
+/** Tiberium Project @feature (12.16) MINEFIELD: the nearest enemy fighting unit on the ground (seen) within the power's
+	outer distance of the unit, if it is still no nearer than its inner one: one coming, the mines laid before it */
+static Object *findMineTarget( const Object *me, const AIAbilityUseUpdateModuleData::Power &power )
+{
+	if( power.outerDistance <= 0.0f )
+		return nullptr;
+	PartitionFilterRelationship enemies( me, PartitionFilterRelationship::ALLOW_ENEMIES );
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap( me );
+	PartitionFilterStealthedAndUndetected seen( me, FALSE );
+	PartitionFilter *filters[] = { &enemies, &alive, &sameMap, &seen, nullptr };
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, power.outerDistance, FROM_CENTER_2D, filters,
+		ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		// (a fighting unit: not a builder, a harvester or anything unarmed, which the mines would be wasted on)
+		if( !( o->isKindOf( KINDOF_INFANTRY ) || o->isKindOf( KINDOF_VEHICLE ) ) || o->isKindOf( KINDOF_STRUCTURE )
+				|| o->isAirborneTarget() || o->isContained() || o->isKindOf( KINDOF_DOZER ) || o->isKindOf( KINDOF_HARVESTER )
+				|| !o->isAbleToAttack() )
+			continue;
+		const Coord3D *a = me->getPosition();
+		const Coord3D *b = o->getPosition();
+		const Real dx = a->x - b->x, dy = a->y - b->y;
+		return dx * dx + dy * dy >= power.innerDistance * power.innerDistance ? o : nullptr;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Power = SpecialPowerTemplate Heuristic [MinCharge:<percent>] [MinValue:<cost>]
+	(Tiberium Project, 12.16: MINEFIELD's [Inner:<distance>] [Outer:<distance>] [AtCaster:<yes|no>]) */
 void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * /*store*/, const void * /*userData*/ )
 {
 	AIAbilityUseUpdateModuleData *self = (AIAbilityUseUpdateModuleData *)instance;
@@ -160,17 +194,26 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 	power.power = nullptr;
 	power.minCharge = 0;
 	power.minValue = 0;
+	power.innerDistance = 0.0f;
+	power.outerDistance = 0.0f;
+	power.atCaster = FALSE;
 	INI::parseSpecialPowerTemplate( ini, nullptr, &power.power, nullptr );
 	power.heuristic = (AIAbilityHeuristic)INI::scanIndexList( ini->getNextToken(), TheAIAbilityHeuristicNames );
 	// Tiberium Project @feature its charge and worth
 	for( const char *key = ini->getNextTokenOrNull( ini->getSepsColon() ); key != nullptr;
 			key = ini->getNextTokenOrNull( ini->getSepsColon() ) )
 	{
-		const Int value = INI::scanInt( ini->getNextToken( ini->getSepsColon() ) );
+		const char *value = ini->getNextToken( ini->getSepsColon() );
 		if( stricmp( key, "MinCharge" ) == 0 )
-			power.minCharge = value;
+			power.minCharge = INI::scanInt( value );
 		else if( stricmp( key, "MinValue" ) == 0 )
-			power.minValue = value;
+			power.minValue = INI::scanInt( value );
+		else if( stricmp( key, "Inner" ) == 0 )		// Tiberium Project (12.16) MINEFIELD's
+			power.innerDistance = INI::scanReal( value );
+		else if( stricmp( key, "Outer" ) == 0 )
+			power.outerDistance = INI::scanReal( value );
+		else if( stricmp( key, "AtCaster" ) == 0 )
+			power.atCaster = INI::scanBool( value );
 		else
 		{
 			DEBUG_CRASH(( "AIAbilityUseUpdate: unknown Power field %s", key ));
@@ -295,6 +338,35 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				Coord3D target;
 				if( findSuperweaponTarget( me, power, &target ) )
 					module->doSpecialPowerAtLocation( &target, INVALID_ANGLE, 0 );
+				break;
+			}
+			case AI_ABILITY_MINEFIELD:
+			{
+				// Tiberium Project @feature (12.16) mines before an enemy that comes (not while a builder has work: the
+				// power's order would take it off its building)
+				DozerAIInterface *dozer = ai->getDozerAIInterface();
+				if( dozer != nullptr && dozer->isAnyTaskPending() )
+					break;
+				Object *enemy = findMineTarget( me, power );
+				if( enemy == nullptr )
+					break;
+				if( TiberiumTest::isActive() )
+				{
+					const Real dx = me->getPosition()->x - enemy->getPosition()->x, dy = me->getPosition()->y - enemy->getPosition()->y;
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s lays mines %s, its enemy's %s %.0f off", now,
+						(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), power.atCaster ? "where it stands" : "at the enemy",
+						enemy->getTemplate()->getName().str(), WWMath::Sqrt( dx * dx + dy * dy ) );
+				}
+				const SpecialPowerType type = power.power->getSpecialPowerType();
+				if( type == SPECIAL_ABILITY_AT_LOCATION )
+					module->doSpecialPowerAtLocation( power.atCaster ? me->getPosition() : enemy->getPosition(), INVALID_ANGLE, 0 );
+				else if( type == SPECIAL_ABILITY_AT_OBJECT )
+				{
+					if( !power.atCaster )
+						module->doSpecialPowerAtObject( enemy, 0 );
+				}
+				else
+					module->doSpecialPower( 0 );
 				break;
 			}
 			default:
