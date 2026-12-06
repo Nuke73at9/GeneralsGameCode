@@ -39,7 +39,10 @@
 // burrowing vehicles) under the ground while the unit waits out of a fight, back up once an enemy its weapons can hit
 // comes within their reach. TOGGLE's Reach (a unit with no weapons of its own: the Aftershock's Tiberium cloud) has an
 // enemy within that distance count as a fight. A toggle's state is read from the unit (a toggle that turns itself back,
-// or one forced back, is seen as it is).
+// or one forced back, is seen as it is). AREA (a unit with no weapons of its own, which never has a victim: C&C4's support
+// aircraft, Kane's Wrath's Saboteur): where most of those the power is for are within its radius (the power's cursor's)
+// about a spot within the unit's sight: its allies in a fight (Allies:Yes) or its enemies, an enemy's structure
+// (Structures:Yes); at least MinTargets of them; a power aimed at nothing about the unit itself.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -50,6 +53,7 @@
 //     Power = C4SP_SpecialPower_GDIManualReload MANUAL_RELOAD
 //     Power = C4SP_SpecialPower_BurrowVehicle BURROW
 //     Power = C4SP_SpecialPower_NODVehicleAFDeploy TOGGLE Reach:180
+//     Power = C4SP_SpecialPower_NODAircraftJPurgeBuffs AREA MinTargets:1
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -71,6 +75,7 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_SPEED_BOOST,		///< Tiberium Project @feature (12.02) as it is sent back from a fight
 	AI_ABILITY_MANUAL_RELOAD,	///< Tiberium Project @feature (12.02) a clip reloaded at once
 	AI_ABILITY_BURROW,			///< Tiberium Project @feature (12.02) under the ground while it waits, up to fight
+	AI_ABILITY_AREA,				///< Tiberium Project @feature (12.02) where most of those it is for are, for a unit with no weapons
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -88,6 +93,9 @@ public:
 		Real outerDistance;		///< ... and one farther than this too far
 		Bool atCaster;				///< ... the mines where the unit stands, else where the enemy is
 		Real reach;					///< Tiberium Project (12.02): TOGGLE: an enemy this near counts as a fight (0: its weapons' own)
+		Bool allies;				///< Tiberium Project (12.02): AREA: for its allies in a fight, else its enemies
+		Bool structures;		///< ... for an enemy's structures
+		Int minTargets;			///< ... at least this many within the power's radius
 	};
 	std::vector<Power> m_powers;
 	UnsignedInt m_scanDelay;		///< frames between looks

@@ -36,6 +36,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StoredResourceUpdate.h"
@@ -52,6 +53,7 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"SPEED_BOOST",
 	"MANUAL_RELOAD",
 	"BURROW",
+	"AREA",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -248,6 +250,82 @@ static Bool wantsReload( const Object *me, Bool calm )
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) AREA: one the power is for: an ally of the unit's in a fight (attacking, or hurt in
+	the last 3 s), else an enemy's unit (or, with Structures, an enemy's built structure) */
+static Bool areaCounts( const Object *me, const Object *o, const AIAbilityUseUpdateModuleData::Power &power, UnsignedInt now )
+{
+	if( o == me || o->isEffectivelyDead() || o->isContained() )
+		return FALSE;
+	if( power.structures )
+		return o->isKindOf( KINDOF_STRUCTURE ) && !o->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION );
+	if( o->isKindOf( KINDOF_STRUCTURE ) || !( o->isKindOf( KINDOF_INFANTRY ) || o->isKindOf( KINDOF_VEHICLE ) || o->isKindOf( KINDOF_AIRCRAFT ) ) )
+		return FALSE;
+	if( !power.allies )
+		return TRUE;
+	const AIUpdateInterface *ai = o->getAI();
+	if( ai != nullptr && ai->isAttacking() )
+		return TRUE;
+	const BodyModuleInterface *body = o->getBodyModule();
+	const UnsignedInt *hurt = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+	return hurt != nullptr && *hurt > 0 && now - *hurt < 3 * LOGICFRAMES_PER_SECOND;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) AREA: the spot within the unit's sight with most of those the power is for within its
+	radius (the power's cursor's, at least 50), and how many; a power aimed at nothing, about the unit itself */
+static Int findAreaSpot( const Object *me, const AIAbilityUseUpdateModuleData::Power &power, Coord3D *spot, Object **target )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	Real radius = power.power->getRadiusCursorRadius();
+	if( radius < 50.0f )
+		radius = 50.0f;
+	const Real reach = max( me->getVisionRange(), radius );
+	PartitionFilterRelationship rel( me, power.allies ? PartitionFilterRelationship::ALLOW_ALLIES : PartitionFilterRelationship::ALLOW_ENEMIES );
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap( me );
+	PartitionFilterStealthedAndUndetected seen( me, FALSE );
+	PartitionFilter *filters[] = { &rel, &alive, &sameMap, &seen, nullptr };
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	std::vector<Object *> found;
+	for( Object *o = iter->first(); o != nullptr && found.size() < 64; o = iter->next() )
+		if( areaCounts( me, o, power, now ) )
+			found.push_back( o );
+	const SpecialPowerType type = power.power->getSpecialPowerType();
+	const Real r2 = radius * radius;
+	*target = nullptr;
+	*spot = *me->getPosition();
+	Int best = 0;
+	if( type != SPECIAL_ABILITY_AT_LOCATION && type != SPECIAL_ABILITY_AT_OBJECT )
+	{
+		for( size_t i = 0; i < found.size(); ++i )
+		{
+			const Real dx = found[i]->getPosition()->x - spot->x, dy = found[i]->getPosition()->y - spot->y;
+			if( dx * dx + dy * dy <= r2 )
+				++best;
+		}
+		return best;
+	}
+	for( size_t i = 0; i < found.size(); ++i )
+	{
+		Int n = 0;
+		for( size_t j = 0; j < found.size(); ++j )
+		{
+			const Real dx = found[i]->getPosition()->x - found[j]->getPosition()->x, dy = found[i]->getPosition()->y - found[j]->getPosition()->y;
+			if( dx * dx + dy * dy <= r2 )
+				++n;
+		}
+		if( n > best )
+		{
+			best = n;
+			*spot = *found[i]->getPosition();
+			*target = found[i];
+		}
+	}
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Power = SpecialPowerTemplate Heuristic [MinCharge:<percent>] [MinValue:<cost>]
 	(Tiberium Project, 12.16: MINEFIELD's [Inner:<distance>] [Outer:<distance>] [AtCaster:<yes|no>]) */
 void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * /*store*/, const void * /*userData*/ )
@@ -261,6 +339,9 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 	power.outerDistance = 0.0f;
 	power.atCaster = FALSE;
 	power.reach = 0.0f;
+	power.allies = FALSE;
+	power.structures = FALSE;
+	power.minTargets = 1;
 	INI::parseSpecialPowerTemplate( ini, nullptr, &power.power, nullptr );
 	power.heuristic = (AIAbilityHeuristic)INI::scanIndexList( ini->getNextToken(), TheAIAbilityHeuristicNames );
 	// Tiberium Project @feature its charge and worth
@@ -280,6 +361,12 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 			power.atCaster = INI::scanBool( value );
 		else if( stricmp( key, "Reach" ) == 0 )		// Tiberium Project (12.02) TOGGLE's
 			power.reach = INI::scanReal( value );
+		else if( stricmp( key, "Allies" ) == 0 )		// Tiberium Project (12.02) AREA's
+			power.allies = INI::scanBool( value );
+		else if( stricmp( key, "Structures" ) == 0 )
+			power.structures = INI::scanBool( value );
+		else if( stricmp( key, "MinTargets" ) == 0 )
+			power.minTargets = INI::scanInt( value );
 		else
 		{
 			DEBUG_CRASH(( "AIAbilityUseUpdate: unknown Power field %s", key ));
@@ -490,6 +577,30 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 							me->getTemplate()->getName().str(), under ? "comes up to fight" : "burrows as it waits" );
 					module->doSpecialPower( 0 );
 				}
+				break;
+			}
+			case AI_ABILITY_AREA:
+			{
+				// Tiberium Project @feature (12.02) a unit with no weapons: where most of those it is for are
+				Coord3D spot;
+				Object *target = nullptr;
+				const Int n = findAreaSpot( me, power, &spot, &target );
+				if( n < max( 1, power.minTargets ) )
+					break;
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s uses %s for %d %s at %.0f %.0f", now, (Int)owner->getPlayerIndex(),
+						me->getTemplate()->getName().str(), power.power->getName().str(), n,
+						power.structures ? "structures" : power.allies ? "allies in a fight" : "enemies", spot.x, spot.y );
+				const SpecialPowerType type = power.power->getSpecialPowerType();
+				if( type == SPECIAL_ABILITY_AT_LOCATION )
+					module->doSpecialPowerAtLocation( &spot, INVALID_ANGLE, 0 );
+				else if( type == SPECIAL_ABILITY_AT_OBJECT )
+				{
+					if( target != nullptr )
+						module->doSpecialPowerAtObject( target, 0 );
+				}
+				else
+					module->doSpecialPower( 0 );
 				break;
 			}
 			default:
