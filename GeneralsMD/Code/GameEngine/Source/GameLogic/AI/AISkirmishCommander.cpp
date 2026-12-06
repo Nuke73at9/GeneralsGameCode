@@ -148,6 +148,54 @@ namespace
 		return FALSE;
 	}
 
+	/// Tiberium Project @bugfix (12.16) whether a unit of the AI's could fight a victim, after moving if need be; a squad
+	/// fights through its soldiers, and is fought through them
+	Bool canFight( Object *unit, Object *victim )
+	{
+		std::vector<Object *> shooters, targets;
+		if( SquadUpdate *squad = SquadUpdate::getSquadUpdate( unit ) )
+			squad->getSoldiers( shooters );
+		else
+			shooters.push_back( unit );
+		if( SquadUpdate *squad = SquadUpdate::getSquadUpdate( victim ) )
+			squad->getSoldiers( targets );
+		else
+			targets.push_back( victim );
+		for( size_t i = 0; i < shooters.size(); ++i )
+		{
+			// (getAbleToAttackSpecificObject wants isAbleToAttack asked first)
+			if( !shooters[i]->isAbleToAttack() )
+				continue;
+			for( size_t k = 0; k < targets.size(); ++k )
+				if( shooters[i]->getAbleToAttackSpecificObject( ATTACK_NEW_TARGET, targets[k], CMD_FROM_AI ) != ATTACKRESULT_NOT_POSSIBLE )
+					return TRUE;
+		}
+		return FALSE;
+	}
+
+	/// Tiberium Project @bugfix (12.16) a danger its defence can meet: one at least of its units could fight it; not a
+	/// squad's own object, whose soldiers stand for it (a Nod Shadow squad's soldiers are always stealthed, its object is
+	/// not: up to 21 of GDI's units were sent after it every 2 seconds for a minute and more, none able to fire at it)
+	class PartitionFilterFightable : public PartitionFilter
+	{
+	public:
+		PartitionFilterFightable( const std::vector<Object *> &units ) : m_units( units ) { }
+		virtual Bool allow( Object *other ) override
+		{
+			if( SquadUpdate::getSquadUpdate( other ) != nullptr )
+				return FALSE;
+			for( size_t i = 0; i < m_units.size(); ++i )
+				if( canFight( m_units[i], other ) )
+					return TRUE;
+			return FALSE;
+		}
+#if defined(RTS_DEBUG)
+		virtual const char* debugGetName() override { return "PartitionFilterFightable"; }
+#endif
+	private:
+		const std::vector<Object *> &m_units;
+	};
+
 	/// what the player has, looked over once
 	struct Muster
 	{
@@ -414,9 +462,10 @@ void AISkirmishPlayer::commandArmy()
 	PartitionFilterRejectByObjectStatus filterStealth( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ),
 		MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_DETECTED, OBJECT_STATUS_DISGUISED ) );
 	PartitionFilterDangerous filterDangerous;
-	PartitionFilter *filters[] = { &filterEnemy, &filterAlive, &filterStealth, &filterDangerous, nullptr };
+	PartitionFilterFightable filterFightable( idleHome );
+	PartitionFilter *filters[] = { &filterEnemy, &filterAlive, &filterStealth, &filterDangerous, &filterFightable, nullptr };
 	Object *threat = nullptr;
-	for( size_t i = 0; i < muster.structures.size() && i < 48 && threat == nullptr; ++i )
+	for( size_t i = 0; i < muster.structures.size() && i < 48 && threat == nullptr && !idleHome.empty(); ++i )
 	{
 		Object *building = muster.structures[i];
 		threat = ThePartitionManager->getClosestObject( building, GUARD + building->getGeometryInfo().getBoundingCircleRadius(),
@@ -426,15 +475,19 @@ void AISkirmishPlayer::commandArmy()
 	if( threat != nullptr )
 	{
 		// the idle units near the danger (else the nearest few) meet it; the rest stay for a wave
+		// (Tiberium Project @bugfix (12.16) of those that can fight it)
 		const Coord3D at = *threat->getPosition();
-		std::vector<Object *> defenders;
+		std::vector<Object *> able, defenders;
 		for( size_t i = 0; i < idleHome.size(); ++i )
-			if( distanceSquared( at, idleHome[i]->getPosition() ) <= NEAR_THREAT * NEAR_THREAT )
-				defenders.push_back( idleHome[i] );
+			if( canFight( idleHome[i], threat ) )
+				able.push_back( idleHome[i] );
+		for( size_t i = 0; i < able.size(); ++i )
+			if( distanceSquared( at, able[i]->getPosition() ) <= NEAR_THREAT * NEAR_THREAT )
+				defenders.push_back( able[i] );
 		if( defenders.empty() )
 		{
 			// (ties by id: every machine's sort then picks the same units)
-			std::vector<Object *> byDistance = idleHome;
+			std::vector<Object *> byDistance = able;
 			std::sort( byDistance.begin(), byDistance.end(), [&at]( Object *a, Object *b )
 				{
 					const Real da = distanceSquared( at, a->getPosition() ), db = distanceSquared( at, b->getPosition() );
