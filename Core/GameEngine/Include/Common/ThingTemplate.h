@@ -641,6 +641,12 @@ public:
 	/// special icons, a Crawler, a hub, a tower, a pad, a crystal), in place of its square (TiberiumMinimap)
 	const Image* getMinimapIcon() const { return m_minimapIcon; }
 	const AsciiString& getMinimapIconName() const { return m_minimapIconName; }
+	/// Tiberium Project @feature (12.16) its worth to the skirmish AI's unit picks where its weapons would misstate it (SAGE's
+	/// ConquerMetricsOverrideDPS, DamageType, AntiMask: a Fanatic's bomb is its own death): its damage a second, of that type,
+	/// and whether it hits aircraft (0: reckoned from its weapons)
+	Real getAIWorthDamagePerSecond() const { return m_aiWorthDamagePerSecond; }
+	DamageType getAIWorthDamageType() const { return m_aiWorthDamageType; }
+	Bool getAIWorthAntiAir() const { return m_aiWorthAntiAir; }
 
 #if RTS_ZEROHOUR
 	/// Tiberium Project @feature (14.03) an object's own announcements (SAGE's EvaEvents, by its EvaEntry types), said in place of
@@ -812,6 +818,9 @@ private:
 	UnsignedShort		m_commandPoints;							///< Tiberium Project @feature C&C4's command points it takes (0: none)
 	mutable Short		m_sizeCommandPoints;					///< Tiberium Project @feature by size, worked out once (-1: not yet)
 	Bool						m_commandPointsSet;						///< Tiberium Project @feature CommandPoints given (0 included)
+	Real						m_aiWorthDamagePerSecond;			///< Tiberium Project @feature (12.16) AIWorthDamagePerSecond
+	DamageType			m_aiWorthDamageType;					///< Tiberium Project @feature (12.16) AIWorthDamageType
+	Bool						m_aiWorthAntiAir;							///< Tiberium Project @feature (12.16) AIWorthAntiAir
 	Bool						m_hasVeterancyIcons;					///< Tiberium Project @feature one or more of VeterancyIcons found
 
 	// ---- Bool-sized things

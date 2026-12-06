@@ -164,6 +164,9 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "BuildTime",						INI::parseReal,											nullptr,		offsetof( ThingTemplate, m_buildTime ) },
 	{ "BuildQuantity",				INI::parseUnsignedShort,						nullptr,		offsetof( ThingTemplate, m_buildQuantity ) },	// Tiberium Project @feature
 	{ "CommandPoints",				ThingTemplate::parseCommandPoints,						nullptr,		offsetof( ThingTemplate, m_commandPoints ) },	// Tiberium Project @feature
+	{ "AIWorthDamagePerSecond",	INI::parseReal,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamagePerSecond ) },	// Tiberium Project @feature (12.16)
+	{ "AIWorthDamageType",	DamageTypeFlags::parseSingleBitFromINI,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamageType ) },	// Tiberium Project @feature (12.16)
+	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
 	{ "RefundValue",					INI::parseUnsignedShort,						nullptr,   offsetof( ThingTemplate, m_refundValue ) },
 	{ "BuildCompletion",			INI::parseByteSizedIndexList,				BuildCompletionNames,		offsetof( ThingTemplate, m_buildCompletion ) },
 	{ "EnergyProduction",			INI::parseInt,											nullptr,   offsetof( ThingTemplate, m_energyProduction ) },
@@ -305,6 +308,9 @@ const FieldParse ThingTemplate::s_objectReskinFieldParseTable[] =
   { "MaxSimultaneousOfType",	ThingTemplate::parseMaxSimultaneous,		nullptr, offsetof(ThingTemplate, m_maxSimultaneousOfType ) }, // Added in Zero Hour
   { "MaxSimultaneousLinkKey",	NameKeyGenerator::parseStringAsNameKeyType,		nullptr, offsetof(ThingTemplate, m_maxSimultaneousLinkKey ) }, // Added in Zero Hour
 	{ "CommandPoints",				ThingTemplate::parseCommandPoints,						nullptr,		offsetof( ThingTemplate, m_commandPoints ) },	// Tiberium Project @feature
+	{ "AIWorthDamagePerSecond",	INI::parseReal,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamagePerSecond ) },	// Tiberium Project @feature (12.16)
+	{ "AIWorthDamageType",	DamageTypeFlags::parseSingleBitFromINI,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamageType ) },	// Tiberium Project @feature (12.16)
+	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1188,6 +1194,9 @@ ThingTemplate::ThingTemplate() :
 	m_commandPoints = 0;	// Tiberium Project @feature
 	m_sizeCommandPoints = -1;
 	m_commandPointsSet = FALSE;
+	m_aiWorthDamagePerSecond = 0.0f;	// Tiberium Project @feature (12.16)
+	m_aiWorthDamageType = DAMAGE_EXPLOSION;
+	m_aiWorthAntiAir = FALSE;
 	m_refundValue = 0;
 	m_energyProduction = 0;
 	m_energyBonus = 0;

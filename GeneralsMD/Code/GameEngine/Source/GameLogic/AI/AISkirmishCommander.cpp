@@ -373,14 +373,15 @@ namespace
 	}
 
 	/// Tiberium Project (12.16) a weapon's damage a shot against an armour, its further damage (FollowUp) with it; none of
-	/// a weapon's own that kills its firer (a Fanatic's: its damage is its own death)
+	/// a weapon's own that kills its firer (a Fanatic's: its damage is its own death), nor any that takes no health
 	Real shotDamage( const WeaponTemplate *weapon, const ArmorTemplate *armor, Int depth = 0 )
 	{
 		const WeaponBonus bonus;
 		Real damage = 0.0f;
-		if( ( weapon->getAffectsMask() & WEAPON_KILLS_SELF ) == 0 )
-			damage = armor != nullptr ? armor->adjustDamage( weapon->getDamageType(), weapon->getPrimaryDamage( bonus ) )
-				: weapon->getPrimaryDamage( bonus );
+		// (only what takes health: not a flamethrower's killing of a building's garrison, a subdual, a heal)
+		const DamageType type = weapon->getDamageType();
+		if( ( weapon->getAffectsMask() & WEAPON_KILLS_SELF ) == 0 && IsHealthDamagingDamage( type ) && type != DAMAGE_HEALING )
+			damage = armor != nullptr ? armor->adjustDamage( type, weapon->getPrimaryDamage( bonus ) ) : weapon->getPrimaryDamage( bonus );
 		const std::vector<WeaponFollowUp> &followUps = weapon->getFollowUps();
 		for( size_t i = 0; i < followUps.size() && depth < 2 && TheWeaponStore != nullptr; ++i )
 		{
@@ -435,9 +436,18 @@ namespace
 	}
 
 	/// a kind's damage a second against an armour: its best weapon's (of its usual set, one it takes up by itself: not a
-	/// commando's charges, used only when ordered), a squad's with its soldiers'
+	/// commando's charges, used only when ordered), a squad's with its soldiers'; its data's own where it gives one
+	/// (AIWorthDamagePerSecond, from SAGE's ConquerMetricsOverrideDPS)
 	Real kindDps( const ThingTemplate *kind, const ArmorTemplate *armor, Bool airborne )
 	{
+		// (its data's own worth where its weapons would misstate it: SAGE's conquer metrics overrides)
+		if( kind->getAIWorthDamagePerSecond() > 0.0f )
+		{
+			if( airborne && !kind->getAIWorthAntiAir() )
+				return 0.0f;
+			return armor != nullptr ? armor->adjustDamage( kind->getAIWorthDamageType(), kind->getAIWorthDamagePerSecond() )
+				: kind->getAIWorthDamagePerSecond();
+		}
 		Real dps = 0.0f;
 		const WeaponTemplateSet *set = kind->findWeaponTemplateSet( WeaponSetFlags() );
 		for( Int slot = 0; set != nullptr && slot < WEAPONSLOT_COUNT; ++slot )
