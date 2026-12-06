@@ -26,6 +26,9 @@
 //   - attacks: the units its scripts have left idle gather strength at home, and once there is enough
 //     (more for each wave, less on a harder AI) they attack-move on its enemy's nearest building;
 //   - pushes: a unit idle out in the field attack-moves on the enemy building nearest it;
+//   - fights (a side with a Tiberium start, by C&C4's unit managers' rules): its units in a fight afield fall back
+//     when their side's power is too far under the enemy's, its injured go back to a structure that mends them, and
+//     one that would die before long is decommissioned, so it gives no kill away;
 // and every three seconds it keeps a factory that has had no work for a while building fighting units
 // it can afford, picked by their worth against its enemy's army (leaving money for its scripts; at once,
 // and with more factories, while its money piles
@@ -70,6 +73,7 @@
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/ActiveBody.h"
+#include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Armor.h"
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/WeaponSet.h"
@@ -111,6 +115,11 @@ namespace
 	const UnsignedInt SURPLUS_TIME = 20 * LOGICFRAMES_PER_SECOND;	///< ... and held this long, it builds another factory
 	// Tiberium Project (12.16) its factories' picks
 	const Real SUFFERED_LEAST = 0.01f;		///< the least damage a second for each of the enemy's dollars a unit is reckoned to take
+	// Tiberium Project (12.16) its fights afield, by C&C4's unit managers (AIMicroManagerLibrary.xml; R38)
+	const Real FIGHT_REACH = 750.0f;		///< what stands this near a unit of its in a fight is in that fight (custom)
+	const Real INJURED = 0.35f;			///< PullbackInjuredHealthPct: an injured unit comes back to be mended (hard and medium)
+	const Real MENDED = 0.7f;			///< an injured unit is mended at this share of its health (custom)
+	const UnsignedInt MEND_MOST = 90 * LOGICFRAMES_PER_SECOND;	///< nor kept from the fight longer than this (custom)
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
 	/// without a gun: Object::isAbleToAttack alone takes a dozer for one)
@@ -641,6 +650,181 @@ namespace
 		return choices[ best ];
 	}
 
+	/// Tiberium Project @feature (12.16) a unit's health (a squad's soldiers' together), its share of its full health (a
+	/// squad's of its full strength: its missing soldiers count), and whether it fights: it, or one of its soldiers, is
+	/// attacking or was hurt lately
+	struct UnitHealth
+	{
+		Real health;
+		Real share;
+		Bool fighting;
+	};
+	UnitHealth unitHealth( Object *unit, UnsignedInt now )
+	{
+		UnitHealth h;
+		h.health = 0.0f;
+		h.share = 1.0f;
+		h.fighting = FALSE;
+		std::vector<Object *> parts;
+		SquadUpdate *squad = SquadUpdate::getSquadUpdate( unit );
+		if( squad != nullptr )
+			squad->getSoldiers( parts );
+		else
+			parts.push_back( unit );
+		Real most = 0.0f;
+		for( size_t i = 0; i < parts.size(); ++i )
+		{
+			const BodyModuleInterface *body = parts[i]->getBodyModule();
+			if( body == nullptr )
+				continue;
+			h.health += body->getHealth();
+			most += body->getMaxHealth();
+			const UnsignedInt *hurt = body->getLastDamageTimestamp();
+			if( hurt != nullptr && *hurt <= now && now - *hurt <= FIGHTING )
+				h.fighting = TRUE;
+			const AIUpdateInterface *ai = parts[i]->getAIUpdateInterface();
+			if( ai != nullptr && ai->isAttacking() )
+				h.fighting = TRUE;
+		}
+		if( squad != nullptr )
+		{
+			const ArmorTemplate *armor = nullptr;
+			most = max( most, kindHealth( unit->getTemplate(), &armor ) );
+			if( squad->isInCombat( FIGHTING ) )
+				h.fighting = TRUE;
+		}
+		const AIUpdateInterface *ai = unit->getAIUpdateInterface();
+		if( ai != nullptr && ai->isAttacking() )
+			h.fighting = TRUE;
+		h.share = most > 0.0f ? h.health / most : 1.0f;
+		return h;
+	}
+
+	/// Tiberium Project @feature (12.16) how far a structure mends a unit standing by it: an AutoHealBehavior that starts
+	/// active and heals round it what the unit is (C&C4's deployed Crawlers' repair: 240); for a squad, a structure that
+	/// refills it and is working (Kane's Wrath's barracks, Armory, Secret Shrine); 0 where it mends none
+	Real mendingReach( Object *structure, Object *unit )
+	{
+		if( SquadUpdate::getSquadUpdate( unit ) != nullptr )
+		{
+			SquadReinforceUpdate *refiller = SquadReinforceUpdate::find( structure );
+			if( refiller != nullptr && refiller->getHold() == REINFORCE_WORKING && refiller->serves( unit ) )
+				return refiller->getReinforceRadius();
+		}
+		static const NameKeyType key = NAMEKEY( "AutoHealBehavior" );
+		const ModuleInfo &modules = structure->getTemplate()->getBehaviorModuleInfo();
+		for( Int i = 0; i < modules.getCount(); ++i )
+		{
+			if( NAMEKEY( modules.getNthName( i ) ) != key )
+				continue;
+			const AutoHealBehaviorModuleData *d = (const AutoHealBehaviorModuleData *)modules.getNthData( i );
+			if( d != nullptr && d->m_initiallyActive && d->m_radius > 0.0f && d->m_healingAmount > 0
+					&& unit->isAnyKindOf( d->m_kindOf ) && !unit->isAnyKindOf( d->m_forbiddenKindOf ) )
+				return d->m_radius;
+		}
+		return 0.0f;
+	}
+
+	/// Tiberium Project @feature (12.16) whether a unit is being decommissioned (a squad: one of its soldiers)
+	Bool beingDecommissioned( Object *unit )
+	{
+		if( TiberiumStart::isBeingDecommissioned( unit ) )
+			return TRUE;
+		SquadUpdate *squad = SquadUpdate::getSquadUpdate( unit );
+		if( squad == nullptr )
+			return FALSE;
+		std::vector<Object *> soldiers;
+		squad->getSoldiers( soldiers );
+		for( size_t i = 0; i < soldiers.size(); ++i )
+			if( TiberiumStart::isBeingDecommissioned( soldiers[i] ) )
+				return TRUE;
+		return FALSE;
+	}
+
+	/// Tiberium Project @feature (12.16) one of a fight's fighters: its kind, armour, whether it flies, its health
+	struct Fighter
+	{
+		const ThingTemplate *kind;
+		const ArmorTemplate *armor;
+		Bool airborne;
+		Real health;
+	};
+	typedef std::map<std::pair<std::pair<const ThingTemplate *, const ArmorTemplate *>, Int>, Real> DpsCache;
+
+	/// what fights within reach of an object that the filters let through (soldiers, not their squads' objects; armed
+	/// units and structures, by the filters)
+	void gatherFighters( Object *at, Real reach, PartitionFilter **filters, std::vector<Fighter> &out )
+	{
+		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( at, reach, FROM_CENTER_2D, filters );
+		MemoryPoolObjectHolder hold( iter );
+		for( Object *obj = iter->first(); obj != nullptr; obj = iter->next() )
+		{
+			if( SquadUpdate::getSquadUpdate( obj ) != nullptr || obj->isContained() )
+				continue;
+			const BodyModuleInterface *body = obj->getBodyModule();
+			if( body == nullptr || body->getHealth() <= 0.0f )
+				continue;
+			Fighter f;
+			f.kind = obj->getTemplate();
+			f.armor = nullptr;
+			kindHealth( f.kind, &f.armor );
+			f.airborne = obj->isAirborneTarget();
+			f.health = body->getHealth();
+			out.push_back( f );
+		}
+	}
+
+	/// a side's damage a second against the other: each of its fighters' against the other's armours, in the shares of
+	/// the other's health
+	Real sideDps( const std::vector<Fighter> &side, const std::vector<Fighter> &other, DpsCache &cache )
+	{
+		Real total = 0.0f;
+		for( size_t j = 0; j < other.size(); ++j )
+			total += other[j].health;
+		if( total <= 0.0f )
+			return 0.0f;
+		Real dps = 0.0f;
+		for( size_t i = 0; i < side.size(); ++i )
+		{
+			for( size_t j = 0; j < other.size(); ++j )
+			{
+				const DpsCache::key_type key( std::make_pair( side[i].kind, other[j].armor ), other[j].airborne ? 1 : 0 );
+				DpsCache::const_iterator it = cache.find( key );
+				const Real d = it != cache.end() ? it->second
+					: ( cache[key] = kindDps( side[i].kind, other[j].armor, other[j].airborne ) );
+				dps += d * other[j].health / total;
+			}
+		}
+		return dps;
+	}
+
+	/// Tiberium Project @feature (12.16) the fight about a unit of player's: its side's power (its own and its allies')
+	/// over the enemy's within reach, Lanchester's: a side's damage a second against the other times its health (C&C4's
+	/// unit managers retreat below their RetreatPowerAdvantage of it); a great number where the enemy has none
+	Real fightPower( Player *player, Object *at, DpsCache &cache )
+	{
+		PartitionFilterPlayerAffiliation friendly( player, ALLOW_ALLIES, true );
+		PartitionFilterPlayerAffiliation hostile( player, ALLOW_ALLIES | ALLOW_NEUTRAL, false );
+		PartitionFilterAlive alive;
+		PartitionFilterRejectByObjectStatus hidden( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ),
+			MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_DETECTED, OBJECT_STATUS_DISGUISED ) );
+		PartitionFilterDangerous dangerous;
+		PartitionFilter *ours[] = { &friendly, &alive, &dangerous, nullptr };
+		PartitionFilter *theirs[] = { &hostile, &alive, &hidden, &dangerous, nullptr };
+		std::vector<Fighter> us, them;
+		gatherFighters( at, FIGHT_REACH, ours, us );
+		gatherFighters( at, FIGHT_REACH, theirs, them );
+		Real ourHealth = 0.0f, theirHealth = 0.0f;
+		for( size_t i = 0; i < us.size(); ++i )
+			ourHealth += us[i].health;
+		for( size_t i = 0; i < them.size(); ++i )
+			theirHealth += them[i].health;
+		const Real theirPower = sideDps( them, us, cache ) * theirHealth;
+		if( theirPower <= 0.0f )
+			return 1000.0f;
+		return sideDps( us, them, cache ) * ourHealth / theirPower;
+	}
+
 	/// the enemy building nearest pos: of enemy if it has one, else of any enemy of player; else the
 	/// nearest enemy unit; FALSE when there is no enemy at all
 	struct Nearest
@@ -796,6 +980,14 @@ void AISkirmishPlayer::commandArmy()
 		if( iter.cur()->m_team != nullptr )
 			gathering.insert( iter.cur()->m_team );
 
+	// Tiberium Project (12.16) its fights afield, by C&C4's unit managers' rules (a side with a Tiberium start): what is
+	// losing falls back, its injured come home, and what would die before long is decommissioned; the injured are kept
+	// from its waves and pushes
+	std::set<ObjectID> injured;
+	const PlayerTemplate *sideTemplate = m_player->getPlayerTemplate();
+	if( sideTemplate != nullptr && sideTemplate->getStartArrivalCount() > 0 )
+		commandFights( base, muster.soldiers, muster.structures, muster.producers, muster.deployers, gathering, injured, now );
+
 	// who is idle, and since when
 	std::vector<Object *> idleHome, freeHome, freeAfield, waitingHome;
 	std::set<ObjectID> seen;
@@ -842,6 +1034,15 @@ void AISkirmishPlayer::commandArmy()
 
 	// Tiberium Project (12.16) its squads short of soldiers: to a structure that refills them (no longer free for the rest)
 	refillSquads( base, muster.structures, freeHome, freeAfield, idleHome, now );
+
+	// Tiberium Project (12.16) its injured stay at home (they still defend it) until they are mended
+	if( !injured.empty() )
+	{
+		std::vector<Object *> *lists[2] = { &freeHome, &freeAfield };
+		for( Int l = 0; l < 2; ++l )
+			lists[l]->erase( std::remove_if( lists[l]->begin(), lists[l]->end(), [&injured]( Object *o )
+				{ return injured.count( o->getID() ) > 0; } ), lists[l]->end() );
+	}
 
 	// the control nodes: its takers kept at their nodes, and new takers sent (they are no longer free for the rest)
 	takeNodes( base, freeHome, freeAfield, idleHome, now );
@@ -2151,4 +2352,277 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 			now, (Int)m_player->getPlayerIndex(), money, ( now - m_richSince ) / LOGICFRAMES_PER_SECOND, plan->getName().str(), at.x, at.y,
 			plan == factory ? "" : "power for ", factory->getName().str(), have[ planKind ] );
 	m_richSince = now;
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) its fights afield, by C&C4's unit managers' rules (AIMicroManagerLibrary.xml, R38;
+	a side with a Tiberium start), every time it looks over its army:
+	  - a unit in a fight that would die within its difficulty's range of time, worn down to its share of health, is
+	    decommissioned (ScuttleUnitInfo: hard 35% and 15 to 30 s, so it is gone before it dies and gives no kill away;
+	    medium 25% and 0 to 25 s; easy never), where the match's decommissioning is on, but for a squad its structures
+	    can refill (brought back instead); its Crawler by the Crawler managers' (hard 50%, medium 25%), where it may
+	    call another;
+	  - its units in a fight afield (out of its home) whose side's power is under RetreatPowerAdvantage of the enemy's
+	    there (hard 0.6, medium 0.5, easy never) fall back home together;
+	  - an injured unit (PullbackInjuredHealthPct 35%: hard and medium) goes back to the nearest structure of its that
+	    mends it (C&C4's deployed Crawlers' repair; a squad's refill), and is named in 'injured' for its waves and pushes
+	    to leave it there until mended (70%; at most a minute and a half); one with nothing to mend it fights on.
+	Units its scripts are gathering, its node takers and its squads on their way to a refill are left to those. */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::commandFights( const Coord3D &base, const std::vector<Object *> &soldiers,
+	const std::vector<Object *> &structures, const std::vector<Object *> &producers, const std::vector<Object *> &deployers,
+	const std::set<const Team *> &gathering, std::set<ObjectID> &injured, UnsignedInt now )
+{
+	const GameDifficulty difficulty = getAIDifficulty();
+	const Bool hard = difficulty == DIFFICULTY_HARD, easy = difficulty == DIFFICULTY_EASY;
+	const Real retreatBelow = hard ? 0.6f : easy ? 0.0f : 0.5f;
+	const Bool pullback = !easy;
+	const Real scuttleShare = hard ? 0.35f : easy ? 0.0f : 0.25f;
+	const Real crawlerScuttleShare = hard ? 0.5f : easy ? 0.0f : 0.25f;
+	const Real dieLeast = hard ? 15.0f : 0.0f, dieMost = hard ? 30.0f : 25.0f;
+	const Bool scuttles = scuttleShare > 0.0f && TheGlobalData != nullptr && TheGlobalData->m_decommissionTime > 0;
+
+	// (its health now and the look before: the damage it takes a second, so how soon it dies at that rate)
+	std::set<ObjectID> seen;
+	auto lookOver = [this, &seen, now]( Object *obj, Real health ) -> Real
+	{
+		seen.insert( obj->getID() );
+		std::map<ObjectID, HealthSeen>::iterator it = m_healthSeen.find( obj->getID() );
+		if( it == m_healthSeen.end() )
+		{
+			HealthSeen h;
+			h.health = h.before = health;
+			h.frame = h.beforeFrame = now;
+			h.injuredSince = 0;
+			m_healthSeen[ obj->getID() ] = h;
+			return -1.0f;
+		}
+		HealthSeen &h = it->second;
+		if( h.frame != now )
+		{
+			h.before = h.health;
+			h.beforeFrame = h.frame;
+			h.health = health;
+			h.frame = now;
+		}
+		if( h.beforeFrame >= now || h.before <= health )
+			return -1.0f;
+		const Real lost = ( h.before - health ) * (Real)LOGICFRAMES_PER_SECOND / (Real)( now - h.beforeFrame );
+		return health / lost;	// (seconds to die at that rate)
+	};
+
+	std::vector<Object *> home;
+	std::vector<ObjectID> leaving;
+	std::set<ObjectID> handled;
+	Int scuttled = 0, injuredHome = 0;
+	// (what mends its injured: its structures with a repair round them, C&C4's deployed Crawlers)
+	std::vector<Object *> menders;
+	for( size_t i = 0; i < structures.size(); ++i )
+		menders.push_back( structures[i] );
+	for( size_t i = 0; i < producers.size(); ++i )
+		if( std::find( menders.begin(), menders.end(), producers[i] ) == menders.end() )
+			menders.push_back( producers[i] );
+	std::map<ObjectID, std::vector<Object *> > toMend;
+	auto goingHome = [&base]( Object *unit ) -> Bool
+	{
+		const AIUpdateInterface *ai = unit->getAIUpdateInterface();
+		const Coord3D *goal = ai != nullptr ? ai->getGoalPosition() : nullptr;
+		return ai != nullptr && !ai->isIdle() && !ai->isAttacking() && goal != nullptr && distanceSquared( base, goal ) <= HOME * HOME;
+	};
+	std::set<ObjectID> busy;
+	for( std::map<ObjectID, NodeMission>::const_iterator it = m_nodeMissions.begin(); it != m_nodeMissions.end(); ++it )
+		busy.insert( it->second.units.begin(), it->second.units.end() );
+	for( std::map<ObjectID, RefillMission>::const_iterator it = m_refills.begin(); it != m_refills.end(); ++it )
+		busy.insert( it->first );
+
+	for( size_t i = 0; i < soldiers.size(); ++i )
+	{
+		Object *unit = soldiers[i];
+		const UnitHealth h = unitHealth( unit, now );
+		const Real dies = lookOver( unit, h.health );
+		if( gathering.count( unit->getTeam() ) > 0 || busy.count( unit->getID() ) > 0 )
+			continue;
+		// (one already going is let go)
+		if( beingDecommissioned( unit ) )
+		{
+			handled.insert( unit->getID() );
+			continue;
+		}
+		const Bool afield = distanceSquared( base, unit->getPosition() ) > HOME * HOME;
+		HealthSeen &seenNow = m_healthSeen[ unit->getID() ];
+		// (the structure of its nearest it that mends it, looked for when it is worn down)
+		Object *mender = nullptr;
+		Real reach = 0.0f, nearest = 0.0f;
+		const Bool squad = SquadUpdate::getSquadUpdate( unit ) != nullptr;
+		if( h.share < INJURED || ( pullback && seenNow.injuredSince != 0 && h.share < MENDED ) || ( squad && h.share <= scuttleShare ) )
+		{
+			for( size_t m = 0; m < menders.size(); ++m )
+			{
+				const Real r = mendingReach( menders[m], unit );
+				const Real d2 = r > 0.0f ? distanceSquared( *menders[m]->getPosition(), unit->getPosition() ) : 0.0f;
+				if( r > 0.0f && ( mender == nullptr || d2 < nearest ) )
+				{
+					mender = menders[m];
+					reach = r;
+					nearest = d2;
+				}
+			}
+		}
+		// worn down in a fight, it would die within the range: decommissioned (not a squad its structures can refill:
+		// brought back, it is worth more; Kane's Wrath's AI never decommissions)
+		if( scuttles && h.fighting && h.share <= scuttleShare && dies >= dieLeast && dies <= dieMost && !( squad && mender != nullptr ) )
+		{
+			SquadUpdate *squad = SquadUpdate::getSquadUpdate( unit );
+			std::vector<Object *> parts;
+			if( squad != nullptr )
+				squad->getSoldiers( parts );
+			else
+				parts.push_back( unit );
+			for( size_t k = 0; k < parts.size(); ++k )
+				leaving.push_back( parts[k]->getID() );
+			handled.insert( unit->getID() );
+			++scuttled;
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d decommissions its %s (health %.2f, it would die in %.0f s)", now,
+					(Int)m_player->getPlayerIndex(), unit->getTemplate()->getName().str(), h.share, dies );
+			continue;
+		}
+		// injured: back to a structure of its that mends it, kept from the fight till mended (one with nothing to mend it
+		// fights on)
+		if( !pullback || h.share >= MENDED )
+		{
+			seenNow.injuredSince = 0;
+			continue;
+		}
+		if( seenNow.injuredSince == 0 && h.share >= INJURED )
+			continue;
+		if( mender == nullptr )
+		{
+			seenNow.injuredSince = 0;
+			continue;
+		}
+		if( seenNow.injuredSince == 0 )
+			seenNow.injuredSince = now;
+		if( now - seenNow.injuredSince > MEND_MOST )
+			continue;	// (not mended in time: it fights on, and is not called back again before it has been mended)
+		injured.insert( unit->getID() );
+		const AIUpdateInterface *ai = unit->getAIUpdateInterface();
+		const Coord3D *goal = ai != nullptr ? ai->getGoalPosition() : nullptr;
+		const Bool goingToIt = ai != nullptr && !ai->isIdle() && !ai->isAttacking() && goal != nullptr
+			&& distanceSquared( *mender->getPosition(), goal ) <= reach * reach;
+		if( nearest > reach * reach * 0.64f && !goingToIt && ( afield || ai == nullptr || ai->isIdle() ) )
+		{
+			toMend[ mender->getID() ].push_back( unit );
+			handled.insert( unit->getID() );
+			++injuredHome;
+		}
+	}
+
+	// its Crawler, by the Crawler managers' rules, where it may call another
+	if( crawlerScuttleShare > 0.0f && TiberiumStart::redeploys( m_player ) )
+	{
+		const std::vector<Object *> *lists[2] = { &producers, &deployers };
+		for( Int l = 0; l < 2; ++l )
+		{
+			for( size_t i = 0; i < lists[l]->size(); ++i )
+			{
+				Object *crawler = (*lists[l])[i];
+				if( !TiberiumStart::isCrawler( crawler ) || TiberiumStart::isBeingDecommissioned( crawler ) )
+					continue;
+				const UnitHealth h = unitHealth( crawler, now );
+				const Real dies = lookOver( crawler, h.health );
+				if( h.fighting && h.share <= crawlerScuttleShare && dies >= dieLeast && dies <= dieMost )
+				{
+					if( TiberiumTest::isActive() )
+						TiberiumTest::log( "frame %u: AI player %d decommissions its Crawler %s (health %.2f, it would die in %.0f s)", now,
+							(Int)m_player->getPlayerIndex(), crawler->getTemplate()->getName().str(), h.share, dies );
+					TiberiumStart::decommission( m_player, crawler->getID() );
+				}
+			}
+		}
+	}
+
+	// a fight afield it is losing: what it has there falls back home (one look a fight: those near a unit looked at take
+	// its fight's)
+	if( retreatBelow > 0.0f )
+	{
+		DpsCache cache;
+		std::set<ObjectID> looked;
+		for( size_t i = 0; i < soldiers.size(); ++i )
+		{
+			Object *unit = soldiers[i];
+			if( handled.count( unit->getID() ) > 0 || looked.count( unit->getID() ) > 0 || gathering.count( unit->getTeam() ) > 0
+					|| busy.count( unit->getID() ) > 0 || distanceSquared( base, unit->getPosition() ) <= HOME * HOME
+					|| !unitHealth( unit, now ).fighting )
+				continue;
+			const Real power = fightPower( m_player, unit, cache );
+			std::vector<Object *> there;
+			for( size_t j = 0; j < soldiers.size(); ++j )
+			{
+				Object *other = soldiers[j];
+				const Real d2 = distanceSquared( *unit->getPosition(), other->getPosition() );
+				if( d2 <= FIGHT_REACH * FIGHT_REACH * 0.25f )
+					looked.insert( other->getID() );
+				if( power < retreatBelow && d2 <= FIGHT_REACH * FIGHT_REACH && handled.count( other->getID() ) == 0
+						&& gathering.count( other->getTeam() ) == 0 && busy.count( other->getID() ) == 0
+						&& distanceSquared( base, other->getPosition() ) > HOME * HOME && !goingHome( other ) )
+					there.push_back( other );
+			}
+			if( there.empty() )
+				continue;
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d falls back from a fight at %.0f %.0f with %d units (its side's power %.2f of the enemy's)",
+					now, (Int)m_player->getPlayerIndex(), unit->getPosition()->x, unit->getPosition()->y, (Int)there.size(), power );
+			for( size_t j = 0; j < there.size(); ++j )
+			{
+				home.push_back( there[j] );
+				handled.insert( there[j]->getID() );
+			}
+		}
+	}
+
+	if( !leaving.empty() )
+		TiberiumStart::decommissionUnits( m_player, &leaving[0], (Int)leaving.size() );
+	for( std::map<ObjectID, std::vector<Object *> >::const_iterator it = toMend.begin(); it != toMend.end(); ++it )
+	{
+		const Object *mender = TheGameLogic->findObjectByID( it->first );
+		AIGroupPtr group = TheAI->createGroup();
+		if( mender == nullptr || !group )
+			continue;
+		for( size_t i = 0; i < it->second.size(); ++i )
+		{
+			group->add( it->second[i] );
+			m_idleSince.erase( it->second[i]->getID() );
+		}
+		Coord3D at = *mender->getPosition();
+		at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+		group->groupMoveToPosition( &at, FALSE, CMD_FROM_AI );
+	}
+	if( !home.empty() )
+	{
+		AIGroupPtr group = TheAI->createGroup();
+		if( group )
+		{
+			for( size_t i = 0; i < home.size(); ++i )
+			{
+				group->add( home[i] );
+				m_idleSince.erase( home[i]->getID() );
+			}
+			Coord3D at = base;
+			at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+			group->groupMoveToPosition( &at, FALSE, CMD_FROM_AI );
+		}
+	}
+	if( TiberiumTest::isActive() && injuredHome > 0 )
+		TiberiumTest::log( "frame %u: AI player %d sends %d injured units to be mended (%d kept from the fight)", now,
+			(Int)m_player->getPlayerIndex(), injuredHome, (Int)injured.size() );
+	(void)scuttled;
+
+	for( std::map<ObjectID, HealthSeen>::iterator it = m_healthSeen.begin(); it != m_healthSeen.end(); )
+	{
+		if( seen.count( it->first ) == 0 )
+			m_healthSeen.erase( it++ );
+		else
+			++it;
+	}
 }

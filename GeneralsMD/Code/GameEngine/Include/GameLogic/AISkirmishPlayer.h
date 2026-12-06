@@ -32,10 +32,12 @@
 #include "GameLogic/AIPlayer.h"
 
 #include <map>
+#include <set>
 #include <vector>
 
 class BuildListInfo;
 class SpecialPowerTemplate;
+class Team;
 
 
 /**
@@ -161,6 +163,22 @@ protected:
 	// Tiberium Project @feature (12.16) another factory when its money piles up (a side with a Tiberium start)
 	void buildForSurplus( const std::vector<Object *> &structures, Int dozers, UnsignedInt now );
 	UnsignedInt m_richSince;		///< since when its money has stayed over the surplus (0: it has not)
+	// Tiberium Project @feature (12.16) its fights afield, by C&C4's unit managers' rules (a side with a Tiberium start):
+	// what is losing falls back, its injured come home, what would die before long is decommissioned
+	void commandFights( const Coord3D &base, const std::vector<Object *> &soldiers, const std::vector<Object *> &structures,
+		const std::vector<Object *> &producers, const std::vector<Object *> &deployers, const std::set<const Team *> &gathering,
+		std::set<ObjectID> &injured, UnsignedInt now );
+	/// a unit's health (a squad's soldiers' together) at its last two looks: how fast it is losing it; and since when it
+	/// is being mended (0: it is not)
+	struct HealthSeen
+	{
+		Real health;
+		Real before;
+		UnsignedInt frame;
+		UnsignedInt beforeFrame;
+		UnsignedInt injuredSince;
+	};
+	std::map<ObjectID, HealthSeen> m_healthSeen;
 
 protected:
 	Int m_curFrontBaseDefense; // First is 0.

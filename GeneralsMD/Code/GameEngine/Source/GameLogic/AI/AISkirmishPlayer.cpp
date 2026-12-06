@@ -1243,8 +1243,8 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 6;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
-	// 5 its squads' refills, 6 its money left unspent
+	XferVersion currentVersion = 7;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	// 5 its squads' refills, 6 its money left unspent, 7 its units' health as last looked over (its fights)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1420,6 +1420,36 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 	// Tiberium Project (12.16) since when its money has piled up
 	if( version >= 6 )
 		xfer->xferUnsignedInt( &m_richSince );
+	// Tiberium Project (12.16) its units' health at its last two looks (how soon each would die: its fights)
+	if( version >= 7 )
+	{
+		UnsignedInt count = (UnsignedInt)m_healthSeen.size();
+		xfer->xferUnsignedInt( &count );
+		std::map<ObjectID, HealthSeen>::iterator it = m_healthSeen.begin();
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_healthSeen.clear();
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			ObjectID id = INVALID_ID;
+			HealthSeen seen;
+			seen.health = seen.before = 0.0f;
+			seen.frame = seen.beforeFrame = seen.injuredSince = 0;
+			if( xfer->getXferMode() != XFER_LOAD )
+			{
+				id = it->first;
+				seen = it->second;
+				++it;
+			}
+			xfer->xferObjectID( &id );
+			xfer->xferReal( &seen.health );
+			xfer->xferReal( &seen.before );
+			xfer->xferUnsignedInt( &seen.frame );
+			xfer->xferUnsignedInt( &seen.beforeFrame );
+			xfer->xferUnsignedInt( &seen.injuredSince );
+			if( xfer->getXferMode() == XFER_LOAD )
+				m_healthSeen[id] = seen;
+		}
+	}
 
 }
 
