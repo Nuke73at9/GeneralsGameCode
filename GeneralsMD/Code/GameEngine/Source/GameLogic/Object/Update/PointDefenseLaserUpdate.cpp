@@ -31,8 +31,10 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/BitFlagsIO.h"
+#include "Common/Player.h"
 #include "Common/RandomValue.h"
 #include "Common/ThingTemplate.h"
+#include "Common/TiberiumTest.h"
 #include "Common/Xfer.h"
 
 #include "GameClient/Drawable.h"
@@ -70,6 +72,7 @@ PointDefenseLaserUpdateModuleData::PointDefenseLaserUpdateModuleData()
 		{ "ScanRate",							INI::parseDurationUnsignedInt,	nullptr, offsetof( PointDefenseLaserUpdateModuleData, m_scanFrames ) },
 		{ "ScanRange",						INI::parseReal,									nullptr, offsetof( PointDefenseLaserUpdateModuleData, m_scanRange ) },
 		{ "PredictTargetVelocityFactor", INI::parseReal,					nullptr, offsetof( PointDefenseLaserUpdateModuleData, m_velocityFactor ) },
+		{ "RequiredStatus",				ObjectStatusMaskType::parseFromINI,	nullptr, offsetof( PointDefenseLaserUpdateModuleData, m_requiredStatus ) },	// Tiberium Project
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -135,6 +138,18 @@ UpdateSleepTime PointDefenseLaserUpdate::update()
 		return UPDATE_SLEEP_FOREVER;//No more laser fo you.
 
 	const PointDefenseLaserUpdateModuleData *data = getPointDefenseLaserUpdateModuleData();
+
+	// Tiberium Project @feature (12.02) only with its RequiredStatus (C&C4's Paladin's anti-rocket lasers: in its toggle's
+	// state), and not while disabled, as its weapons would not fire then
+	if( data->m_requiredStatus.any() && ( !me->getStatusBits().testForAll( data->m_requiredStatus ) || me->isDisabled() ) )
+	{
+		m_bestTargetID = INVALID_ID;
+		m_inRange = false;
+		m_nextScanFrames = 0;
+		if( m_nextShotAvailableInFrames > 0 )
+			m_nextShotAvailableInFrames--;
+		return UPDATE_SLEEP_NONE;
+	}
 
 	//Optimized firing at acquired target
 	if( m_nextScanFrames > 0 )
@@ -217,6 +232,11 @@ void PointDefenseLaserUpdate::fireWhenReady()
 				w->loadAmmoNow( getObject() );
 				w->fireWeapon( getObject(), target );
 				deleteInstance(w);
+				// Tiberium Project (12.02) the test's log: what it fired at
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: point defence: player %d's %s fires at %s", TheGameLogic->getFrame(),
+						getObject()->getControllingPlayer() != nullptr ? (Int)getObject()->getControllingPlayer()->getPlayerIndex() : -1,
+						getObject()->getTemplate()->getName().str(), target->getTemplate()->getName().str() );
 
 				// And now that we have shot, set our internal reload timer.
 				m_nextShotAvailableInFrames = wt->getDelayBetweenShots( bonus );

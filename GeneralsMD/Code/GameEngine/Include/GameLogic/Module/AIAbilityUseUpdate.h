@@ -53,7 +53,9 @@
 // in it: a rifle squad's foxhole): in a fight it holds (its stance guard or hold position: the skirmish AI's defenders
 // and node takers), not on the move, its whole squad at once, so its soldiers share one; out again once no enemy has
 // been within its weapons' reach for 10 s (the skirmish AI asks, checkFoxhole: a unit inside a building is not
-// updated), as the AI cannot order a squad out of it.
+// updated), as the AI cannot order a squad out of it. ANTI_MISSILE (C&C4's TOGGLE_WEAPON on a toggle whose state
+// shoots missiles down: the Paladin's anti-rocket mode, its point defence) toggles on while an enemy missile flies
+// within Reach, back off once none has for CalmTime.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -69,6 +71,7 @@
 //     Power = C4SP_SpecialPower_NODAircraftJPurgeBuffs AREA MinTargets:1
 //     Power = KWSP_SpecialPower_GDICommandoJumpJet_Dispatch MOVEMENT MinimumCutoff:272 Range:408
 //     Power = KWSP_SpecialPowerInfantryDigInTrigger DIG_IN
+//     Power = C4SP_SpecialPower_AntiRocketMode ANTI_MISSILE Reach:544
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -93,6 +96,7 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_AREA,				///< Tiberium Project @feature (12.02) where most of those it is for are, for a unit with no weapons
 	AI_ABILITY_MOVEMENT,		///< Tiberium Project @feature (12.02) on its way, toward where it goes (Kane's Wrath's MOVEMENT)
 	AI_ABILITY_DIG_IN,			///< Tiberium Project @feature (12.02) dug in for a fight it holds, out once calm (Kane's Wrath's dig-in)
+	AI_ABILITY_ANTI_MISSILE,	///< Tiberium Project @feature (12.02) on while enemy missiles fly near (C&C4's anti-rocket mode)
 	AI_ABILITY_HEURISTIC_COUNT
 };
 

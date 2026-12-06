@@ -60,6 +60,7 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"AREA",
 	"MOVEMENT",
 	"DIG_IN",
+	"ANTI_MISSILE",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -240,6 +241,36 @@ static Bool enemyWithin( const Object *me, Real reach, Int mask )
 			return TRUE;
 	}
 	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) ANTI_MISSILE: the nearest enemy missile (what point defences shoot down) flying
+	within reach, or an enemy there attacking with a weapon that fires missiles, if any (a missile in flight is
+	short-lived, shorter still once shot down: a look a second sees one only now and then) */
+static Object *enemyMissileWithin( const Object *me, Real reach )
+{
+	if( reach <= 0.0f )
+		return nullptr;
+	PartitionFilterRelationship enemies( me, PartitionFilterRelationship::ALLOW_ENEMIES );
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap( me );
+	PartitionFilter *filters[] = { &enemies, &alive, &sameMap, nullptr };
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( o->isEffectivelyDead() )
+			continue;
+		if( o->isKindOf( KINDOF_SMALL_MISSILE ) )
+			return o;
+		if( o->isKindOf( KINDOF_PROJECTILE ) || o->isContained() || o->getAI() == nullptr || !o->getAI()->isAttacking() )
+			continue;
+		const Weapon *weapon = o->getCurrentWeapon();
+		const ThingTemplate *shot = weapon != nullptr ? weapon->getTemplate()->getProjectileTemplate() : nullptr;
+		if( shot != nullptr && shot->isKindOf( KINDOF_SMALL_MISSILE ) )
+			return o;
+	}
+	return nullptr;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -505,9 +536,14 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 	for( size_t i = 0; i < data->m_powers.size() && !enemyNear; ++i )
 		if( data->m_powers[i].heuristic == AI_ABILITY_TOGGLE && data->m_powers[i].reach > 0.0f )
 			enemyNear = enemyWithin( me, data->m_powers[i].reach, 0 );
-	if( victim != nullptr || enemyNear )
+	// Tiberium Project @feature (12.02) ANTI_MISSILE's Reach: an enemy missile flying that near, or an enemy there firing them
+	Object *missile = nullptr;
+	for( size_t i = 0; i < data->m_powers.size() && missile == nullptr; ++i )
+		if( data->m_powers[i].heuristic == AI_ABILITY_ANTI_MISSILE )
+			missile = enemyMissileWithin( me, data->m_powers[i].reach );
+	if( victim != nullptr || enemyNear || missile != nullptr )
 		m_lastFightFrame = now;
-	const Bool calm = victim == nullptr && !enemyNear && now - m_lastFightFrame > data->m_calmTime;
+	const Bool calm = victim == nullptr && !enemyNear && missile == nullptr && now - m_lastFightFrame > data->m_calmTime;
 	// Tiberium Project @feature (12.02) TOGGLE's SelfDefense: the share of its health it lost over the last 2 s (C&C4's self-defence
 	// look-behind and look-ahead, both 2 s on the Kodiak)
 	for( size_t i = 0; i < data->m_powers.size(); ++i )
@@ -591,6 +627,34 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				{
 					module->doSpecialPower( 0 );
 					m_toggledMask &= ~bit;
+				}
+				break;
+			}
+			case AI_ABILITY_ANTI_MISSILE:
+			{
+				// Tiberium Project @feature (12.02) C&C4's TOGGLE_WEAPON on a state that shoots missiles down (the Paladin's
+				// anti-rocket mode, its main laser off): on while an enemy missile flies within reach or an enemy there fires
+				// them, off once neither has for CalmTime (custom: C&C4's own rule is in its binary)
+				const ToggleAbilityUpdate *toggle = findToggle( me, power.power );
+				if( toggle != nullptr && toggle->isSwitching() )
+					break;
+				const Bool on = toggle != nullptr ? toggle->isToggledOrGoing() : ( m_toggledMask & bit ) != 0;
+				if( missile != nullptr && !on )
+				{
+					module->doSpecialPower( 0 );
+					m_toggledMask |= bit;
+					if( TiberiumTest::isActive() )
+						TiberiumTest::log( "frame %u: AI ability: player %d's %s turns its missile defence on, its enemy's %s near",
+							now, (Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), missile->getTemplate()->getName().str() );
+				}
+				else if( calm && on )
+				{
+					module->doSpecialPower( 0 );
+					m_toggledMask &= ~bit;
+					if( TiberiumTest::isActive() )
+						TiberiumTest::log( "frame %u: AI ability: player %d's %s turns its missile defence off, no missile or missile fire "
+							"near for %u s", now, (Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(),
+							data->m_calmTime / LOGICFRAMES_PER_SECOND );
 				}
 				break;
 			}

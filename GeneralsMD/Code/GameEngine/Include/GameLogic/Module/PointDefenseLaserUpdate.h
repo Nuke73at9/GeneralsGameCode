@@ -31,6 +31,7 @@
 
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "Common/KindOf.h"
+#include "Common/ObjectStatusTypes.h"
 #include "GameLogic/Module/UpdateModule.h"
 
 // FORWARD REFERENCES /////////////////////////////////////////////////////////////////////////////
@@ -49,6 +50,7 @@ public:
 	UnsignedInt			m_scanFrames;
 	Real						m_scanRange;
 	Real						m_velocityFactor;
+	ObjectStatusMaskType m_requiredStatus;	///< Tiberium Project @feature (12.02) only with all of these, not disabled (C&C4's anti-rocket mode)
 
 	PointDefenseLaserUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);
