@@ -38,9 +38,11 @@
 #include "GameLogic/WeaponSet.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/ReloadAmmoSpecialPower.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
+#include "GameLogic/Module/SquadUpdate.h"
 #include "GameLogic/Module/StoredResourceUpdate.h"
 #include "GameLogic/Module/ToggleAbilityUpdate.h"
 
@@ -57,9 +59,15 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"BURROW",
 	"AREA",
 	"MOVEMENT",
+	"DIG_IN",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
+
+// Tiberium Project (12.02) DIG_IN: what it gets into within this long of digging in is its foxhole; out of it once its
+// fight has been over this long (custom: SAGE's squads leave their foxhole by their player's order)
+static const UnsignedInt DIG_IN_WAIT = 5 * LOGICFRAMES_PER_SECOND;
+static const UnsignedInt DIG_OUT_CALM = 10 * LOGICFRAMES_PER_SECOND;
 
 //-------------------------------------------------------------------------------------------------
 /** what a weapon set's weapons can hit (their anti mask), and the longest reach among them */
@@ -454,6 +462,8 @@ AIAbilityUseUpdate::AIAbilityUseUpdate( Thing *thing, const ModuleData* moduleDa
 	m_hurtFrom = 0;
 	m_hurtHealth = 0.0f;
 	m_hurtLost = 0.0f;
+	m_dugFrame = 0;
+	m_dugInto = INVALID_ID;
 	setWakeFrame( getObject(), UPDATE_SLEEP( getAIAbilityUseUpdateModuleData()->m_scanDelay ) );
 }
 
@@ -523,6 +533,14 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 	{
 		const AIAbilityUseUpdateModuleData::Power &power = data->m_powers[i];
 		SpecialPowerModuleInterface *module = me->getSpecialPowerModule( power.power );
+		// Tiberium Project @feature (12.02) DIG_IN: a dig-in that came to nothing forgotten (out again, the skirmish AI's
+		// checkFoxhole takes it out: a unit inside a building is not updated)
+		if( power.heuristic == AI_ABILITY_DIG_IN && m_dugFrame != 0 && me->getContainedBy() == nullptr
+				&& now - m_dugFrame > DIG_IN_WAIT )
+		{
+			m_dugFrame = 0;
+			m_dugInto = INVALID_ID;
+		}
 		if( module == nullptr || !module->isReady() )
 			continue;
 		// Tiberium Project @feature not before its charge is at MinCharge percent (SAGE's UseWhenChargeIsAtLeast)
@@ -696,6 +714,40 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				module->doSpecialPowerAtLocation( &spot, INVALID_ANGLE, 0 );
 				break;
 			}
+			case AI_ABILITY_DIG_IN:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's dig-in: in a fight it holds (guard or hold position, the skirmish
+				// AI's defenders and node takers; not a wave's aggressive), not on the move; its squad's soldiers all at once, so
+				// they share one foxhole (CreateAndEnterObjectSpecialPower's squad-mates told on one frame)
+				const StanceType stance = ai->getStance();
+				if( victim == nullptr || ai->isMoving() || ( stance != STANCE_GUARD && stance != STANCE_HOLD_POSITION ) )
+					break;
+				std::vector<Object *> mates;
+				Object *squadObj = SquadUpdate::getSquadOf( me );
+				SquadUpdate *squad = squadObj != nullptr ? SquadUpdate::getSquadUpdate( squadObj ) : nullptr;
+				if( squad != nullptr )
+					squad->getSoldiers( mates );
+				if( std::find( mates.begin(), mates.end(), me ) == mates.end() )
+					mates.push_back( me );
+				static const NameKeyType abilityKey = NAMEKEY( "AIAbilityUseUpdate" );
+				Int told = 0;
+				for( size_t m = 0; m < mates.size(); ++m )
+				{
+					SpecialPowerModuleInterface *mateModule = mates[m]->getSpecialPowerModule( power.power );
+					if( mateModule == nullptr || !mateModule->isReady() )
+						continue;
+					mateModule->doSpecialPower( 0 );
+					AIAbilityUseUpdate *mateAbilities = (AIAbilityUseUpdate *)mates[m]->findUpdateModule( abilityKey );
+					if( mateAbilities != nullptr )
+						mateAbilities->noteDugIn( now );
+					++told;
+				}
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s digs in with %d of its squad (its stance %d), fighting %s",
+						now, (Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), told, (Int)stance,
+						victim->getTemplate()->getName().str() );
+				break;
+			}
 			case AI_ABILITY_AREA:
 			{
 				// Tiberium Project @feature (12.02) a unit with no weapons: where most of those it is for are
@@ -738,6 +790,61 @@ void AIAbilityUseUpdate::fallBack( Object *obj )
 	for( BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m )
 		if( (*m)->getModuleNameKey() == key )
 			static_cast<AIAbilityUseUpdate *>( *m )->boost();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) DIG_IN's way out, asked by the skirmish AI of each of its buildings with someone
+	inside (a unit inside a building is not updated): where those inside are its units that dug in and got into it
+	within a few seconds of it, all out once no enemy has been within their weapons' reach for a while */
+//-------------------------------------------------------------------------------------------------
+void AIAbilityUseUpdate::checkFoxhole( Object *hole )
+{
+	ContainModuleInterface *contain = hole != nullptr ? hole->getContain() : nullptr;
+	if( contain == nullptr || contain->getContainCount() == 0 )
+		return;
+	static const NameKeyType abilityKey = NAMEKEY( "AIAbilityUseUpdate" );
+	const UnsignedInt now = TheGameLogic->getFrame();
+	std::vector<AIAbilityUseUpdate *> dug;
+	Real reach = 0.0f;
+	const ContainedItemsList *items = contain->getContainedItemsList();
+	for( ContainedItemsList::const_iterator it = items->begin(); it != items->end(); ++it )
+	{
+		Object *rider = *it;
+		AIAbilityUseUpdate *abilities = rider != nullptr ? (AIAbilityUseUpdate *)rider->findUpdateModule( abilityKey ) : nullptr;
+		if( abilities == nullptr || abilities->m_dugFrame == 0 )
+			return;	// (someone inside that did not dig in: not its foxhole)
+		if( abilities->m_dugInto == INVALID_ID && now - abilities->m_dugFrame <= DIG_IN_WAIT )
+			abilities->m_dugInto = hole->getID();
+		if( abilities->m_dugInto != hole->getID() )
+			return;
+		const Weapon *weapon = rider->getCurrentWeapon();
+		if( weapon != nullptr )
+			reach = max( reach, weapon->getAttackRange( rider ) );
+		dug.push_back( abilities );
+	}
+	if( dug.empty() )
+		return;
+	if( enemyWithin( hole, reach + hole->getGeometryInfo().getBoundingCircleRadius(), 0 ) )
+	{
+		for( size_t i = 0; i < dug.size(); ++i )
+			dug[i]->m_lastFightFrame = now;
+		return;
+	}
+	UnsignedInt lastFight = 0;
+	for( size_t i = 0; i < dug.size(); ++i )
+		lastFight = max( lastFight, dug[i]->m_lastFightFrame );
+	if( now - lastFight < DIG_OUT_CALM )
+		return;
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI ability: player %d's %d in its %s climb out, their fight over %u s", now,
+			hole->getControllingPlayer() != nullptr ? (Int)hole->getControllingPlayer()->getPlayerIndex() : -1, (Int)dug.size(),
+			hole->getTemplate()->getName().str(), ( now - lastFight ) / LOGICFRAMES_PER_SECOND );
+	for( size_t i = 0; i < dug.size(); ++i )
+	{
+		dug[i]->m_dugFrame = 0;
+		dug[i]->m_dugInto = INVALID_ID;
+	}
+	contain->orderAllPassengersToExit( CMD_FROM_AI, FALSE );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -785,10 +892,11 @@ void AIAbilityUseUpdate::crc( Xfer *xfer )
 // Version Info:
 // 1: Initial version
 // 2: Tiberium Project (12.02) TOGGLE's SelfDefense: the 2 s of its health measured
+// 3: Tiberium Project (12.02) DIG_IN: when it dug in, and into what
 //-------------------------------------------------------------------------------------------------
 void AIAbilityUseUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -801,6 +909,11 @@ void AIAbilityUseUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_hurtFrom );
 		xfer->xferReal( &m_hurtHealth );
 		xfer->xferReal( &m_hurtLost );
+	}
+	if( version >= 3 )
+	{
+		xfer->xferUnsignedInt( &m_dugFrame );
+		xfer->xferObjectID( &m_dugInto );
 	}
 }
 

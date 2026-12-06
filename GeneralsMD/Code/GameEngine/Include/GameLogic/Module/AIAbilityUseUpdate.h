@@ -49,7 +49,11 @@
 // (Structures:Yes); at least MinTargets of them; a power aimed at nothing about the unit itself. MOVEMENT (Kane's
 // Wrath's SPECIAL_POWER_MOVEMENT: the Commando's jump jets, the Firehawk's stratofighter) on the unit's way somewhere
 // farther than MinimumCutoff (Kane's Wrath's own), out of a fight: at the spot toward where it goes, at most Range away
-// (0: there).
+// (0: there). DIG_IN (Kane's Wrath's dig-in, its SPECIAL_POWER_BASIC_SELF_BUFF on a power that makes something and gets
+// in it: a rifle squad's foxhole): in a fight it holds (its stance guard or hold position: the skirmish AI's defenders
+// and node takers), not on the move, its whole squad at once, so its soldiers share one; out again once no enemy has
+// been within its weapons' reach for 10 s (the skirmish AI asks, checkFoxhole: a unit inside a building is not
+// updated), as the AI cannot order a squad out of it.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -64,6 +68,7 @@
 //     Power = C4SP_SpecialPower_GDIAircraftFArmorUp TOGGLE SelfDefense:0.1
 //     Power = C4SP_SpecialPower_NODAircraftJPurgeBuffs AREA MinTargets:1
 //     Power = KWSP_SpecialPower_GDICommandoJumpJet_Dispatch MOVEMENT MinimumCutoff:272 Range:408
+//     Power = KWSP_SpecialPowerInfantryDigInTrigger DIG_IN
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -87,6 +92,7 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_BURROW,			///< Tiberium Project @feature (12.02) under the ground while it waits, up to fight
 	AI_ABILITY_AREA,				///< Tiberium Project @feature (12.02) where most of those it is for are, for a unit with no weapons
 	AI_ABILITY_MOVEMENT,		///< Tiberium Project @feature (12.02) on its way, toward where it goes (Kane's Wrath's MOVEMENT)
+	AI_ABILITY_DIG_IN,			///< Tiberium Project @feature (12.02) dug in for a fight it holds, out once calm (Kane's Wrath's dig-in)
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -143,6 +149,11 @@ public:
 	/// Tiberium Project @feature (12.02) the skirmish AI sends the object back from a fight: its SPEED_BOOST powers used
 	static void fallBack( Object *obj );
 
+	/// Tiberium Project @feature (12.02) DIG_IN: its squad dug in together, on this frame
+	void noteDugIn( UnsignedInt frame ) { m_dugFrame = frame; m_dugInto = INVALID_ID; }
+	/// Tiberium Project @feature (12.02) DIG_IN: those that dug into the building out again once calm (the skirmish AI's)
+	static void checkFoxhole( Object *hole );
+
 private:
 
 	void boost();
@@ -152,5 +163,7 @@ private:
 	UnsignedInt m_hurtFrom;			///< Tiberium Project (12.02): SelfDefense: when its 2 s began (0: not yet)
 	Real m_hurtHealth;					///< ... its health then
 	Real m_hurtLost;						///< ... the share of its health it lost over the last 2 s measured
+	UnsignedInt m_dugFrame;			///< Tiberium Project (12.02): DIG_IN: when it dug in (0: not since it came out)
+	ObjectID m_dugInto;					///< ... what it got into then (INVALID_ID: not yet seen)
 
 };

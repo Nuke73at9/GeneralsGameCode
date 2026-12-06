@@ -990,6 +990,11 @@ void AISkirmishPlayer::commandArmy()
 		if( iter.cur()->m_team != nullptr )
 			gathering.insert( iter.cur()->m_team );
 
+	// Tiberium Project (12.02) its units dug in (DIG_IN: Kane's Wrath's rifle squads' foxholes) out again once calm: a unit
+	// inside a building is not updated, so its own module cannot see it
+	for( size_t i = 0; i < muster.structures.size(); ++i )
+		AIAbilityUseUpdate::checkFoxhole( muster.structures[i] );
+
 	// Tiberium Project (12.16) its fights afield, by C&C4's unit managers' rules (a side with a Tiberium start): what is
 	// losing falls back, its injured come home, and what would die before long is decommissioned; the injured are kept
 	// from its waves and pushes
