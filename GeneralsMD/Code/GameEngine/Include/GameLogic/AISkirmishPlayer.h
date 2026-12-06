@@ -157,6 +157,10 @@ protected:
 	void refillSquads( const Coord3D &base, const std::vector<Object *> &structures, std::vector<Object *> &freeHome,
 		std::vector<Object *> &freeAfield, std::vector<Object *> &idleHome, UnsignedInt now );
 	void buildForSquads( const std::vector<Object *> &soldiers, const std::vector<Object *> &structures, UnsignedInt now );
+	Bool askToBuild( const ThingTemplate *plan, const Coord3D &center, Coord3D *at );
+	// Tiberium Project @feature (12.16) another factory when its money piles up (a side with a Tiberium start)
+	void buildForSurplus( const std::vector<Object *> &structures, Int dozers, UnsignedInt now );
+	UnsignedInt m_richSince;		///< since when its money has stayed over the surplus (0: it has not)
 
 protected:
 	Int m_curFrontBaseDefense; // First is 0.

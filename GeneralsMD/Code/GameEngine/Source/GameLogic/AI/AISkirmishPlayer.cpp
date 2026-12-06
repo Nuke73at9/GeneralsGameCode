@@ -83,7 +83,8 @@ m_lastWaveFrame(0),
 m_wavesSent(0),
 m_nextPowerFrame(0),
 m_nextBaseFrame(0),
-m_baseBusySince(0)
+m_baseBusySince(0),
+m_richSince(0)
 
 {
 	m_frameLastBuildingBuilt = TheGameLogic->getFrame();
@@ -1242,8 +1243,8 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 5;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
-	// 5 its squads' refills
+	XferVersion currentVersion = 6;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	// 5 its squads' refills, 6 its money left unspent
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1416,6 +1417,9 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 				m_refillRetry[squad] = when;
 		}
 	}
+	// Tiberium Project (12.16) since when its money has piled up
+	if( version >= 6 )
+		xfer->xferUnsignedInt( &m_richSince );
 
 }
 

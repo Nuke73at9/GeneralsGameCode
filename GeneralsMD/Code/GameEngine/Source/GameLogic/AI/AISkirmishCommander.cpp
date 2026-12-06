@@ -27,7 +27,8 @@
 //     (more for each wave, less on a harder AI) they attack-move on its enemy's nearest building;
 //   - pushes: a unit idle out in the field attack-moves on the enemy building nearest it;
 // and every three seconds it keeps a factory that has had no work for a while building fighting units
-// it can afford (leaving money for its scripts), buying first a tier its units wait on (C&C4's tech ranks),
+// it can afford (leaving money for its scripts; at once, and with more factories, while its money piles
+// up, a side with a Tiberium start), buying first a tier its units wait on (C&C4's tech ranks),
 // and deploys a Crawler that is not deployed. Units its
 // scripts are still gathering into a team are left alone, but for meeting a danger at its base. The
 // AI's units use their own abilities (AIAbilityUseUpdate).
@@ -99,6 +100,9 @@ namespace
 	const UnsignedInt REFILL_GIVE_UP = 120 * LOGICFRAMES_PER_SECOND;	///< a squad not full again by now goes back to its duties ...
 	const UnsignedInt REFILL_RETRY = 45 * LOGICFRAMES_PER_SECOND;	///< ... and is not sent again before this
 	const Int REFILL_SQUADS = 3;		///< squads it has before it builds a structure to refill them
+	// Tiberium Project (12.16) its money left unspent (a side with a Tiberium start)
+	const Int SURPLUS = 5000;			///< money it holds over this is more than it spends: its factories build at once ...
+	const UnsignedInt SURPLUS_TIME = 20 * LOGICFRAMES_PER_SECOND;	///< ... and held this long, it builds another factory
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
 	/// without a gun: Object::isAbleToAttack alone takes a dozer for one)
@@ -332,6 +336,32 @@ namespace
 			muster->soldiers.push_back( obj );
 		if( obj->isKindOf( KINDOF_DOZER ) )
 			++muster->dozers;
+	}
+
+	/// Tiberium Project (12.16) its factories by kind (a war factory, a barracks, an airfield), those being built too, and
+	/// whether a factory or a power plant is being built
+	const KindOfType FACTORY_KINDS[] = { KINDOF_FS_WARFACTORY, KINDOF_FS_BARRACKS, KINDOF_FS_AIRFIELD };
+	const Int FACTORY_KIND_COUNT = (Int)( sizeof( FACTORY_KINDS ) / sizeof( FACTORY_KINDS[0] ) );
+	struct Factories
+	{
+		Int have[ 3 ];
+		Bool building;
+	};
+
+	void countFactory( Object *obj, void *data )
+	{
+		Factories *f = (Factories *)data;
+		if( obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_STRUCTURE ) )
+			return;
+		Bool factory = FALSE;
+		for( Int k = 0; k < FACTORY_KIND_COUNT; ++k )
+			if( obj->isKindOf( FACTORY_KINDS[k] ) )
+			{
+				++f->have[k];
+				factory = TRUE;
+			}
+		if( ( factory || obj->isKindOf( KINDOF_FS_POWER ) ) && obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+			f->building = TRUE;
 	}
 
 	/// the enemy building nearest pos: of enemy if it has one, else of any enemy of player; else the
@@ -747,6 +777,10 @@ void AISkirmishPlayer::commandProduction()
 	// an idle factory builds
 	std::set<ObjectID> seen;
 	Money *money = m_player->getMoney();
+	// Tiberium Project @feature (12.16) at once, while its money piles up (a side with a Tiberium start: measured, Kane's
+	// Wrath's Nod AI held $21000 to $39000 with its one barracks idle 6 s between its units)
+	const PlayerTemplate *side = m_player->getPlayerTemplate();
+	const Bool rich = side != nullptr && side->getStartArrivalCount() > 0 && (Int)money->countMoney() >= SURPLUS;
 	for( size_t i = 0; i < muster.producers.size(); ++i )
 	{
 		Object *factory = muster.producers[i];
@@ -760,7 +794,7 @@ void AISkirmishPlayer::commandProduction()
 		std::map<ObjectID, UnsignedInt>::iterator it = m_factoryIdleSince.find( factory->getID() );
 		if( it == m_factoryIdleSince.end() )
 			it = m_factoryIdleSince.insert( std::make_pair( factory->getID(), now ) ).first;
-		if( now - it->second < FACTORY_IDLE )
+		if( now - it->second < ( rich ? 0 : FACTORY_IDLE ) )
 			continue;
 		const CommandSet *set = TheControlBar != nullptr ? TheControlBar->findCommandSet( factory->getCommandSetString() ) : nullptr;
 		if( set == nullptr )
@@ -1390,6 +1424,8 @@ void AISkirmishPlayer::commandBase()
 	const PlayerTemplate *side = m_player->getPlayerTemplate();
 	if( side == nullptr || side->getStartArrivalCount() == 0 )
 		return;
+	// Tiberium Project (12.16) another factory, when its money piles up
+	buildForSurplus( muster.structures, muster.dozers, now );
 
 	// whether its base is being built or waits on a request it can meet now
 	Bool busy = FALSE;
@@ -1675,10 +1711,23 @@ void AISkirmishPlayer::buildForSquads( const std::vector<Object *> &soldiers, co
 	if( plan == nullptr )
 		return;
 
-	// where: on rings round its base's middle, the first place it may build on that is safe
+	Coord3D at;
+	if( !askToBuild( plan, center, &at ) )
+		return;
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI player %d's base: for its %d squads, it builds %s at %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
+			squads, plan->getName().str(), at.x, at.y );
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) a structure asked of its base builder: on rings round its base's middle, the first
+	place it may build on that is safe; first in its build list, as its scripts ask (and rebuilt if lost, as theirs are).
+	FALSE where there is no such place. */
+//----------------------------------------------------------------------------------------------------------
+Bool AISkirmishPlayer::askToBuild( const ThingTemplate *plan, const Coord3D &center, Coord3D *at )
+{
 	const Real angle = plan->getPlacementViewAngle();
 	const Real step = 2.0f * plan->getTemplateGeometryInfo().getBoundingCircleRadius() + 30.0f;
-	Coord3D at;
 	Bool found = FALSE;
 	for( Int ring = 2; ring <= 8 && !found; ++ring )
 	{
@@ -1686,23 +1735,129 @@ void AISkirmishPlayer::buildForSquads( const std::vector<Object *> &soldiers, co
 		for( Int k = 0; k < spots && !found; ++k )
 		{
 			const Real a = 2.0f * PI * (Real)k / (Real)spots;
-			at.x = center.x + ring * step * WWMath::CosTrig( a );
-			at.y = center.y + ring * step * WWMath::SinTrig( a );
-			at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
-			found = TheBuildAssistant->isLocationLegalToBuild( &at, plan, angle,
+			at->x = center.x + ring * step * WWMath::CosTrig( a );
+			at->y = center.y + ring * step * WWMath::SinTrig( a );
+			at->z = TheTerrainLogic->getGroundHeight( at->x, at->y );
+			found = TheBuildAssistant->isLocationLegalToBuild( at, plan, angle,
 				BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player ) == LBC_OK
-				&& isLocationSafe( &at, plan );
+				&& isLocationSafe( at, plan );
 		}
 	}
 	// (isLocationLegalToBuild shows where it would build, as for a player placing a building: none of it is the AI's to show)
 	if( TheTerrainVisual != nullptr )
 		TheTerrainVisual->removeAllBibs();
 	if( !found )
-		return;
+		return FALSE;
 	// (a build list's place is on the ground: its builder adds the ground's height)
-	at.z = 0.0f;
-	m_player->addToPriorityBuildList( plan->getName(), &at, angle );
+	at->z = 0.0f;
+	m_player->addToPriorityBuildList( plan->getName(), at, angle );
+	return TRUE;
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) its money left unspent (a side with a Tiberium start): held over SURPLUS for
+	SURPLUS_TIME with its army under three quarters of its command points, it asks its base builder for another
+	factory, of the kind it has fewest of (a war factory before a barracks, a barracks before an airfield), up to 2, 3 or
+	4 of a kind by difficulty; a power plant first where the factory would leave it short of power. One at a time: none
+	while a factory or plant is being built or asked for and not begun. (Measured: Kane's Wrath's Nod AI held $21000 to
+	$39000 for most of a game with one barracks; in the free-for-all Kane's Wrath's AIs were overrun with $23000 to
+	$68000 unspent.) */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures, Int dozers, UnsignedInt now )
+{
+	const Int money = (Int)m_player->getMoney()->countMoney();
+	if( money < SURPLUS )
+	{
+		m_richSince = 0;
+		return;
+	}
+	if( m_richSince == 0 )
+		m_richSince = now;
+	if( now - m_richSince < SURPLUS_TIME || dozers == 0 )
+		return;
+	// (its army at its cap: another factory would build nothing)
+	if( m_player->hasCommandPoints() && 4 * m_player->getCommandPointsUsed() >= 3 * m_player->getCommandPointCap() )
+		return;
+
+	// one at a time (its factories counted with those being built)
+	const KindOfType *kinds = FACTORY_KINDS;
+	const Int kindCount = FACTORY_KIND_COUNT;
+	Factories factories;
+	factories.have[0] = factories.have[1] = factories.have[2] = 0;
+	factories.building = FALSE;
+	m_player->iterateObjects( countFactory, &factories );
+	if( factories.building )
+		return;
+	const Int *have = factories.have;
+	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr; info = info->getNext() )
+	{
+		if( !info->isPriorityBuild() || !info->isBuildable() || TheGameLogic->findObjectByID( info->getObjectID() ) != nullptr )
+			continue;
+		const ThingTemplate *asked = TheThingFactory->findTemplate( info->getTemplateName() );
+		if( asked == nullptr )
+			continue;
+		if( asked->isKindOf( KINDOF_FS_POWER ) )
+			return;
+		for( Int k = 0; k < kindCount; ++k )
+			if( asked->isKindOf( kinds[k] ) )
+				return;
+	}
+
+	// what its builder can put up
+	Coord3D center;
+	if( !getCommandBase( &center ) )
+	{
+		if( structures.empty() )
+			return;
+		center = *structures.front()->getPosition();
+	}
+	Object *dozer = findDozer( &center );
+	const CommandSet *set = dozer != nullptr && TheControlBar != nullptr ? TheControlBar->findCommandSet( dozer->getCommandSetString() ) : nullptr;
+	if( set == nullptr )
+		return;
+	const CommandSet *pages[ ControlBar::MAX_COMMAND_SET_PAGES ];
+	const Int pageCount = TheControlBar->getCommandSetPages( set, pages, ControlBar::MAX_COMMAND_SET_PAGES );
+	const GameDifficulty difficulty = getAIDifficulty();
+	const Int most = difficulty == DIFFICULTY_EASY ? 2 : difficulty == DIFFICULTY_HARD ? 4 : 3;
+	const ThingTemplate *plan = nullptr, *plant = nullptr;
+	Int planKind = kindCount;
+	for( Int b = 0; b < MAX_COMMANDS_PER_SET * pageCount; ++b )
+	{
+		const CommandButton *button = pages[ b / MAX_COMMANDS_PER_SET ]->getCommandButton( b % MAX_COMMANDS_PER_SET );
+		if( button == nullptr || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT || button->getThingTemplate() == nullptr )
+			continue;
+		const ThingTemplate *kind = button->getThingTemplate();
+		if( TheBuildAssistant->canMakeUnit( dozer, kind ) != CANMAKE_OK || money < kind->calcCostToBuild( m_player ) + RESERVE )
+			continue;
+		if( plant == nullptr && kind->isKindOf( KINDOF_FS_POWER ) && kind->getEnergyProduction() > 0 )
+			plant = kind;
+		for( Int k = 0; k < kindCount; ++k )
+		{
+			if( !kind->isKindOf( kinds[k] ) || have[k] >= most )
+				continue;
+			if( plan == nullptr || have[k] < have[planKind] || ( have[k] == have[planKind] && k < planKind ) )
+			{
+				plan = kind;
+				planKind = k;
+			}
+			break;
+		}
+	}
+	if( plan == nullptr )
+		return;
+	// (power for it first)
+	const Energy *energy = m_player->getEnergy();
+	const Bool shortOfPower = plan->getEnergyProduction() < 0
+		&& energy->getProduction() + plan->getEnergyProduction() < energy->getConsumption();
+	const ThingTemplate *factory = plan;
+	if( shortOfPower && plant != nullptr )
+		plan = plant;
+	Coord3D at;
+	if( !askToBuild( plan, center, &at ) )
+		return;
 	if( TiberiumTest::isActive() )
-		TiberiumTest::log( "frame %u: AI player %d's base: for its %d squads, it builds %s at %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
-			squads, plan->getName().str(), at.x, at.y );
+		TiberiumTest::log( "frame %u: AI player %d's base: $%d unspent for %u s, it builds %s at %.0f %.0f (%s%s, %d of that kind)",
+			now, (Int)m_player->getPlayerIndex(), money, ( now - m_richSince ) / LOGICFRAMES_PER_SECOND, plan->getName().str(), at.x, at.y,
+			plan == factory ? "" : "power for ", factory->getName().str(), have[ planKind ] );
+	m_richSince = now;
 }
