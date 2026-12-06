@@ -380,6 +380,8 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 	power.outerDistance = 0.0f;
 	power.atCaster = FALSE;
 	power.reach = 0.0f;
+	power.victim = TRUE;
+	power.hurt = 0.0f;
 	power.allies = FALSE;
 	power.structures = FALSE;
 	power.minTargets = 1;
@@ -402,6 +404,10 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 			power.atCaster = INI::scanBool( value );
 		else if( stricmp( key, "Reach" ) == 0 )		// Tiberium Project (12.02) TOGGLE's
 			power.reach = INI::scanReal( value );
+		else if( stricmp( key, "Victim" ) == 0 )
+			power.victim = INI::scanBool( value );
+		else if( stricmp( key, "SelfDefense" ) == 0 )
+			power.hurt = INI::scanReal( value );
 		else if( stricmp( key, "Allies" ) == 0 )		// Tiberium Project (12.02) AREA's
 			power.allies = INI::scanBool( value );
 		else if( stricmp( key, "Structures" ) == 0 )
@@ -437,6 +443,9 @@ AIAbilityUseUpdate::AIAbilityUseUpdate( Thing *thing, const ModuleData* moduleDa
 {
 	m_lastFightFrame = 0;
 	m_toggledMask = 0;
+	m_hurtFrom = 0;
+	m_hurtHealth = 0.0f;
+	m_hurtLost = 0.0f;
 	setWakeFrame( getObject(), UPDATE_SLEEP( getAIAbilityUseUpdateModuleData()->m_scanDelay ) );
 }
 
@@ -481,6 +490,26 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 	if( victim != nullptr || enemyNear )
 		m_lastFightFrame = now;
 	const Bool calm = victim == nullptr && !enemyNear && now - m_lastFightFrame > data->m_calmTime;
+	// Tiberium Project @feature (12.02) TOGGLE's SelfDefense: the share of its health it lost over the last 2 s (C&C4's self-defence
+	// look-behind and look-ahead, both 2 s on the Kodiak)
+	for( size_t i = 0; i < data->m_powers.size(); ++i )
+	{
+		const BodyModuleInterface *body = me->getBodyModule();
+		if( data->m_powers[i].heuristic != AI_ABILITY_TOGGLE || data->m_powers[i].hurt <= 0.0f || body == nullptr || body->getMaxHealth() <= 0.0f )
+			continue;
+		if( m_hurtFrom == 0 || now < m_hurtFrom )
+		{
+			m_hurtFrom = now;
+			m_hurtHealth = body->getHealth();
+		}
+		else if( now - m_hurtFrom >= 2 * LOGICFRAMES_PER_SECOND )
+		{
+			m_hurtLost = max( 0.0f, m_hurtHealth - body->getHealth() ) / body->getMaxHealth();
+			m_hurtFrom = now;
+			m_hurtHealth = body->getHealth();
+		}
+		break;
+	}
 
 	for( size_t i = 0; i < data->m_powers.size(); ++i )
 	{
@@ -522,12 +551,17 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				if( toggle != nullptr && toggle->isSwitching() )
 					break;
 				const Bool on = toggle != nullptr ? toggle->isToggledOrGoing() : ( m_toggledMask & bit ) != 0;
-				if( ( victim != nullptr || ( power.reach > 0.0f && enemyNear ) ) && !on )
+				// (Tiberium Project @feature (12.02) SelfDefense: by what it loses, not by its fights; Victim:No: an enemy within reach
+				// alone is a fight, the toggled state's guns being off)
+				const Bool want = power.hurt > 0.0f ? m_hurtLost >= power.hurt
+					: ( ( power.victim && victim != nullptr ) || ( power.reach > 0.0f && enemyNear ) );
+				const Bool done = power.hurt > 0.0f ? m_hurtLost < power.hurt * 0.5f : calm;
+				if( want && !on )
 				{
 					module->doSpecialPower( 0 );
 					m_toggledMask |= bit;
 				}
-				else if( calm && on )
+				else if( done && on )
 				{
 					module->doSpecialPower( 0 );
 					m_toggledMask &= ~bit;
@@ -717,10 +751,11 @@ void AIAbilityUseUpdate::crc( Xfer *xfer )
 // Xfer method
 // Version Info:
 // 1: Initial version
+// 2: Tiberium Project (12.02) TOGGLE's SelfDefense: the 2 s of its health measured
 //-------------------------------------------------------------------------------------------------
 void AIAbilityUseUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -728,6 +763,12 @@ void AIAbilityUseUpdate::xfer( Xfer *xfer )
 
 	xfer->xferUnsignedInt( &m_lastFightFrame );
 	xfer->xferUnsignedInt( &m_toggledMask );
+	if( version >= 2 )
+	{
+		xfer->xferUnsignedInt( &m_hurtFrom );
+		xfer->xferReal( &m_hurtHealth );
+		xfer->xferReal( &m_hurtLost );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
