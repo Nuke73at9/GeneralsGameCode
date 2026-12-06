@@ -270,7 +270,7 @@ Bool BaseConstructionUpdate::riseStep( Object *obj, UnsignedInt frames, Object *
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool BaseConstructionUpdate::place( const Coord3D *where, Real angle )
+Bool BaseConstructionUpdate::place( const Coord3D *where, Real angle, ObjectID *placed )
 {
 	Object *me = getObject();
 	Player *player = me->getControllingPlayer();
@@ -288,6 +288,9 @@ Bool BaseConstructionUpdate::place( const Coord3D *where, Real angle )
 	if( obj == nullptr )
 		return FALSE;
 	m_rising.push_back( obj->getID() );
+	// Tiberium Project @feature (12.16) the structure, for the AI's build list (its yard builds as a player's does)
+	if( placed != nullptr )
+		*placed = obj->getID();
 
 	m_building = nullptr;
 	m_framesLeft = m_framesTotal = 0;

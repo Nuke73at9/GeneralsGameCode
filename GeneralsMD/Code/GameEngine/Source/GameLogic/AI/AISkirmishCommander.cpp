@@ -74,6 +74,7 @@
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
+#include "GameLogic/Module/BaseConstructionUpdate.h"
 #include "GameLogic/Armor.h"
 #include "GameLogic/ArmorSet.h"
 #include "GameLogic/WeaponSet.h"
@@ -120,6 +121,12 @@ namespace
 	const Real INJURED = 0.35f;			///< PullbackInjuredHealthPct: an injured unit comes back to be mended (hard and medium)
 	const Real MENDED = 0.7f;			///< an injured unit is mended at this share of its health (custom)
 	const UnsignedInt MEND_MOST = 90 * LOGICFRAMES_PER_SECOND;	///< nor kept from the fight longer than this (custom)
+	// Tiberium Project (12.16) its construction yards (Kane's Wrath's build-then-place base)
+	const UnsignedInt YARD_RETRY = 2 * LOGICFRAMES_PER_SECOND;		///< a ready structure with nowhere to go: looked at again after this ...
+	const UnsignedInt YARD_GIVE_UP = 30 * LOGICFRAMES_PER_SECOND;	///< ... and given back (refunded) after this
+	const Real YARD_STEP = 25.0f;		///< its place sought on rings this far apart round the build list's spot ...
+	const Int YARD_RINGS = 12;			///< ... this many
+	const UnsignedInt YARD_NO_ROOM_WAIT = 30 * LOGICFRAMES_PER_SECOND;	///< a spot it found no room about is its dozers' this long
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
 	/// without a gun: Object::isAbleToAttack alone takes a dozer for one)
@@ -1919,11 +1926,11 @@ void AISkirmishPlayer::commandBase()
 	// Tiberium Project (12.16) another factory, when its money piles up
 	buildForSurplus( muster.structures, muster.dozers, now );
 
-	// whether its base is being built or waits on a request it can meet now
-	Bool busy = FALSE;
+	// whether its base is being built (its construction yards' too) or waits on a request it can meet now
+	Bool busy = !m_yardOrders.empty();
 	for( size_t i = 0; i < muster.structures.size() && !busy; ++i )
 		busy = muster.structures[i]->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION );
-	Object *anyDozer = nullptr;
+	const Int money = (Int)m_player->getMoney()->countMoney();
 	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr && !busy; info = info->getNext() )
 	{
 		Object *bldg = TheGameLogic->findObjectByID( info->getObjectID() );
@@ -1936,10 +1943,11 @@ void AISkirmishPlayer::commandBase()
 			continue;
 		const ThingTemplate *plan = TheThingFactory->findTemplate( info->getTemplateName() );
 		Object *dozer = plan != nullptr ? findDozer( info->getLocation() ) : nullptr;
-		if( dozer != nullptr && TheBuildAssistant->canMakeUnit( dozer, plan ) == CANMAKE_OK )
+		if( ( dozer != nullptr && TheBuildAssistant->canMakeUnit( dozer, plan ) == CANMAKE_OK )
+			|| ( plan != nullptr && findYard( plan, FALSE ) != nullptr && money >= plan->calcCostToBuild( m_player ) ) )
 			busy = TRUE;
 	}
-	if( busy || muster.dozers == 0 )
+	if( busy || ( muster.dozers == 0 && findYard( nullptr, FALSE ) == nullptr ) )
 	{
 		m_baseBusySince = now;
 		return;
@@ -1957,7 +1965,6 @@ void AISkirmishPlayer::commandBase()
 				haveRole[r] = TRUE;
 	BuildListInfo *best = nullptr;
 	Int bestRank = 99;
-	const Int money = (Int)m_player->getMoney()->countMoney();
 	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr; info = info->getNext() )
 	{
 		if( info->getObjectID() != INVALID_ID || !info->isBuildable() || info->isPriorityBuild() )
@@ -1967,9 +1974,11 @@ void AISkirmishPlayer::commandBase()
 			continue;
 		if( plan->isKindOf( KINDOF_FS_SUPERWEAPON ) && now < SUPERWEAPON_AFTER )
 			continue;
+		// (a builder of its that can put it up: a dozer, or a construction yard)
 		Object *dozer = findDozer( info->getLocation() );
-		if( dozer == nullptr || TheBuildAssistant->canMakeUnit( dozer, plan ) != CANMAKE_OK
-			|| money < plan->calcCostToBuild( m_player ) + RESERVE )
+		const Bool buildable = ( dozer != nullptr && TheBuildAssistant->canMakeUnit( dozer, plan ) == CANMAKE_OK )
+			|| findYard( plan, FALSE ) != nullptr;
+		if( !buildable || money < plan->calcCostToBuild( m_player ) + RESERVE )
 			continue;
 		Int rank = roleCount;
 		for( Int r = 0; r < roleCount && rank == roleCount; ++r )
@@ -2183,7 +2192,10 @@ void AISkirmishPlayer::buildForSquads( const std::vector<Object *> &soldiers, co
 		center = *structures.front()->getPosition();
 	}
 	Object *dozer = findDozer( &center );
-	const CommandSet *set = dozer != nullptr && TheControlBar != nullptr ? TheControlBar->findCommandSet( dozer->getCommandSetString() ) : nullptr;
+	// Tiberium Project (12.16) else its construction yard's
+	BaseConstructionUpdate *yard = dozer == nullptr ? BaseConstructionUpdate::find( findYard( nullptr, FALSE ) ) : nullptr;
+	const AsciiString setName = dozer != nullptr ? dozer->getCommandSetString() : yard != nullptr ? yard->getCommandSetName() : AsciiString::TheEmptyString;
+	const CommandSet *set = !setName.isEmpty() && TheControlBar != nullptr ? TheControlBar->findCommandSet( setName ) : nullptr;
 	if( set == nullptr )
 		return;
 	const CommandSet *pages[ ControlBar::MAX_COMMAND_SET_PAGES ];
@@ -2196,8 +2208,8 @@ void AISkirmishPlayer::buildForSquads( const std::vector<Object *> &soldiers, co
 		if( button == nullptr || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT || button->getThingTemplate() == nullptr )
 			continue;
 		const ThingTemplate *kind = button->getThingTemplate();
-		if( refillsSquads( kind ) && TheBuildAssistant->canMakeUnit( dozer, kind ) == CANMAKE_OK
-				&& money >= kind->calcCostToBuild( m_player ) + RESERVE )
+		const Bool canMake = dozer != nullptr ? TheBuildAssistant->canMakeUnit( dozer, kind ) == CANMAKE_OK : yard->canBuildNow( kind );
+		if( refillsSquads( kind ) && canMake && money >= kind->calcCostToBuild( m_player ) + RESERVE )
 			plan = kind;
 	}
 	if( plan == nullptr )
@@ -2265,7 +2277,7 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 	}
 	if( m_richSince == 0 )
 		m_richSince = now;
-	if( now - m_richSince < SURPLUS_TIME || dozers == 0 )
+	if( now - m_richSince < SURPLUS_TIME || ( dozers == 0 && findYard( nullptr, FALSE ) == nullptr ) )
 		return;
 	// (its army at its cap: another factory would build nothing)
 	if( m_player->hasCommandPoints() && 4 * m_player->getCommandPointsUsed() >= 3 * m_player->getCommandPointCap() )
@@ -2304,7 +2316,10 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 		center = *structures.front()->getPosition();
 	}
 	Object *dozer = findDozer( &center );
-	const CommandSet *set = dozer != nullptr && TheControlBar != nullptr ? TheControlBar->findCommandSet( dozer->getCommandSetString() ) : nullptr;
+	// Tiberium Project (12.16) else its construction yard's
+	BaseConstructionUpdate *yard = dozer == nullptr ? BaseConstructionUpdate::find( findYard( nullptr, FALSE ) ) : nullptr;
+	const AsciiString setName = dozer != nullptr ? dozer->getCommandSetString() : yard != nullptr ? yard->getCommandSetName() : AsciiString::TheEmptyString;
+	const CommandSet *set = !setName.isEmpty() && TheControlBar != nullptr ? TheControlBar->findCommandSet( setName ) : nullptr;
 	if( set == nullptr )
 		return;
 	const CommandSet *pages[ ControlBar::MAX_COMMAND_SET_PAGES ];
@@ -2319,7 +2334,8 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 		if( button == nullptr || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT || button->getThingTemplate() == nullptr )
 			continue;
 		const ThingTemplate *kind = button->getThingTemplate();
-		if( TheBuildAssistant->canMakeUnit( dozer, kind ) != CANMAKE_OK || money < kind->calcCostToBuild( m_player ) + RESERVE )
+		const Bool canMake = dozer != nullptr ? TheBuildAssistant->canMakeUnit( dozer, kind ) == CANMAKE_OK : yard->canBuildNow( kind );
+		if( !canMake || money < kind->calcCostToBuild( m_player ) + RESERVE )
 			continue;
 		if( plant == nullptr && kind->isKindOf( KINDOF_FS_POWER ) && kind->getEnergyProduction() > 0 )
 			plant = kind;
@@ -2352,6 +2368,254 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 			now, (Int)m_player->getPlayerIndex(), money, ( now - m_richSince ) / LOGICFRAMES_PER_SECOND, plan->getName().str(), at.x, at.y,
 			plan == factory ? "" : "power for ", factory->getName().str(), have[ planKind ] );
 	m_richSince = now;
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) its construction yards: Kane's Wrath's build-then-place base (BaseConstructionUpdate),
+	where a player has a structure built, paid when it starts and one at a time, and places it in the base to rise there
+	with no builder. Its base builder had built with its dozers alone (measured: Kane's Wrath's GDI AI on C4 Afflicted
+	Arena starts with its MCV alone, as in Kane's Wrath, so its command center, up at 26 s, made a dozer first; that
+	dozer then crossed the base to its first barracks, which stood at 50 s, where its yard builds one in 5 s and it
+	rises in 3). Now its base builder hands a structure of its build list to a yard of its that is free and
+	builds it now, before a dozer (which still builds what the yard does not, its defences, and in parallel), and places
+	it once ready at the list's spot, or the nearest place about it where the yard may (its build areas, the ground,
+	nothing in the way); with nowhere to put it for half a minute it is given back, and the spot waits as a lost
+	building's does before it is tried again. A structure the yard has no room for about its spot is its dozers', and
+	that spot is not searched again for half a minute (measured: refineries the list puts by a Tiberium field, among
+	its crystals or beyond the base's build areas and zones). Zero Hour's sides have no yard. */
+//----------------------------------------------------------------------------------------------------------
+namespace
+{
+	struct YardSearch
+	{
+		const ThingTemplate *plan;	///< one it builds now (null: any yard)
+		Bool idle;									///< and free, and not disabled
+		Object *found;
+	};
+
+	/// for the log: what a yard's own check says at a build list's spot (BuildAssistant's LegalBuildCode, 0 where it may
+	/// stand), and whether the spot is in its build areas
+	Int yardSpotCode( BaseConstructionUpdate *yard, const ThingTemplate *plan, const Coord3D &where, Real angle, Player *player, Bool *inAreas )
+	{
+		Coord3D at = where;
+		at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
+		*inAreas = yard->isWithinBuildRadius( &at );
+		const Int code = (Int)TheBuildAssistant->isLocationLegalToBuild( &at, plan, angle,
+			BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, nullptr, player );
+		if( TheTerrainVisual != nullptr )
+			TheTerrainVisual->removeAllBibs();
+		return code;
+	}
+
+	void findYardOne( Object *obj, void *data )
+	{
+		YardSearch *s = (YardSearch *)data;
+		if( s->found != nullptr || obj->isEffectivelyDead() || !obj->isKindOf( KINDOF_STRUCTURE )
+				|| obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) )
+			return;
+		BaseConstructionUpdate *yard = BaseConstructionUpdate::find( obj );
+		if( yard == nullptr || ( s->plan != nullptr && !yard->canBuildNow( s->plan ) ) )
+			return;
+		if( s->idle && ( yard->getBuilding() != nullptr || obj->isDisabled() ) )
+			return;
+		s->found = obj;
+	}
+}
+
+/// a construction yard of its (an object with BaseConstructionUpdate) that builds this now (null: any), and is free
+Object *AISkirmishPlayer::findYard( const ThingTemplate *plan, Bool idle ) const
+{
+	YardSearch s;
+	s.plan = plan;
+	s.idle = idle;
+	s.found = nullptr;
+	m_player->iterateObjects( findYardOne, &s );
+	return s.found;
+}
+
+/// whether one of its yards is building (or holds ready) this entry's structure for it
+Bool AISkirmishPlayer::yardHolds( const BuildListInfo *info ) const
+{
+	for( size_t i = 0; i < m_yardOrders.size(); ++i )
+	{
+		const YardOrder &order = m_yardOrders[i];
+		if( order.plan == info->getTemplateName() && order.at.x == info->getLocation()->x && order.at.y == info->getLocation()->y )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/// the structure for this entry built by a yard of its that is free and builds it now (paid now), where the yard may place
+/// it about the entry's spot (a spot out of its build areas is its dozers'); FALSE if none can
+Bool AISkirmishPlayer::buildWithYard( const ThingTemplate *plan, BuildListInfo *info )
+{
+	Object *yardObj = findYard( plan, TRUE );
+	BaseConstructionUpdate *yard = BaseConstructionUpdate::find( yardObj );
+	if( yard == nullptr )
+		return FALSE;
+	// (a spot it found no room about lately is left to its dozers a while: the search for a place is long)
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for( size_t i = 0; i < m_yardNoRoom.size(); )
+	{
+		const YardOrder &noRoom = m_yardNoRoom[i];
+		if( now >= noRoom.nextTry )
+		{
+			m_yardNoRoom.erase( m_yardNoRoom.begin() + i );
+			continue;
+		}
+		if( noRoom.plan == info->getTemplateName() && noRoom.at.x == info->getLocation()->x && noRoom.at.y == info->getLocation()->y )
+			return FALSE;
+		++i;
+	}
+	Coord3D spot;
+	Bool inReach = FALSE;
+	if( !findYardSpot( yardObj, plan, info, &spot, &inReach ) )
+	{
+		YardOrder noRoom;
+		noRoom.yard = INVALID_ID;
+		noRoom.plan = info->getTemplateName();
+		noRoom.at = *info->getLocation();
+		noRoom.readySince = 0;
+		noRoom.nextTry = now + YARD_NO_ROOM_WAIT;
+		m_yardNoRoom.push_back( noRoom );
+		if( TiberiumTest::isActive() )
+		{
+			Bool inAreas = FALSE;
+			const Int code = yardSpotCode( yard, plan, *info->getLocation(), info->getAngle(), m_player, &inAreas );
+			TiberiumTest::log( "frame %u: AI player %d's yard leaves %s for %.0f %.0f to its dozers: %s (at the spot: placing it %d, in its build areas %d)",
+				now, (Int)m_player->getPlayerIndex(), plan->getName().str(), info->getLocation()->x, info->getLocation()->y,
+				inReach ? "no room about the spot" : "the spot out of its build areas", code, (Int)inAreas );
+		}
+		return FALSE;
+	}
+	if( !yard->queue( plan ) )
+		return FALSE;
+	YardOrder order;
+	order.yard = yardObj->getID();
+	order.plan = info->getTemplateName();
+	order.at = *info->getLocation();
+	order.readySince = 0;
+	order.nextTry = 0;
+	m_yardOrders.push_back( order );
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI player %d's yard builds %s for %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
+			plan->getName().str(), order.at.x, order.at.y );
+	return TRUE;
+}
+
+/// a place for its yard's ready structure: the entry's spot, else the nearest about it on rings where the yard may place
+/// it (BaseConstructionUpdate::place's own checks: its build areas, the ground, nothing in the way); `inReach`, when given:
+/// whether any of those spots was in its build areas
+Bool AISkirmishPlayer::findYardSpot( Object *yardObj, const ThingTemplate *plan, const BuildListInfo *info, Coord3D *spot, Bool *inReach )
+{
+	BaseConstructionUpdate *yard = BaseConstructionUpdate::find( yardObj );
+	if( inReach != nullptr )
+		*inReach = FALSE;
+	if( yard == nullptr || plan == nullptr )
+		return FALSE;
+	const Real angle = info->getAngle();
+	const Coord3D wanted = *info->getLocation();
+	Bool found = FALSE;
+	for( Int ring = 0; ring <= YARD_RINGS && !found; ++ring )
+	{
+		const Int spots = ring > 0 ? 8 * ring : 1;
+		for( Int k = 0; k < spots && !found; ++k )
+		{
+			const Real a = ring > 0 ? 2.0f * PI * (Real)k / (Real)spots : 0.0f;
+			spot->x = wanted.x + ring * YARD_STEP * WWMath::CosTrig( a );
+			spot->y = wanted.y + ring * YARD_STEP * WWMath::SinTrig( a );
+			spot->z = TheTerrainLogic->getGroundHeight( spot->x, spot->y );
+			if( !yard->isWithinBuildRadius( spot ) )
+				continue;
+			if( inReach != nullptr )
+				*inReach = TRUE;
+			found = TheBuildAssistant->isLocationLegalToBuild( spot, plan, angle,
+				BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP, nullptr, m_player ) == LBC_OK;
+		}
+	}
+	// (isLocationLegalToBuild shows where it would build, as for a player placing a building: none of it is the AI's to show)
+	if( TheTerrainVisual != nullptr )
+		TheTerrainVisual->removeAllBibs();
+	return found;
+}
+
+/// what its yards have ready, placed for the build list's entries they were built for (or another of the same kind
+/// with nothing standing); one with nowhere to go for YARD_GIVE_UP is given back, and its entry waits as a lost
+/// building's does; orders whose yard is lost, taken or sold, or gave up what it was building, are forgotten
+void AISkirmishPlayer::placeFromYards()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for( size_t i = 0; i < m_yardOrders.size(); )
+	{
+		YardOrder &order = m_yardOrders[i];
+		Object *yardObj = TheGameLogic->findObjectByID( order.yard );
+		BaseConstructionUpdate *yard = BaseConstructionUpdate::find( yardObj );
+		if( yard == nullptr || yardObj->isEffectivelyDead() || yardObj->getControllingPlayer() != m_player || yard->getBuilding() == nullptr )
+		{
+			m_yardOrders.erase( m_yardOrders.begin() + i );
+			continue;
+		}
+		if( !yard->isReady() || now < order.nextTry )
+		{
+			++i;
+			continue;
+		}
+		if( order.readySince == 0 )
+			order.readySince = now;
+		const ThingTemplate *plan = yard->getBuilding();
+		BuildListInfo *info = nullptr;
+		for( BuildListInfo *b = m_player->getBuildList(); b != nullptr && info == nullptr; b = b->getNext() )
+		{
+			if( b->getTemplateName() == order.plan && b->getLocation()->x == order.at.x && b->getLocation()->y == order.at.y
+					&& TheGameLogic->findObjectByID( b->getObjectID() ) == nullptr )
+				info = b;
+		}
+		for( BuildListInfo *b = m_player->getBuildList(); b != nullptr && info == nullptr; b = b->getNext() )
+		{
+			const ThingTemplate *kind = TheThingFactory->findTemplate( b->getTemplateName() );
+			if( kind != nullptr && kind->isEquivalentTo( plan ) && b->isBuildable() && !yardHolds( b )
+					&& TheGameLogic->findObjectByID( b->getObjectID() ) == nullptr )
+				info = b;
+		}
+		Coord3D spot;
+		ObjectID placed = INVALID_ID;
+		Bool inReach = FALSE;
+		if( info != nullptr && findYardSpot( yardObj, plan, info, &spot, &inReach ) && yard->place( &spot, info->getAngle(), &placed ) )
+		{
+			info->setObjectID( placed );
+			info->setObjectTimestamp( now + 1 );	// (non-zero: it stood there once)
+			info->setUnderConstruction( true );
+			info->decrementNumRebuilds();
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d's yard places %s at %.0f %.0f (its build list's %.0f %.0f), ready %u s",
+					now, (Int)m_player->getPlayerIndex(), plan->getName().str(), spot.x, spot.y, info->getLocation()->x, info->getLocation()->y,
+					( now - order.readySince ) / LOGICFRAMES_PER_SECOND );
+			m_yardOrders.erase( m_yardOrders.begin() + i );
+			// (its next structure at once, as a player starts the next when the last is placed)
+			m_buildDelay = 0;
+			continue;
+		}
+		if( info == nullptr || now - order.readySince >= YARD_GIVE_UP )
+		{
+			if( TiberiumTest::isActive() )
+			{
+				const Coord3D at = info != nullptr ? *info->getLocation() : *yardObj->getPosition();
+				Bool inAreas = FALSE;
+				const Int code = yardSpotCode( yard, plan, at, info != nullptr ? info->getAngle() : 0.0f, m_player, &inAreas );
+				TiberiumTest::log( "frame %u: AI player %d's yard gives back %s: %s (at its spot %.0f %.0f: placing it %d, in its build areas %d)", now,
+					(Int)m_player->getPlayerIndex(), plan->getName().str(),
+					info == nullptr ? "its build list wants none" : inReach ? "no room about its spot" : "its spot out of its build areas",
+					at.x, at.y, code, (Int)inAreas );
+			}
+			yard->cancel();
+			if( info != nullptr )
+				info->setObjectTimestamp( now + 1 );
+			m_yardOrders.erase( m_yardOrders.begin() + i );
+			continue;
+		}
+		order.nextTry = now + YARD_RETRY;
+		++i;
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------

@@ -48,6 +48,7 @@
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/BaseConstructionUpdate.h"	// Tiberium Project
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/RebuildHoleBehavior.h"
 #include "GameLogic/Module/UpdateModule.h"
@@ -123,6 +124,8 @@ void AISkirmishPlayer::processBaseBuilding()
 		BuildListInfo	*powerInfo = nullptr;
 		Bool isUnderPowered = !m_player->getEnergy()->hasSufficientPower();
 		Bool powerUnderConstruction = false;
+		// Tiberium Project @feature (12.16) its construction yards (Kane's Wrath's base): they build as its dozers do
+		const Bool hasYard = findYard( nullptr, FALSE ) != nullptr;
 		for( BuildListInfo *info = m_player->getBuildList(); info; info = info->getNext() )
 		{
 			AsciiString name = info->getTemplateName();
@@ -176,6 +179,8 @@ void AISkirmishPlayer::processBaseBuilding()
                 bldg->setBuilder( nullptr );
               }
 
+							// Tiberium Project @feature (12.16) one its construction yard placed rises by itself: no dozer builds it
+							const Bool rising = myDozer != nullptr && BaseConstructionUpdate::find( myDozer ) != nullptr;
 							if (myDozer==nullptr) {
 								DEBUG_LOG(("AI's Dozer got killed (or captured).  Find another dozer."));
 								queueDozer();
@@ -184,7 +189,7 @@ void AISkirmishPlayer::processBaseBuilding()
 									continue;
 								}
 								myDozer->getAI()->aiResumeConstruction(bldg, CMD_FROM_AI);
-							}	else {
+							}	else if (!rising) {
 								// make sure he is building.
 								myDozer->getAI()->aiResumeConstruction(bldg, CMD_FROM_AI);
 							}
@@ -208,6 +213,13 @@ void AISkirmishPlayer::processBaseBuilding()
 			}
 			if (bldg) {
 				continue; // already built.
+			}
+			// Tiberium Project @feature (12.16) one of its construction yards is building it for this place: begun
+			if (hasYard && yardHolds(info)) {
+				if (curPlan->isKindOf(KINDOF_FS_POWER) && !curPlan->isKindOf(KINDOF_CASH_GENERATOR)) {
+					powerUnderConstruction = true;
+				}
+				continue;
 			}
 			// Make sure it is safe to build here.
 			if (!isLocationSafe(info->getLocation(), curPlan)) {
@@ -265,13 +277,18 @@ void AISkirmishPlayer::processBaseBuilding()
 		}
 		if (bldgPlan && bldgInfo) {
 #ifdef USE_DOZER
+			// Tiberium Project @feature (12.16) its construction yard builds it where one of its yards is free and builds it now
+			// (placed when ready, the list's entry then has it: placeFromYards), else a dozer, as before
+			const Bool byYard = hasYard && buildWithYard(bldgPlan, bldgInfo);
 			// dozer-construct the building
-			bldg = buildStructureWithDozer(bldgPlan, bldgInfo);
+			bldg = byYard ? nullptr : buildStructureWithDozer(bldgPlan, bldgInfo);
 			// store the object with the build order
-			if (bldg)
+			if (bldg || byYard)
 			{
-				bldgInfo->setObjectID( bldg->getID() );
-				bldgInfo->decrementNumRebuilds();
+				if (bldg) {
+					bldgInfo->setObjectID( bldg->getID() );
+					bldgInfo->decrementNumRebuilds();
+				}
 
 				m_readyToBuildStructure = false;
 				m_structureTimer = TheAI->getAiData()->m_structureSeconds*static_cast<float>(LOGICFRAMES_PER_SECOND);
@@ -887,6 +904,10 @@ void AISkirmishPlayer::processTeamBuilding()
 void AISkirmishPlayer::doBaseBuilding()
 {
 	if (m_player->getCanBuildBase()) {
+		// Tiberium Project @feature (12.16) what its construction yards have ready, placed as soon as it is
+		if (!m_yardOrders.empty()) {
+			placeFromYards();
+		}
 		// See if we are ready to start trying a structure.
 		if (!m_readyToBuildStructure) {
 			m_structureTimer--;
@@ -1243,8 +1264,9 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 7;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
-	// 5 its squads' refills, 6 its money left unspent, 7 its units' health as last looked over (its fights)
+	XferVersion currentVersion = 8;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	// 5 its squads' refills, 6 its money left unspent, 7 its units' health as last looked over (its fights), 8 what its
+	// construction yards build for its build list
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1448,6 +1470,27 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 			xfer->xferUnsignedInt( &seen.injuredSince );
 			if( xfer->getXferMode() == XFER_LOAD )
 				m_healthSeen[id] = seen;
+		}
+	}
+	// Tiberium Project (12.16) what its construction yards build for its build list, and the spots they found no room about
+	if( version >= 8 )
+	{
+		std::vector<YardOrder> *lists[2] = { &m_yardOrders, &m_yardNoRoom };
+		for( Int l = 0; l < 2; ++l )
+		{
+			UnsignedInt count = (UnsignedInt)lists[l]->size();
+			xfer->xferUnsignedInt( &count );
+			if( xfer->getXferMode() == XFER_LOAD )
+				lists[l]->resize( count );
+			for( UnsignedInt i = 0; i < count; ++i )
+			{
+				YardOrder &order = (*lists[l])[i];
+				xfer->xferObjectID( &order.yard );
+				xfer->xferAsciiString( &order.plan );
+				xfer->xferCoord3D( &order.at );
+				xfer->xferUnsignedInt( &order.readySince );
+				xfer->xferUnsignedInt( &order.nextTry );
+			}
 		}
 	}
 

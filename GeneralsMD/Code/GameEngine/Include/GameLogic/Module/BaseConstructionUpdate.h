@@ -83,7 +83,8 @@ public:
 
 	Bool queue( const ThingTemplate *what );					///< pays and starts it; false when busy or short of money
 	void cancel();																		///< the one building or ready, refunded
-	Bool place( const Coord3D *where, Real angle );		///< the ready one, there, rising
+	/// the ready one, there, rising (Tiberium Project (12.16): `placed`, when given, is the structure it became)
+	Bool place( const Coord3D *where, Real angle, ObjectID *placed = nullptr );
 	/// whether a structure of the yard's may stand there as far as the base's reach goes: in one of the
 	/// player's build areas (BuildAreaBehavior), and within BuildRadius of one of its structures when set
 	/// (the ground itself is BuildAssistant's question)

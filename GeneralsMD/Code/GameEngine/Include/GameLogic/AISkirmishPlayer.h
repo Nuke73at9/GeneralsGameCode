@@ -36,6 +36,7 @@
 #include <vector>
 
 class BuildListInfo;
+class Object;
 class SpecialPowerTemplate;
 class Team;
 class ThingTemplate;
@@ -186,6 +187,23 @@ protected:
 		UnsignedInt injuredSince;
 	};
 	std::map<ObjectID, HealthSeen> m_healthSeen;
+	// Tiberium Project @feature (12.16) its construction yards (Kane's Wrath's build-then-place base, BaseConstructionUpdate):
+	// each builds a structure of its build list as its dozers do, and places it at the list's spot once it is ready
+	struct YardOrder
+	{
+		ObjectID yard;
+		AsciiString plan;				///< the build list's entry it is for: its structure, at its spot
+		Coord3D at;
+		UnsignedInt readySince;	///< since when it is ready and not yet placed (0: it is not ready)
+		UnsignedInt nextTry;		///< when it next looks for a place for it
+	};
+	std::vector<YardOrder> m_yardOrders;
+	std::vector<YardOrder> m_yardNoRoom;		///< spots it found no room about lately (no yard): its dozers' until nextTry
+	Object *findYard( const ThingTemplate *plan, Bool idle ) const;
+	Bool yardHolds( const BuildListInfo *info ) const;
+	Bool buildWithYard( const ThingTemplate *plan, BuildListInfo *info );
+	void placeFromYards();
+	Bool findYardSpot( Object *yard, const ThingTemplate *plan, const BuildListInfo *info, Coord3D *spot, Bool *inReach = nullptr );
 
 protected:
 	Int m_curFrontBaseDefense; // First is 0.
