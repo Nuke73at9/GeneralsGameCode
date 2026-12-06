@@ -29,8 +29,8 @@
 // and every three seconds it keeps a factory that has had no work for a while building fighting units
 // it can afford (leaving money for its scripts), buying first a tier its units wait on (C&C4's tech ranks),
 // and deploys a Crawler that is not deployed. Units its
-// scripts are still gathering into a team are left alone. The AI's units use their own abilities
-// (AIAbilityUseUpdate).
+// scripts are still gathering into a team are left alone, but for meeting a danger at its base. The
+// AI's units use their own abilities (AIAbilityUseUpdate).
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -490,7 +490,7 @@ void AISkirmishPlayer::commandArmy()
 			gathering.insert( iter.cur()->m_team );
 
 	// who is idle, and since when
-	std::vector<Object *> idleHome, freeHome, freeAfield;
+	std::vector<Object *> idleHome, freeHome, freeAfield, waitingHome;
 	std::set<ObjectID> seen;
 	UnsignedInt oldestFree = now;
 	for( size_t i = 0; i < muster.soldiers.size(); ++i )
@@ -504,6 +504,12 @@ void AISkirmishPlayer::commandArmy()
 		const Bool guarding = home && ( state == AI_GUARD || state == AI_GUARD_RETALIATE ) && !ai->isAttacking();
 		if( !( ai->isIdle() || guarding ) || isSquadFighting( unit ) || gathering.count( unit->getTeam() ) > 0 )
 		{
+			// Tiberium Project @feature (12.16) its scripts' units waiting near home for their team to fill: theirs, but
+			// they meet a danger at its base too (measured: dangers went unanswered while such units stood idle at home);
+			// their team is not changed, and starts once they are idle again, or after its minute
+			if( gathering.count( unit->getTeam() ) > 0 && ( ai->isIdle() || guarding ) && !isSquadFighting( unit )
+					&& distanceSquared( base, unit->getPosition() ) <= DEFENDERS * DEFENDERS )
+				waitingHome.push_back( unit );
 			m_idleSince.erase( unit->getID() );
 			continue;
 		}
@@ -541,10 +547,12 @@ void AISkirmishPlayer::commandArmy()
 	PartitionFilterRejectByObjectStatus filterStealth( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ),
 		MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_DETECTED, OBJECT_STATUS_DISGUISED ) );
 	PartitionFilterDangerous filterDangerous;
-	PartitionFilterFightable filterFightable( idleHome );
+	std::vector<Object *> guards = idleHome;
+	guards.insert( guards.end(), waitingHome.begin(), waitingHome.end() );
+	PartitionFilterFightable filterFightable( guards );
 	PartitionFilter *filters[] = { &filterEnemy, &filterAlive, &filterStealth, &filterDangerous, &filterFightable, nullptr };
 	Object *threat = nullptr;
-	for( size_t i = 0; i < muster.structures.size() && i < 48 && threat == nullptr && !idleHome.empty(); ++i )
+	for( size_t i = 0; i < muster.structures.size() && i < 48 && threat == nullptr && !guards.empty(); ++i )
 	{
 		Object *building = muster.structures[i];
 		threat = ThePartitionManager->getClosestObject( building, GUARD + building->getGeometryInfo().getBoundingCircleRadius(),
@@ -557,9 +565,9 @@ void AISkirmishPlayer::commandArmy()
 		// (Tiberium Project @bugfix (12.16) of those that can fight it)
 		const Coord3D at = *threat->getPosition();
 		std::vector<Object *> able, defenders;
-		for( size_t i = 0; i < idleHome.size(); ++i )
-			if( canFight( idleHome[i], threat ) )
-				able.push_back( idleHome[i] );
+		for( size_t i = 0; i < guards.size(); ++i )
+			if( canFight( guards[i], threat ) )
+				able.push_back( guards[i] );
 		for( size_t i = 0; i < able.size(); ++i )
 			if( distanceSquared( at, able[i]->getPosition() ) <= NEAR_THREAT * NEAR_THREAT )
 				defenders.push_back( able[i] );
@@ -576,8 +584,10 @@ void AISkirmishPlayer::commandArmy()
 				defenders.push_back( byDistance[i] );
 		}
 		if( TiberiumTest::isActive() && !defenders.empty() )
-			TiberiumTest::log( "frame %u: AI player %d defends with %d units against %s at %.0f %.0f (player %d's, team %s, relationship %d)", now, (Int)m_player->getPlayerIndex(),
-				(Int)defenders.size(), threat->getTemplate()->getName().str(), at.x, at.y,
+			TiberiumTest::log( "frame %u: AI player %d defends with %d units (%d waiting for its scripts) against %s at %.0f %.0f (player %d's, team %s, relationship %d)", now, (Int)m_player->getPlayerIndex(),
+				(Int)defenders.size(), (Int)std::count_if( defenders.begin(), defenders.end(), [&waitingHome]( Object *o )
+					{ return std::find( waitingHome.begin(), waitingHome.end(), o ) != waitingHome.end(); } ),
+				threat->getTemplate()->getName().str(), at.x, at.y,
 				threat->getControllingPlayer() != nullptr ? (Int)threat->getControllingPlayer()->getPlayerIndex() : -1,
 				threat->getTeam() != nullptr ? threat->getTeam()->getName().str() : "none", (Int)m_player->getRelationship( threat->getTeam() ) );
 		attackMove( defenders, at, STANCE_GUARD );
