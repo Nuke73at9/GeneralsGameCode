@@ -167,6 +167,8 @@ protected:
 	Bool askToBuild( const ThingTemplate *plan, const Coord3D &center, Coord3D *at );
 	// Tiberium Project @feature (12.16) another factory when its money piles up (a side with a Tiberium start)
 	void buildForSurplus( const std::vector<Object *> &structures, Int dozers, UnsignedInt now );
+	Bool structureComing( const ThingTemplate *plan ) const;		///< Tiberium Project (12.16) being built or asked for
+	BuildListInfo *unbuiltEntry( const ThingTemplate *plan );		///< Tiberium Project (12.16) its build list's, not yet asked for
 	UnsignedInt m_richSince;		///< since when its money has stayed over the surplus (0: it has not)
 public:
 	/// Tiberium Project @feature (12.16) the Crawler a skirmish AI calls next (its start's after a loss, or its Crawler

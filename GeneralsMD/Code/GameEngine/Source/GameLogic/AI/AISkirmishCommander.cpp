@@ -45,6 +45,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/ProductionPrerequisite.h"
 #include "Common/SpecialPower.h"
 #include "Common/TiberiumTest.h"
 #include "Common/ThingFactory.h"
@@ -2471,6 +2472,78 @@ Bool AISkirmishPlayer::askToBuild( const ThingTemplate *plan, const Coord3D &cen
 	return TRUE;
 }
 
+namespace
+{
+	/// Tiberium Project (12.16) whether its builder (a dozer, else a construction yard) can put this up now
+	Bool canPutUp( const ThingTemplate *what, Object *dozer, BaseConstructionUpdate *yard )
+	{
+		return dozer != nullptr ? TheBuildAssistant->canMakeUnit( dozer, what ) == CANMAKE_OK : yard != nullptr && yard->canBuildNow( what );
+	}
+
+	/// Tiberium Project (12.16) the structure a factory waits for (the first of its prerequisites' Object lines it lacks):
+	/// the first of that line's choices its builder can put up now, else what one of them waits for in turn (a supply
+	/// center waiting for a power plant); null where it waits for nothing it can build, or may not be built at all
+	const ThingTemplate *awaitedStructure( const Player *player, const ThingTemplate *factory, Object *dozer, BaseConstructionUpdate *yard, Int depth = 0 )
+	{
+		if( depth > 3 || !player->allowedToBuild( factory ) || factory->getBuildable() == BSTATUS_NO )
+			return nullptr;
+		for( Int i = 0; i < factory->getPrereqCount(); ++i )
+		{
+			const ProductionPrerequisite *line = factory->getNthPrereq( i );
+			if( line->isSatisfied( player ) )
+				continue;
+			const ThingTemplate *choices[ 8 ];
+			const Int count = line->getAllPossibleBuildFacilityTemplates( choices, 8 );
+			for( Int c = 0; c < count; ++c )
+				if( choices[c] != nullptr && canPutUp( choices[c], dozer, yard ) )
+					return choices[c];
+			for( Int c = 0; c < count; ++c )
+			{
+				const ThingTemplate *deeper = choices[c] != nullptr && !player->canBuild( choices[c] )
+					? awaitedStructure( player, choices[c], dozer, yard, depth + 1 ) : nullptr;
+				if( deeper != nullptr )
+					return deeper;
+			}
+			return nullptr;
+		}
+		return nullptr;
+	}
+}
+
+/// Tiberium Project (12.16) whether a structure of this kind is on its way: being built, held by a yard of its, or asked
+/// of its base builder and not begun
+Bool AISkirmishPlayer::structureComing( const ThingTemplate *plan ) const
+{
+	Int all = 0, done = 0;
+	m_player->countObjectsByThingTemplate( 1, &plan, TRUE, &all, FALSE );
+	m_player->countObjectsByThingTemplate( 1, &plan, TRUE, &done, TRUE );
+	if( all > done )
+		return TRUE;
+	for( size_t i = 0; i < m_yardOrders.size(); ++i )
+		if( m_yardOrders[i].plan == plan->getName() )
+			return TRUE;
+	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr; info = info->getNext() )
+		if( info->isPriorityBuild() && info->isBuildable() && info->getTemplateName() == plan->getName()
+				&& TheGameLogic->findObjectByID( info->getObjectID() ) == nullptr )
+			return TRUE;
+	return FALSE;
+}
+
+/// Tiberium Project (12.16) its build list's first entry of this kind that stands unbuilt and is not yet asked for, at a
+/// spot that is safe (null: none)
+BuildListInfo *AISkirmishPlayer::unbuiltEntry( const ThingTemplate *plan )
+{
+	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr; info = info->getNext() )
+	{
+		if( info->isPriorityBuild() || !info->isBuildable() || info->getTemplateName() != plan->getName()
+				|| TheGameLogic->findObjectByID( info->getObjectID() ) != nullptr || yardHolds( info ) )
+			continue;
+		if( isLocationSafe( info->getLocation(), plan ) )
+			return info;
+	}
+	return nullptr;
+}
+
 //----------------------------------------------------------------------------------------------------------
 /** Tiberium Project @feature (12.16) its money left unspent (a side with a Tiberium start): held over SURPLUS for
 	SURPLUS_TIME with its army under three quarters of its command points, it asks its base builder for another
@@ -2478,7 +2551,14 @@ Bool AISkirmishPlayer::askToBuild( const ThingTemplate *plan, const Coord3D &cen
 	4 of a kind by difficulty; a power plant first where the factory would leave it short of power. One at a time: none
 	while a factory or plant is being built or asked for and not begun. (Measured: Kane's Wrath's Nod AI held $21000 to
 	$39000 for most of a game with one barracks; in the free-for-all Kane's Wrath's AIs were overrun with $23000 to
-	$68000 unspent.) */
+	$68000 unspent.) Tiberium Project @feature (12.16) a factory that waits for a structure it lacks (its prerequisites,
+	in turn: the Kane's Wrath sides' war factories and airfields, Zero Hour's, wait for a supply center, which waits for
+	a power plant) has that built first, at its build list's own spot where the list has one unbuilt (a refinery's by
+	its field), as its scripts would ask, else about its base; none while one is being built or asked for. (Measured:
+	in four 400-second games the Kane's Wrath AIs' money piled up from the start and all 41 factories they asked for
+	were barracks, the first at 38 s, 40 of them before their first power plant; their supply centers came from their
+	build lists at 144 to 173 s, or never; their barracks built 9 to 76 squads each, their war factories and airfields
+	3 units in all.) */
 //----------------------------------------------------------------------------------------------------------
 void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures, Int dozers, UnsignedInt now )
 {
@@ -2539,7 +2619,7 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 	const Int pageCount = TheControlBar->getCommandSetPages( set, pages, ControlBar::MAX_COMMAND_SET_PAGES );
 	const GameDifficulty difficulty = getAIDifficulty();
 	const Int most = difficulty == DIFFICULTY_EASY ? 2 : difficulty == DIFFICULTY_HARD ? 4 : 3;
-	const ThingTemplate *plan = nullptr, *plant = nullptr;
+	const ThingTemplate *plan = nullptr, *plant = nullptr, *wanted = nullptr;
 	Int planKind = kindCount;
 	for( Int b = 0; b < MAX_COMMANDS_PER_SET * pageCount; ++b )
 	{
@@ -2547,10 +2627,22 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 		if( button == nullptr || button->getCommandType() != GUI_COMMAND_DOZER_CONSTRUCT || button->getThingTemplate() == nullptr )
 			continue;
 		const ThingTemplate *kind = button->getThingTemplate();
-		const Bool canMake = dozer != nullptr ? TheBuildAssistant->canMakeUnit( dozer, kind ) == CANMAKE_OK : yard->canBuildNow( kind );
-		if( !canMake || money < kind->calcCostToBuild( m_player ) + RESERVE )
+		Int kindOf = kindCount;
+		for( Int k = 0; k < kindCount && kindOf == kindCount; ++k )
+			if( kind->isKindOf( kinds[k] ) )
+				kindOf = k;
+		const Bool canMake = canPutUp( kind, dozer, yard );
+		// Tiberium Project (12.16) a factory that waits for a structure it lacks: that structure, where it can be built now
+		const ThingTemplate *build = kind;
+		if( !canMake )
+		{
+			build = kindOf < kindCount && have[ kindOf ] < most && !m_player->canBuild( kind ) ? awaitedStructure( m_player, kind, dozer, yard ) : nullptr;
+			if( build == nullptr )
+				continue;
+		}
+		if( money < build->calcCostToBuild( m_player ) + RESERVE )
 			continue;
-		if( plant == nullptr && kind->isKindOf( KINDOF_FS_POWER ) && kind->getEnergyProduction() > 0 )
+		if( build == kind && plant == nullptr && kind->isKindOf( KINDOF_FS_POWER ) && kind->getEnergyProduction() > 0 )
 			plant = kind;
 		for( Int k = 0; k < kindCount; ++k )
 		{
@@ -2558,7 +2650,8 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 				continue;
 			if( plan == nullptr || have[k] < have[planKind] || ( have[k] == have[planKind] && k < planKind ) )
 			{
-				plan = kind;
+				plan = build;
+				wanted = kind;
 				planKind = k;
 			}
 			break;
@@ -2566,20 +2659,37 @@ void AISkirmishPlayer::buildForSurplus( const std::vector<Object *> &structures,
 	}
 	if( plan == nullptr )
 		return;
+	// (one at a time: what the factory waits for already on its way)
+	if( plan != wanted && structureComing( plan ) )
+		return;
 	// (power for it first)
 	const Energy *energy = m_player->getEnergy();
 	const Bool shortOfPower = plan->getEnergyProduction() < 0
 		&& energy->getProduction() + plan->getEnergyProduction() < energy->getConsumption();
-	const ThingTemplate *factory = plan;
+	const ThingTemplate *build = plan;
 	if( shortOfPower && plant != nullptr )
 		plan = plant;
 	Coord3D at;
-	if( !askToBuild( plan, center, &at ) )
+	// (Tiberium Project (12.16) what a factory waits for at its build list's own spot, where the list has one unbuilt)
+	BuildListInfo *listed = plan == build && build != wanted ? unbuiltEntry( build ) : nullptr;
+	if( listed != nullptr )
+	{
+		listed->markPriorityBuild();
+		at = *listed->getLocation();
+	}
+	else if( !askToBuild( plan, center, &at ) )
 		return;
 	if( TiberiumTest::isActive() )
-		TiberiumTest::log( "frame %u: AI player %d's base: $%d unspent for %u s, it builds %s at %.0f %.0f (%s%s, %d of that kind)",
+	{
+		AsciiString why;
+		if( build != wanted )
+			why.format( "%s%s, which its %s waits for", plan == build ? "" : "power for ", build->getName().str(), wanted->getName().str() );
+		else
+			why.format( "%s%s", plan == build ? "" : "power for ", build->getName().str() );
+		TiberiumTest::log( "frame %u: AI player %d's base: $%d unspent for %u s, it builds %s at %.0f %.0f (%s, %d of that kind%s)",
 			now, (Int)m_player->getPlayerIndex(), money, ( now - m_richSince ) / LOGICFRAMES_PER_SECOND, plan->getName().str(), at.x, at.y,
-			plan == factory ? "" : "power for ", factory->getName().str(), have[ planKind ] );
+			why.str(), have[ planKind ], listed != nullptr ? ", its build list's spot" : "" );
+	}
 	m_richSince = now;
 }
 

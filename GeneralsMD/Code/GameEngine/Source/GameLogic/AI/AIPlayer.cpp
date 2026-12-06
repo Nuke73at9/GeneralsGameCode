@@ -1921,10 +1921,27 @@ void AIPlayer::buildUpgrade(const AsciiString &upgrade)
 }
 
 // ------------------------------------------------------------------------------------------------
+/** Tiberium Project @bugfix the stand-in (AIData UnitStandIn) for a structure its scripts ask for by name that the mod's
+	builders no longer build (Zero Hour's defences: Kane's Wrath's in their place), as its build list's and its base
+	defences' are; in turn, by how many entries its build list has. The name itself where it has none (Zero Hour's own
+	data). Measured: on C4 Afflicted Arena both Kane's Wrath Nod AIs' scripts asked for a Gattling Cannon by their supply
+	centers, which none of their builders builds; their base builders tried it about 50 times over 100 s and built
+	nothing else meanwhile, their war factories among them. */
+// ------------------------------------------------------------------------------------------------
+static AsciiString askedStructure( Player *player, const AsciiString &name )
+{
+	Int entries = 0;
+	for( BuildListInfo *info = player->getBuildList(); info != nullptr; info = info->getNext() )
+		++entries;
+	return TheAI != nullptr ? TheAI->getUnitStandIn( name, entries ) : name;
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Build a supply center near a supply source with minimumCash or more resources. */
 // ------------------------------------------------------------------------------------------------
-void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingName)
+void AIPlayer::buildBySupplies(Int minimumCash, const AsciiString& thingNameAsked)
 {
+	const AsciiString thingName = askedStructure( m_player, thingNameAsked );	// Tiberium Project
 	const ThingTemplate* tTemplate = TheThingFactory->findTemplate(thingName);
 	if (!tTemplate)
 	{
@@ -2157,8 +2174,9 @@ Bool AIPlayer::calcClosestConstructionZoneLocation( const ThingTemplate *constru
 // ------------------------------------------------------------------------------------------------
 /** Build a specific building nearest specified team. */
 // ------------------------------------------------------------------------------------------------
-void AIPlayer::buildSpecificBuildingNearestTeam( const AsciiString &thingName, const Team *team )
+void AIPlayer::buildSpecificBuildingNearestTeam( const AsciiString &thingNameAsked, const Team *team )
 {
+	const AsciiString thingName = askedStructure( m_player, thingNameAsked );	// Tiberium Project
 	const ThingTemplate *tTemplate = TheThingFactory->findTemplate( thingName );
 
 	if( !tTemplate || !team )
