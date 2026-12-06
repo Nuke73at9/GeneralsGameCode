@@ -167,6 +167,7 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "AIWorthDamagePerSecond",	INI::parseReal,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamagePerSecond ) },	// Tiberium Project @feature (12.16)
 	{ "AIWorthDamageType",	DamageTypeFlags::parseSingleBitFromINI,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamageType ) },	// Tiberium Project @feature (12.16)
 	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
+	{ "AIOpening",	ThingTemplate::parseAIOpening,	nullptr,	0 },	// Tiberium Project @feature (12.16)
 	{ "RefundValue",					INI::parseUnsignedShort,						nullptr,   offsetof( ThingTemplate, m_refundValue ) },
 	{ "BuildCompletion",			INI::parseByteSizedIndexList,				BuildCompletionNames,		offsetof( ThingTemplate, m_buildCompletion ) },
 	{ "EnergyProduction",			INI::parseInt,											nullptr,   offsetof( ThingTemplate, m_energyProduction ) },
@@ -311,6 +312,7 @@ const FieldParse ThingTemplate::s_objectReskinFieldParseTable[] =
 	{ "AIWorthDamagePerSecond",	INI::parseReal,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamagePerSecond ) },	// Tiberium Project @feature (12.16)
 	{ "AIWorthDamageType",	DamageTypeFlags::parseSingleBitFromINI,	nullptr,	offsetof( ThingTemplate, m_aiWorthDamageType ) },	// Tiberium Project @feature (12.16)
 	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
+	{ "AIOpening",	ThingTemplate::parseAIOpening,	nullptr,	0 },	// Tiberium Project @feature (12.16)
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1028,6 +1030,37 @@ void ThingTemplate::parseVeterancyIcons( INI* ini, void *instance, void * /*stor
 		const char *token = ini->getNextTokenOrNull();
 		self->m_veterancyIconNames[ level ] = ( token != nullptr && stricmp( token, "None" ) != 0 ) ? token : "";
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.16) "AIOpening = HARD 50 C4_GDIVehicleA C4_GDIVehicleA 35": one of the skirmish AI's openings
+// for a factory of this kind (C&C4's SkirmishOpeningMove): its difficulty (EASY, MEDIUM or HARD), its weight among that
+// difficulty's, then its orders in turn, a unit to build or a whole second of the match to wait for; each line one more
+void ThingTemplate::parseAIOpening( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	AIOpening opening;
+	const char *difficulty = ini->getNextToken();
+	if( stricmp( difficulty, "EASY" ) == 0 )
+		opening.difficulty = DIFFICULTY_EASY;
+	else if( stricmp( difficulty, "MEDIUM" ) == 0 || stricmp( difficulty, "NORMAL" ) == 0 )
+		opening.difficulty = DIFFICULTY_NORMAL;
+	else if( stricmp( difficulty, "HARD" ) == 0 )
+		opening.difficulty = DIFFICULTY_HARD;
+	else
+		throw INI_INVALID_DATA;
+	opening.weight = INI::scanInt( ini->getNextToken() );
+	for( const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull() )
+	{
+		AIOpeningOrder order;
+		order.until = 0;
+		if( token[0] >= '0' && token[0] <= '9' )
+			order.until = (UnsignedInt)INI::scanInt( token ) * LOGICFRAMES_PER_SECOND;
+		else
+			order.build = token;
+		opening.orders.push_back( order );
+	}
+	self->m_aiOpenings.push_back( opening );
 }
 
 //-------------------------------------------------------------------------------------------------

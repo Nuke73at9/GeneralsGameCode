@@ -204,6 +204,13 @@ protected:
 	Bool buildWithYard( const ThingTemplate *plan, BuildListInfo *info );
 	void placeFromYards();
 	Bool findYardSpot( Object *yard, const ThingTemplate *plan, const BuildListInfo *info, Coord3D *spot, Bool *inReach = nullptr );
+	// Tiberium Project @feature (12.16) C&C4's opening (SkirmishOpeningMove, by its class and difficulty): what its first
+	// Crawler builds before anything else, its tech included
+	void runOpening( const std::vector<Object *> &producers, UnsignedInt now );
+	ObjectID m_openingFactory;		///< the factory its opening is for (INVALID_ID: none yet)
+	Int m_openingChoice;					///< which of its kind's AIOpening lines (-1: none)
+	Int m_openingStep;						///< its next order
+	Bool m_openingDone;						///< over, or none to follow
 
 protected:
 	Int m_curFrontBaseDefense; // First is 0.

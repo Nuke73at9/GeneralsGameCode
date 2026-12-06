@@ -85,7 +85,11 @@ m_wavesSent(0),
 m_nextPowerFrame(0),
 m_nextBaseFrame(0),
 m_baseBusySince(0),
-m_richSince(0)
+m_richSince(0),
+m_openingFactory(INVALID_ID),
+m_openingChoice(-1),
+m_openingStep(0),
+m_openingDone(FALSE)
 
 {
 	m_frameLastBuildingBuilt = TheGameLogic->getFrame();
@@ -1264,9 +1268,9 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 8;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	XferVersion currentVersion = 9;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
 	// 5 its squads' refills, 6 its money left unspent, 7 its units' health as last looked over (its fights), 8 what its
-	// construction yards build for its build list
+	// construction yards build for its build list, 9 its opening
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1492,6 +1496,18 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 				xfer->xferUnsignedInt( &order.nextTry );
 			}
 		}
+	}
+	// Tiberium Project (12.16) its opening (a game saved before it had one has its own done: it was saved past its start)
+	if( version >= 9 )
+	{
+		xfer->xferObjectID( &m_openingFactory );
+		xfer->xferInt( &m_openingChoice );
+		xfer->xferInt( &m_openingStep );
+		xfer->xferBool( &m_openingDone );
+	}
+	else if( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_openingDone = TRUE;
 	}
 
 }

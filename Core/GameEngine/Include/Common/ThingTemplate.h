@@ -647,6 +647,21 @@ public:
 	Real getAIWorthDamagePerSecond() const { return m_aiWorthDamagePerSecond; }
 	DamageType getAIWorthDamageType() const { return m_aiWorthDamageType; }
 	Bool getAIWorthAntiAir() const { return m_aiWorthAntiAir; }
+	/// Tiberium Project @feature (12.16) the skirmish AI's openings for a factory of its kind (C&C4's SkirmishOpeningMove, by
+	/// its class's personality): "AIOpening = HARD 50 C4_GDIVehicleA C4_GDIVehicleA 35", for a difficulty, a weight among its
+	/// difficulty's, and its orders in turn, a unit built here or the second of the match waited for
+	struct AIOpeningOrder
+	{
+		AsciiString build;			///< the unit (empty: a wait)
+		UnsignedInt until;			///< a wait's frame of the match
+	};
+	struct AIOpening
+	{
+		GameDifficulty difficulty;
+		Int weight;
+		std::vector<AIOpeningOrder> orders;
+	};
+	const std::vector<AIOpening>& getAIOpenings() const { return m_aiOpenings; }
 
 #if RTS_ZEROHOUR
 	/// Tiberium Project @feature (14.03) an object's own announcements (SAGE's EvaEvents, by its EvaEntry types), said in place of
@@ -696,6 +711,7 @@ protected:
 	static void parseArmorTemplateSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseCommandPoints( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
 	static void parseVeterancyIcons( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
+	static void parseAIOpening( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project (12.16)
 	static void parseWeaponTemplateSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parsePrerequisites( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseModuleName(INI* ini, void *instance, void* /*store*/, const void* userData);
@@ -821,6 +837,7 @@ private:
 	Real						m_aiWorthDamagePerSecond;			///< Tiberium Project @feature (12.16) AIWorthDamagePerSecond
 	DamageType			m_aiWorthDamageType;					///< Tiberium Project @feature (12.16) AIWorthDamageType
 	Bool						m_aiWorthAntiAir;							///< Tiberium Project @feature (12.16) AIWorthAntiAir
+	std::vector<AIOpening>	m_aiOpenings;					///< Tiberium Project @feature (12.16) AIOpening, each line one
 	Bool						m_hasVeterancyIcons;					///< Tiberium Project @feature one or more of VeterancyIcons found
 
 	// ---- Bool-sized things

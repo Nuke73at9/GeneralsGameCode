@@ -1219,9 +1219,10 @@ void AISkirmishPlayer::commandProduction()
 	// center) has one built, as Zero Hour's start would have given it one; its scripts build its base with it
 	if( muster.dozers == 0 && !muster.producers.empty() && TiberiumStart::startsByArrival( m_player ) && !dozerInQueue() )
 	{
-		if( TiberiumTest::isActive() )
-			TiberiumTest::log( "frame %u: AI player %d has no builder: one is queued", now, (Int)m_player->getPlayerIndex() );
 		queueDozer();
+		// (said only when one of its factories took it: one without a factory for it asks again each look, unheard)
+		if( TiberiumTest::isActive() && dozerInQueue() )
+			TiberiumTest::log( "frame %u: AI player %d has no builder: one is queued", now, (Int)m_player->getPlayerIndex() );
 	}
 
 	// a Crawler that is not deployed, standing still, deploys where it stands
@@ -1241,6 +1242,16 @@ void AISkirmishPlayer::commandProduction()
 				TiberiumTest::log( "frame %u: AI player %d deploys its %s", now, (Int)m_player->getPlayerIndex(), crawler->getTemplate()->getName().str() );
 			power->doSpecialPower( 0 );
 		}
+	}
+
+	// Tiberium Project @feature (12.16) C&C4's opening, a side with a Tiberium start (Zero Hour's sides have none)
+	if( !m_openingDone )
+	{
+		const PlayerTemplate *startSide = m_player->getPlayerTemplate();
+		if( startSide != nullptr && startSide->getStartArrivalCount() > 0 )
+			runOpening( muster.producers, now );
+		else
+			m_openingDone = TRUE;
 	}
 
 	// Tiberium Project @feature the player upgrades its army's abilities wait for (their powers' RequiredUpgrade), in the
@@ -1275,7 +1286,10 @@ void AISkirmishPlayer::commandProduction()
 		Object *factory = muster.producers[i];
 		seen.insert( factory->getID() );
 		ProductionUpdateInterface *pu = factory->getProductionUpdateInterface();
-		if( pu == nullptr || pu->getProductionCount() > 0 || factory->isDisabled() )
+		// (Tiberium Project (12.16) the factory of its opening builds the opening's units alone while it lasts: no tech, no
+		// others; C&C4's OpeningMoveBudget gives its production nothing till then)
+		if( pu == nullptr || pu->getProductionCount() > 0 || factory->isDisabled()
+			|| ( !m_openingDone && factory->getID() == m_openingFactory ) )
 		{
 			m_factoryIdleSince.erase( factory->getID() );
 			continue;
@@ -1394,6 +1408,110 @@ void AISkirmishPlayer::commandProduction()
 		else
 			++it;
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) C&C4's opening (EA's SkirmishOpeningMove, by the class's personality and the AI's
+	difficulty; the converter writes them on each Crawler as AIOpening lines). Measured: its Crawler, once deployed, bought
+	its Tier 2 tech at once and then Tier 3 (30 s and 45 s of research), so it built no unit till about 98 s; C&C4's AI
+	builds its opening's units first (OpeningMoveBudget: nothing else is paid for till the opening is over; its tech
+	budgets wait for it), hard three or four of one kind at once, medium the same from 7 s, easy one at a time from 25 s,
+	the opening over at 35 s of the match on hard, 45 s on medium and 51 to 85 s on easy. The first factory of the AI's whose kind has openings (its
+	deployed Crawler) takes one for its difficulty at random by their weights (the logic's random numbers), and follows its
+	orders in turn: a unit queued there where it can be (else passed over), a wait till that second of the match. Till it
+	is over that factory builds nothing else, its tech included; the opening ends with its factory. */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::runOpening( const std::vector<Object *> &producers, UnsignedInt now )
+{
+	Object *factory = m_openingFactory != INVALID_ID ? TheGameLogic->findObjectByID( m_openingFactory ) : nullptr;
+	if( m_openingFactory == INVALID_ID )
+	{
+		for( size_t i = 0; i < producers.size() && factory == nullptr; ++i )
+			if( !producers[i]->getTemplate()->getAIOpenings().empty() )
+				factory = producers[i];
+		if( factory == nullptr )
+		{
+			// (none of its factories has one, Kane's Wrath's sides: over; with none at all yet, its Crawler is on its way)
+			if( !producers.empty() )
+				m_openingDone = TRUE;
+			return;
+		}
+		const std::vector<ThingTemplate::AIOpening> &openings = factory->getTemplate()->getAIOpenings();
+		const GameDifficulty difficulty = getAIDifficulty();
+		Int total = 0;
+		for( size_t k = 0; k < openings.size(); ++k )
+			if( openings[k].difficulty == difficulty && openings[k].weight > 0 )
+				total += openings[k].weight;
+		m_openingFactory = factory->getID();
+		m_openingStep = 0;
+		m_openingChoice = -1;
+		if( total > 0 )
+		{
+			Int roll = GameLogicRandomValue( 1, total );
+			for( size_t k = 0; k < openings.size() && m_openingChoice < 0; ++k )
+			{
+				if( openings[k].difficulty != difficulty || openings[k].weight <= 0 )
+					continue;
+				roll -= openings[k].weight;
+				if( roll <= 0 )
+					m_openingChoice = (Int)k;
+			}
+		}
+		if( m_openingChoice < 0 )
+		{
+			m_openingDone = TRUE;
+			return;
+		}
+		if( TiberiumTest::isActive() )
+		{
+			AsciiString orders;
+			const std::vector<ThingTemplate::AIOpeningOrder> &list = openings[ m_openingChoice ].orders;
+			for( size_t k = 0; k < list.size(); ++k )
+			{
+				AsciiString one;
+				if( list[k].build.isEmpty() )
+					one.format( "%still %u s", k > 0 ? ", " : "", list[k].until / LOGICFRAMES_PER_SECOND );
+				else
+					one.format( "%s%s", k > 0 ? ", " : "", list[k].build.str() );
+				orders.concat( one );
+			}
+			TiberiumTest::log( "frame %u: AI player %d's %s opens with its opening %d (of its difficulty's, weight %d of %d): %s", now,
+				(Int)m_player->getPlayerIndex(), factory->getTemplate()->getName().str(), m_openingChoice, openings[ m_openingChoice ].weight,
+				total, orders.str() );
+		}
+	}
+	const std::vector<ThingTemplate::AIOpening> *openings = factory != nullptr ? &factory->getTemplate()->getAIOpenings() : nullptr;
+	if( factory == nullptr || factory->isEffectivelyDead() || factory->getControllingPlayer() != m_player
+		|| m_openingChoice < 0 || m_openingChoice >= (Int)openings->size() )
+	{
+		m_openingDone = TRUE;
+		if( TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: AI player %d's opening ends with its factory", now, (Int)m_player->getPlayerIndex() );
+		return;
+	}
+	const std::vector<ThingTemplate::AIOpeningOrder> &orders = (*openings)[ m_openingChoice ].orders;
+	ProductionUpdateInterface *pu = factory->getProductionUpdateInterface();
+	while( m_openingStep < (Int)orders.size() )
+	{
+		const ThingTemplate::AIOpeningOrder &order = orders[ m_openingStep ];
+		if( order.build.isEmpty() )
+		{
+			if( now < order.until )
+				return;
+			++m_openingStep;
+			continue;
+		}
+		const ThingTemplate *unit = TheThingFactory->findTemplate( order.build );
+		const Bool queued = unit != nullptr && pu != nullptr && TheBuildAssistant->canMakeUnit( factory, unit ) == CANMAKE_OK
+			&& pu->queueCreateUnit( unit, pu->requestUniqueUnitID() );
+		if( TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: AI player %d's opening: %s %s", now, (Int)m_player->getPlayerIndex(), order.build.str(),
+				queued ? "queued" : "passed over (it cannot be built there now)" );
+		++m_openingStep;
+	}
+	m_openingDone = TRUE;
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI player %d's opening is over", now, (Int)m_player->getPlayerIndex() );
 }
 
 //----------------------------------------------------------------------------------------------------------
