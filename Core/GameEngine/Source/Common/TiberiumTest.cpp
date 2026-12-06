@@ -59,6 +59,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/TerrainLogic.h"
 #include "Common/Player.h"
+#include "GameLogic/SidesList.h"
 #include "Common/Upgrade.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
@@ -4320,6 +4321,26 @@ void TiberiumTest::update()
 			}
 		}
 #if RTS_ZEROHOUR
+		else if ( step.action == "buildlist" && ThePlayerList != nullptr && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 12.16) "buildlist=N": player N's build list as its AI works through it:
+			// each entry's kind and place, what stands there (its object, alive or under construction), whether it is
+			// buildable, its rebuilds, priority and automatic flags
+			Player *player = ThePlayerList->getNthPlayer( atoi( step.arg.c_str() ) );
+			Int entries = 0;
+			for ( BuildListInfo *info = player != nullptr ? player->getBuildList() : nullptr; info != nullptr; info = info->getNext() )
+			{
+				Object *built = info->getObjectID() != INVALID_ID ? TheGameLogic->findObjectByID( info->getObjectID() ) : nullptr;
+				log( "frame %d: ui: buildlist %s: %s at %.0f %.0f: %s%s, buildable %d, rebuilds %d, priority %d, automatic %d, supply %d",
+					(int)s_frame, step.arg.c_str(), info->getTemplateName().str(), info->getLocation()->x, info->getLocation()->y,
+					built == nullptr ? "none" : built->getTemplate()->getName().str(),
+					built != nullptr && built->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) ? " (being built)" : "",
+					(int)info->isBuildable(), (int)info->getNumRebuilds(), (int)info->isPriorityBuild(), (int)info->isAutomaticBuild(),
+					(int)info->isSupplyBuilding() );
+				++entries;
+			}
+			log( "frame %d: ui: buildlist %s: %d entries", (int)s_frame, step.arg.c_str(), entries );
+		}
 		else if ( step.action == "teammenu" )
 		{
 			// Abram's Personal Test: the team menu (Ctrl+G), as the key opens it (its buttons: press=AbramPopup.wnd:ButtonChoiceN)

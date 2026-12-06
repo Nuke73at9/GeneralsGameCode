@@ -138,6 +138,10 @@ protected:
 		UnsignedInt retry;
 	};
 	std::map<ObjectID, NodeLosses> m_nodeLosses;
+	// Tiberium Project @feature (12.16) its base where its scripts stop building it (a side with a Tiberium start)
+	void commandBase();
+	UnsignedInt m_nextBaseFrame;		///< when it next looks over its base
+	UnsignedInt m_baseBusySince;		///< when its base was last being built or waiting on a request of its scripts
 	void takeNodes( const Coord3D &base, std::vector<Object *> &freeHome, std::vector<Object *> &freeAfield,
 		std::vector<Object *> &idleHome, UnsignedInt now );
 

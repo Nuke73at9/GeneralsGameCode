@@ -81,7 +81,9 @@ m_nextArmyFrame(0),
 m_nextProductionFrame(0),
 m_lastWaveFrame(0),
 m_wavesSent(0),
-m_nextPowerFrame(0)
+m_nextPowerFrame(0),
+m_nextBaseFrame(0),
+m_baseBusySince(0)
 
 {
 	m_frameLastBuildingBuilt = TheGameLogic->getFrame();
@@ -90,6 +92,8 @@ m_nextPowerFrame(0)
 	m_nextArmyFrame = TheGameLogic->getFrame() + 150 + 7 * p->getPlayerIndex();
 	m_nextProductionFrame = TheGameLogic->getFrame() + 120 + 11 * p->getPlayerIndex();
 	m_nextPowerFrame = TheGameLogic->getFrame() + 300 + 13 * p->getPlayerIndex();
+	m_nextBaseFrame = TheGameLogic->getFrame() + 200 + 17 * p->getPlayerIndex();
+	m_baseBusySince = TheGameLogic->getFrame();
 	m_lastWaveFrame = TheGameLogic->getFrame();
 }
 
@@ -972,6 +976,7 @@ void AISkirmishPlayer::update()
 	commandArmy();
 	commandProduction();
 	commandPowers();
+	commandBase();	// Tiberium Project (12.16)
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -1237,7 +1242,7 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 4;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for
+	XferVersion currentVersion = 4;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1335,6 +1340,8 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 			if( xfer->getXferMode() == XFER_LOAD )
 				m_nodeMissions[node] = mission;
 		}
+		xfer->xferUnsignedInt( &m_nextBaseFrame );
+		xfer->xferUnsignedInt( &m_baseBusySince );
 		UnsignedInt lossCount = (UnsignedInt)m_nodeLosses.size();
 		xfer->xferUnsignedInt( &lossCount );
 		if( xfer->getXferMode() == XFER_LOAD )

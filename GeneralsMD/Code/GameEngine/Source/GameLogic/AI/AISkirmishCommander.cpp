@@ -54,6 +54,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptEngine.h"
+#include "GameLogic/SidesList.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -86,6 +87,10 @@ namespace
 	const Int NODE_RETAKERS = 4;		///< sent to an enemy's (it is held, and likely guarded)
 	const Int NODE_MOST_TAKERS = 8;	///< the most sent to one node (more each time its takers die there)
 	const UnsignedInt NODE_RETRY = 60 * LOGICFRAMES_PER_SECOND;	///< after its takers die at a node, it waits this long (more each time)
+	// Tiberium Project (12.16) its base, where its scripts stop building it
+	const UnsignedInt BASE_PERIOD = 5 * LOGICFRAMES_PER_SECOND;	///< how often it looks over its base
+	const UnsignedInt BASE_STALL = 20 * LOGICFRAMES_PER_SECOND;	///< nothing begun for this long: its scripts have stalled
+	const UnsignedInt SUPERWEAPON_AFTER = 8 * 60 * LOGICFRAMES_PER_SECOND;	///< its superweapon not before this far into a match
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
 	/// without a gun: Object::isAbleToAttack alone takes a dozer for one)
@@ -1186,4 +1191,99 @@ void AISkirmishPlayer::takeNodes( const Coord3D &base, std::vector<Object *> &fr
 				(Int)candidates.size(), (UnsignedInt)node->getID(), node->getTemplate()->getName().str(), at.x, at.y,
 				wanted[w].enemy ? "an enemy's" : "nobody's" );
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) its base where its scripts stop building it. A side with a Tiberium start (C&C4's
+	Crawlers, Kane's Wrath's MCVs) plays Zero Hour's skirmish scripts, written for Zero Hour's economy: measured, the Kane's
+	Wrath sides built a command center and barracks and nothing more in five minutes, with $24000 unspent, on C&C4's
+	maps and on Zero Hour's. When nothing of its base has been begun for a while and its scripts have asked for
+	nothing it can build now, it marks the next structure of its build list for building, as a script's request (the
+	base builder then builds it): an income first, a vehicle factory, its tech, an airfield (each where it has none),
+	then the rest in the list's order, its superweapon not before eight minutes. Zero Hour's own sides are left to
+	their scripts. */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::commandBase()
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	if( now < m_nextBaseFrame || m_player == nullptr || !m_player->isPlayerActive() )
+		return;
+	m_nextBaseFrame = now + BASE_PERIOD;
+	const PlayerTemplate *side = m_player->getPlayerTemplate();
+	if( side == nullptr || side->getStartArrivalCount() == 0 )
+		return;
+
+	// its structures by kind, and whether its base is being built or waits on a request it can meet now
+	Muster muster;
+	m_player->iterateObjects( musterOne, &muster );
+	Bool busy = FALSE;
+	for( size_t i = 0; i < muster.structures.size() && !busy; ++i )
+		busy = muster.structures[i]->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION );
+	Object *anyDozer = nullptr;
+	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr && !busy; info = info->getNext() )
+	{
+		Object *bldg = TheGameLogic->findObjectByID( info->getObjectID() );
+		if( bldg != nullptr )
+		{
+			busy = bldg->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION );
+			continue;
+		}
+		if( !info->isPriorityBuild() || !info->isBuildable() )
+			continue;
+		const ThingTemplate *plan = TheThingFactory->findTemplate( info->getTemplateName() );
+		Object *dozer = plan != nullptr ? findDozer( info->getLocation() ) : nullptr;
+		if( dozer != nullptr && TheBuildAssistant->canMakeUnit( dozer, plan ) == CANMAKE_OK )
+			busy = TRUE;
+	}
+	if( busy || muster.dozers == 0 )
+	{
+		m_baseBusySince = now;
+		return;
+	}
+	if( now - m_baseBusySince < BASE_STALL )
+		return;
+
+	// the next structure: by its role where it has none of that role, else in the list's order
+	const KindOfType roles[] = { KINDOF_CASH_GENERATOR, KINDOF_FS_WARFACTORY, KINDOF_FS_STRATEGY_CENTER, KINDOF_FS_AIRFIELD };
+	const Int roleCount = (Int)( sizeof( roles ) / sizeof( roles[0] ) );
+	Bool haveRole[ 4 ] = { FALSE, FALSE, FALSE, FALSE };
+	for( size_t i = 0; i < muster.structures.size(); ++i )
+		for( Int r = 0; r < roleCount; ++r )
+			if( muster.structures[i]->isKindOf( roles[r] ) || ( r == 0 && muster.structures[i]->isKindOf( KINDOF_FS_SUPPLY_CENTER ) ) )
+				haveRole[r] = TRUE;
+	BuildListInfo *best = nullptr;
+	Int bestRank = 99;
+	const Int money = (Int)m_player->getMoney()->countMoney();
+	for( BuildListInfo *info = m_player->getBuildList(); info != nullptr; info = info->getNext() )
+	{
+		if( info->getObjectID() != INVALID_ID || !info->isBuildable() || info->isPriorityBuild() )
+			continue;
+		const ThingTemplate *plan = TheThingFactory->findTemplate( info->getTemplateName() );
+		if( plan == nullptr || !isLocationSafe( info->getLocation(), plan ) )
+			continue;
+		if( plan->isKindOf( KINDOF_FS_SUPERWEAPON ) && now < SUPERWEAPON_AFTER )
+			continue;
+		Object *dozer = findDozer( info->getLocation() );
+		if( dozer == nullptr || TheBuildAssistant->canMakeUnit( dozer, plan ) != CANMAKE_OK
+			|| money < plan->calcCostToBuild( m_player ) + RESERVE )
+			continue;
+		Int rank = roleCount;
+		for( Int r = 0; r < roleCount && rank == roleCount; ++r )
+			if( !haveRole[r] && ( plan->isKindOf( roles[r] ) || ( r == 0 && plan->isKindOf( KINDOF_FS_SUPPLY_CENTER ) ) ) )
+				rank = r;
+		if( plan->isKindOf( KINDOF_FS_SUPERWEAPON ) )
+			rank = roleCount + 1;
+		if( rank < bestRank )
+		{
+			best = info;
+			bestRank = rank;
+		}
+	}
+	if( best == nullptr )
+		return;
+	best->markPriorityBuild();
+	m_baseBusySince = now;
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI player %d's base: its scripts idle, it builds %s at %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
+			best->getTemplateName().str(), best->getLocation()->x, best->getLocation()->y );
 }
