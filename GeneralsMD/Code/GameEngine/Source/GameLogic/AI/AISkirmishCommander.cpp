@@ -260,10 +260,19 @@ namespace
 		return ( a.x - b->x ) * ( a.x - b->x ) + ( a.y - b->y ) * ( a.y - b->y );
 	}
 
-	void attackMove( const std::vector<Object *> &units, const Coord3D &to )
+	/// Tiberium Project @feature (12.16) with the stance its task wants, for a unit that has stances (Kane's Wrath's and
+	/// C&C4's; Zero Hour's have none, and keep their behaviour): an attack goes after what it meets (aggressive), a
+	/// defence or a node held goes a way and comes back (guard)
+	void attackMove( const std::vector<Object *> &units, const Coord3D &to, StanceType stance )
 	{
 		if( units.empty() )
 			return;
+		for( size_t i = 0; i < units.size(); ++i )
+		{
+			AIUpdateInterface *ai = units[i]->getAIUpdateInterface();
+			if( ai != nullptr && ai->canTakeStance( stance ) && ai->getStance() != stance )
+				ai->setStance( stance );
+		}
 		AIGroupPtr group = TheAI->createGroup();
 		if( !group )
 			return;
@@ -421,7 +430,7 @@ void AISkirmishPlayer::commandArmy()
 				(Int)defenders.size(), threat->getTemplate()->getName().str(), at.x, at.y,
 				threat->getControllingPlayer() != nullptr ? (Int)threat->getControllingPlayer()->getPlayerIndex() : -1,
 				threat->getTeam() != nullptr ? threat->getTeam()->getName().str() : "none", (Int)m_player->getRelationship( threat->getTeam() ) );
-		attackMove( defenders, at );
+		attackMove( defenders, at, STANCE_GUARD );
 		for( size_t i = 0; i < defenders.size(); ++i )
 		{
 			m_idleSince.erase( defenders[i]->getID() );
@@ -449,7 +458,7 @@ void AISkirmishPlayer::commandArmy()
 			if( TiberiumTest::isActive() )
 				TiberiumTest::log( "frame %u: AI player %d pushes on with %d units to %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
 					(Int)freeAfield.size(), to.x, to.y );
-			attackMove( freeAfield, to );
+			attackMove( freeAfield, to, STANCE_AGGRESSIVE );
 			for( size_t i = 0; i < freeAfield.size(); ++i )
 				m_idleSince.erase( freeAfield[i]->getID() );
 		}
@@ -502,7 +511,7 @@ void AISkirmishPlayer::commandArmy()
 	Coord3D to;
 	if( !nearestEnemy( m_player, enemy, base, &to ) )
 		return;
-	attackMove( freeHome, to );
+	attackMove( freeHome, to, STANCE_AGGRESSIVE );
 	for( size_t i = 0; i < freeHome.size(); ++i )
 		m_idleSince.erase( freeHome[i]->getID() );
 	m_lastWaveFrame = now;
@@ -1120,7 +1129,7 @@ void AISkirmishPlayer::takeNodes( const Coord3D &base, std::vector<Object *> &fr
 			if( ai != nullptr && ai->isIdle() && distanceSquared( *node->getPosition(), unit->getPosition() ) > radius * radius * 0.49f )
 			{
 				std::vector<Object *> one( 1, unit );
-				attackMove( one, *node->getPosition() );
+				attackMove( one, *node->getPosition(), STANCE_GUARD );
 			}
 		}
 		++it;
@@ -1177,7 +1186,7 @@ void AISkirmishPlayer::takeNodes( const Coord3D &base, std::vector<Object *> &fr
 			m_idleSince.erase( candidates[c]->getID() );
 		}
 		m_nodeMissions[ node->getID() ] = mission;
-		attackMove( candidates, at );
+		attackMove( candidates, at, STANCE_GUARD );
 		for( Int p = 0; p < 3; ++p )
 		{
 			std::vector<Object *> kept;
