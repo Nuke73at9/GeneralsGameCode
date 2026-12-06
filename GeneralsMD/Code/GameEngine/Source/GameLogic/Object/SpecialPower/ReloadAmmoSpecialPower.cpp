@@ -24,6 +24,7 @@
 
 #include "Common/Xfer.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Weapon.h"
 #include "GameLogic/Module/ReloadAmmoSpecialPower.h"
 
 //-------------------------------------------------------------------------------------------------
@@ -43,7 +44,43 @@ void ReloadAmmoSpecialPower::doSpecialPower( UnsignedInt commandOptions )
 	if( obj->isDisabled() || !isReady() )
 		return;
 	SpecialPowerModule::doSpecialPower( commandOptions );
-	obj->reloadAllAmmo( TRUE );
+	// Tiberium Project @bugfix (12.02) over SAGE's WeaponReloadTime (C&C4's 1 s), the TriggeringWeapon alone if named; at
+	// once without either, as before
+	const ReloadAmmoSpecialPowerModuleData *data = getReloadAmmoSpecialPowerModuleData();
+	if( data->m_weaponReloadTime == 0 && data->m_triggeringWeapon.isEmpty() )
+	{
+		obj->reloadAllAmmo( TRUE );
+		return;
+	}
+	for( Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT; ++slot )
+	{
+		Weapon *weapon = obj->getWeaponInWeaponSlot( (WeaponSlotType)slot );
+		if( reloads( weapon ) )
+			weapon->reloadIn( obj, data->m_weaponReloadTime );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) the weapons the power reloads: its TriggeringWeapon, else any with a clip
+Bool ReloadAmmoSpecialPower::reloads( const Weapon *weapon ) const
+{
+	if( weapon == nullptr || weapon->getClipSize() <= 0 )
+		return FALSE;
+	const AsciiString &only = getReloadAmmoSpecialPowerModuleData()->m_triggeringWeapon;
+	return only.isEmpty() || weapon->getName() == only;
+}
+
+//-------------------------------------------------------------------------------------------------
+void ReloadAmmoSpecialPowerModuleData::buildFieldParse( MultiIniFieldParse& p )
+{
+	SpecialPowerModuleData::buildFieldParse( p );
+	static const FieldParse dataFieldParse[] =
+	{
+		{ "WeaponReloadTime",	INI::parseDurationUnsignedInt,	nullptr, offsetof( ReloadAmmoSpecialPowerModuleData, m_weaponReloadTime ) },
+		{ "TriggeringWeapon",	INI::parseAsciiString,					nullptr, offsetof( ReloadAmmoSpecialPowerModuleData, m_triggeringWeapon ) },
+		{ nullptr, nullptr, nullptr, 0 }
+	};
+	p.add( dataFieldParse );
 }
 
 //-------------------------------------------------------------------------------------------------

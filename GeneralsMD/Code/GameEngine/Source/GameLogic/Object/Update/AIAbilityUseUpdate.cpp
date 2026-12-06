@@ -38,6 +38,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
+#include "GameLogic/Module/ReloadAmmoSpecialPower.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StoredResourceUpdate.h"
 #include "GameLogic/Module/ToggleAbilityUpdate.h"
@@ -232,18 +233,58 @@ static Bool enemyWithin( const Object *me, Real reach, Int mask )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Tiberium Project @feature (12.02) MANUAL_RELOAD: a weapon of the unit's reloading its clip, or (calm) one whose clip is
-	not full */
-static Bool wantsReload( const Object *me, Bool calm )
+/** Tiberium Project @feature (12.02) the unit's ReloadAmmoSpecialPower for that power, if it has one */
+static const ReloadAmmoSpecialPower *findReload( const Object *me, const SpecialPowerTemplate *power )
 {
+	static const NameKeyType key = NAMEKEY( "ReloadAmmoSpecialPower" );
+	for( BehaviorModule **m = me->getBehaviorModules(); *m != nullptr; ++m )
+	{
+		if( (*m)->getModuleNameKey() != key )
+			continue;
+		const ReloadAmmoSpecialPower *reload = static_cast<const ReloadAmmoSpecialPower *>( *m );
+		if( reload->getSpecialPowerTemplate() == power )
+			return reload;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) (the test's log) the unit's clips: the rounds in each, and when it fires next */
+static AsciiString clipsOf( const Object *me )
+{
+	AsciiString all;
 	for( Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT; ++slot )
 	{
 		const Weapon *weapon = me->getWeaponInWeaponSlot( (WeaponSlotType)slot );
 		if( weapon == nullptr || weapon->getClipSize() <= 0 )
 			continue;
-		if( weapon->getStatus() == RELOADING_CLIP )
-			return TRUE;
-		if( calm && (Int)weapon->getRemainingAmmo() < weapon->getClipSize() )
+		AsciiString one;
+		one.format( " %c %d/%d to fire at %u", 'A' + slot, (Int)weapon->getRemainingAmmo(), weapon->getClipSize(),
+			weapon->getPossibleNextShotFrame() );
+		all.concat( one );
+	}
+	return all;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) MANUAL_RELOAD: a clip the power reloads (its TriggeringWeapon's, else any) that is
+	reloading slower than the power would, or out of rounds, or (out of a fight) not full */
+static Bool wantsReload( const Object *me, Bool calm, const ReloadAmmoSpecialPower *reload )
+{
+	const UnsignedInt now = TheGameLogic->getFrame();
+	for( Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT; ++slot )
+	{
+		const Weapon *weapon = me->getWeaponInWeaponSlot( (WeaponSlotType)slot );
+		if( weapon == nullptr || weapon->getClipSize() <= 0 || ( reload != nullptr && !reload->reloads( weapon ) ) )
+			continue;
+		const WeaponStatus status = weapon->getStatus();
+		if( status == RELOADING_CLIP )
+		{
+			// (a reload due no later than the power's would be is left to finish)
+			if( reload == nullptr || weapon->getPossibleNextShotFrame() > now + reload->getWeaponReloadTime() )
+				return TRUE;
+		}
+		else if( status == OUT_OF_AMMO || ( calm && (Int)weapon->getRemainingAmmo() < weapon->getClipSize() ) )
 			return TRUE;
 	}
 	return FALSE;
@@ -552,10 +593,19 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				break;
 			}
 			case AI_ABILITY_MANUAL_RELOAD:
-				// Tiberium Project @feature (12.02) a clip being reloaded, or (out of a fight) one not full: at once
-				if( wantsReload( me, calm ) )
-					module->doSpecialPower( 0 );
+			{
+				// Tiberium Project @feature (12.02) a clip the power reloads, reloading slower than it would, out of rounds, or
+				// (out of a fight) not full
+				const ReloadAmmoSpecialPower *reload = findReload( me, power.power );
+				if( !wantsReload( me, calm, reload ) )
+					break;
+				const AsciiString before = TiberiumTest::isActive() ? clipsOf( me ) : AsciiString::TheEmptyString;
+				module->doSpecialPower( 0 );
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s reloads%s (from%s)", now, (Int)owner->getPlayerIndex(),
+						me->getTemplate()->getName().str(), clipsOf( me ).str(), before.str() );
 				break;
+			}
 			case AI_ABILITY_BURROW:
 			{
 				// Tiberium Project @feature (12.02) under the ground while it waits out of a fight; back up once an enemy its

@@ -3232,6 +3232,36 @@ void Weapon::rebuildScatterTargets()
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature the clip reloaded over a given time (C&C4's manual reload: SAGE's WeaponReloadTime in place of
+// ClipReloadTime); its rounds back at once, as Zero Hour's reload has them, the weapon firing again when the time is up
+void Weapon::reloadIn(const Object *sourceObj, UnsignedInt frames)
+{
+	const Int clip = m_template->getClipSize();
+	if (clip <= 0 || (m_ammoInClip >= (UnsignedInt)clip && m_status != RELOADING_CLIP))
+		return;
+	const UnsignedInt now = TheGameLogic->getFrame();
+	const UnsignedInt until = now + frames;
+	if (m_status == RELOADING_CLIP && m_whenWeCanFireAgain <= until)
+		return;	// (due sooner already)
+	m_ammoInClip = clip;
+	m_status = RELOADING_CLIP;
+	m_whenLastReloadStarted = now;
+	m_whenWeCanFireAgain = until;
+	if (sourceObj->isReloadTimeShared())
+	{
+		for (Int wt = 0; wt < WEAPONSLOT_COUNT; wt++)
+		{
+			Weapon *weapon = sourceObj->getWeaponInWeaponSlot((WeaponSlotType)wt);
+			if (weapon)
+			{
+				weapon->setPossibleNextShotFrame(m_whenWeCanFireAgain);
+				weapon->setStatus(RELOADING_CLIP);
+			}
+		}
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, Bool loadInstantly)
 {
 	if (m_template->getClipSize() > 0 &&

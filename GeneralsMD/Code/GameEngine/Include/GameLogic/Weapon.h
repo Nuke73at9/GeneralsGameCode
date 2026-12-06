@@ -859,6 +859,9 @@ public:
 	*/
 	void loadAmmoNow(const Object *source);
 	void reloadAmmo(const Object *source);
+	/// Tiberium Project @feature its clip reloaded over this many frames, not its ClipReloadTime (SAGE's ReloadSpecialPower
+	/// WeaponReloadTime: C&C4's manual reload); a full clip, or a reload already due sooner, is left as it is
+	void reloadIn(const Object *sourceObj, UnsignedInt frames);
 
 	WeaponStatus getStatus() const;
 

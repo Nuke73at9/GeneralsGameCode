@@ -35,7 +35,8 @@
 // Tiberium Project @feature (12.02) C&C4's other hints: SPEED_BOOST (a sprint, the Flame Tank's trail of flame: C&C4
 // uses them as its units pull back) as the skirmish AI sends the unit back from a fight (fallBack: a fight it is
 // losing, or its injured to what mends them), a toggle switched back once the unit stops or fights; MANUAL_RELOAD as a
-// weapon of the unit's reloads its clip, or out of a fight with a clip not full; BURROW (C&C4's TOGGLE_UNIT_BURROW: Nod's
+// clip the power reloads (its TriggeringWeapon's, else any) is reloading slower than the power would, is out of rounds,
+// or out of a fight is not full; BURROW (C&C4's TOGGLE_UNIT_BURROW: Nod's
 // burrowing vehicles) under the ground while the unit waits out of a fight, back up once an enemy its weapons can hit
 // comes within their reach. TOGGLE's Reach (a unit with no weapons of its own: the Aftershock's Tiberium cloud) has an
 // enemy within that distance count as a fight. A toggle's state is read from the unit (a toggle that turns itself back,
@@ -73,7 +74,7 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_SUPER_WEAPON,	///< Tiberium Project @feature the spot worth most among its enemies' things
 	AI_ABILITY_MINEFIELD,		///< Tiberium Project @feature (12.16) mines laid where an enemy comes
 	AI_ABILITY_SPEED_BOOST,		///< Tiberium Project @feature (12.02) as it is sent back from a fight
-	AI_ABILITY_MANUAL_RELOAD,	///< Tiberium Project @feature (12.02) a clip reloaded at once
+	AI_ABILITY_MANUAL_RELOAD,	///< Tiberium Project @feature (12.02) a clip reloaded sooner than it would be
 	AI_ABILITY_BURROW,			///< Tiberium Project @feature (12.02) under the ground while it waits, up to fight
 	AI_ABILITY_AREA,				///< Tiberium Project @feature (12.02) where most of those it is for are, for a unit with no weapons
 	AI_ABILITY_HEURISTIC_COUNT
