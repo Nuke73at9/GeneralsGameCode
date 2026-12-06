@@ -916,7 +916,10 @@ void GameEngine::init()
 						GameSlot ai;
 						ai.setState((SlotState)(SLOT_EASY_AI + TiberiumTest::getAILevel()));	// -testAI
 						ai.setColor(numColors > 0 ? s % numColors : s);
-						ai.setPlayerTemplate(sideNum);
+						// (-testAISides: each computer player's own side, in turn)
+						const char *aiSide = TiberiumTest::getAISide( s - 1 );
+						const Int aiSideNum = aiSide != nullptr ? ThePlayerTemplateStore->getTemplateNumByName( AsciiString( aiSide ) ) : -1;
+						ai.setPlayerTemplate(aiSideNum >= 0 ? aiSideNum : sideNum);
 						ai.setStartPos(-1);
 						ai.setTeamNumber(teams > 0 ? ( s < teams ? 0 : 1 ) : -1);
 						TheSkirmishGameInfo->setSlot(s, ai);

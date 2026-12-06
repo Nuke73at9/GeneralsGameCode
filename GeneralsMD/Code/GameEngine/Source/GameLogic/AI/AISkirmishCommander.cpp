@@ -57,6 +57,7 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/ReplaceSelfUpdate.h"
@@ -79,6 +80,12 @@ namespace
 	const Real DEFENDERS = 2500.0f;	///< the idle units this near its base can come to defend it ...
 	const Real NEAR_THREAT = 1200.0f;	///< ... those this near the danger (else the nearest four)
 	const Int RESERVE = 300;			///< money its own building leaves for its scripts' teams
+	// Tiberium Project (12.16) the control nodes (C&C4's hubs and Uplink Towers): taken by standing by them
+	const UnsignedInt NODE_GIVE_UP = 120 * LOGICFRAMES_PER_SECOND;	///< takers who have not taken their node by now come home
+	const Int NODE_TAKERS = 2;			///< sent to a node nobody holds
+	const Int NODE_RETAKERS = 4;		///< sent to an enemy's (it is held, and likely guarded)
+	const Int NODE_MOST_TAKERS = 8;	///< the most sent to one node (more each time its takers die there)
+	const UnsignedInt NODE_RETRY = 60 * LOGICFRAMES_PER_SECOND;	///< after its takers die at a node, it waits this long (more each time)
 
 	/// an enemy that is a danger: what has a weapon and can fire it (not a builder, a harvester, or a building
 	/// without a gun: Object::isAbleToAttack alone takes a dozer for one)
@@ -363,6 +370,9 @@ void AISkirmishPlayer::commandArmy()
 		else
 			++it;
 	}
+
+	// the control nodes: its takers kept at their nodes, and new takers sent (they are no longer free for the rest)
+	takeNodes( base, freeHome, freeAfield, idleHome, now );
 
 	// defend: an enemy that is a danger at one of its buildings
 	// (enemies only: rejecting allies, the neutral and its own, as isLocationSafe does; the filter matches its own
@@ -1024,5 +1034,156 @@ void AISkirmishPlayer::commandPowers()
 			TiberiumTest::log( "frame %u: AI player %d uses %s from %s at %.0f %.0f ($%d before, %d points)", now, (Int)m_player->getPlayerIndex(),
 				power->getName().str(), source->getTemplate()->getName().str(), pos.x, pos.y, money, (Int)m_player->getSupportPoints() );
 		break;	// (one a look)
+	}
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.16) the control nodes (C&C4's hubs and Uplink Towers, TiberiumZoneNodeUpdate): a
+	node nobody holds or an enemy holds is taken by standing by it, so the AI sends a few of its free units to the
+	nearest such nodes, more to an enemy's, and keeps them there until the node is its own or an ally's (its takers are
+	then free again), they are gone, or they have not taken it in two minutes. How many nodes at once grows with the
+	difficulty. A held node is one of its buildings, so its defence (commandArmy) answers an enemy at it. */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::takeNodes( const Coord3D &base, std::vector<Object *> &freeHome, std::vector<Object *> &freeAfield,
+	std::vector<Object *> &idleHome, UnsignedInt now )
+{
+	// the nodes, in the object list's order (the same on every machine)
+	std::vector<Object *> nodes;
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+		if( !obj->isEffectivelyDead() && TiberiumZoneNodeUpdate::isNode( obj ) )
+			nodes.push_back( obj );
+
+	// a node it (or an ally) holds needs no taking; one that nobody or an enemy holds does
+	struct Wanted { Object *node; Bool enemy; };
+	std::vector<Wanted> wanted;
+	for( size_t i = 0; i < nodes.size(); ++i )
+	{
+		const Player *holder = nodes[i]->getControllingPlayer();
+		const Bool nobody = holder == nullptr || holder == ThePlayerList->getNeutralPlayer() || !holder->isPlayableSide();
+		if( !nobody && ( holder == m_player || m_player->getRelationship( holder->getDefaultTeam() ) == ALLIES ) )
+			continue;
+		if( !nobody && m_player->getRelationship( holder->getDefaultTeam() ) != ENEMIES )
+			continue;
+		Wanted w;
+		w.node = nodes[i];
+		w.enemy = !nobody;
+		wanted.push_back( w );
+	}
+
+	// the takers under way: their node still wanted, they alive, and not out of time
+	std::set<ObjectID> busy;
+	for( std::map<ObjectID, NodeMission>::iterator it = m_nodeMissions.begin(); it != m_nodeMissions.end(); )
+	{
+		Object *node = TheGameLogic->findObjectByID( it->first );
+		Bool still = FALSE;
+		for( size_t w = 0; w < wanted.size() && !still; ++w )
+			still = wanted[w].node == node;
+		std::vector<ObjectID> alive;
+		for( size_t u = 0; u < it->second.units.size(); ++u )
+		{
+			Object *unit = TheGameLogic->findObjectByID( it->second.units[u] );
+			if( unit != nullptr && !unit->isEffectivelyDead() && unit->getControllingPlayer() == m_player )
+				alive.push_back( unit->getID() );
+		}
+		it->second.units.swap( alive );
+		const Bool timedOut = now - it->second.started >= NODE_GIVE_UP;
+		if( !still || it->second.units.empty() || timedOut )
+		{
+			// (takers that died there: that node waits, and gets more next time; one taken: it starts afresh)
+			if( it->second.units.empty() && still )
+			{
+				NodeLosses &losses = m_nodeLosses[ it->first ];
+				losses.count = min( losses.count + 1, 3 );
+				losses.retry = now + NODE_RETRY * losses.count;
+			}
+			else if( !still )
+				m_nodeLosses.erase( it->first );
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d's takers of node %u: %s", now, (Int)m_player->getPlayerIndex(), (UnsignedInt)it->first,
+					node == nullptr ? "the node is gone" : !still ? "it is held now" : it->second.units.empty() ? "all lost" : "out of time" );
+			m_nodeMissions.erase( it++ );
+			continue;
+		}
+		for( size_t u = 0; u < it->second.units.size(); ++u )
+			busy.insert( it->second.units[u] );
+		// (a taker that stopped short of its node, its attack-move over, goes on to it)
+		const Real radius = TiberiumZoneNodeUpdate::getCaptureRadius( node );
+		for( size_t u = 0; u < it->second.units.size(); ++u )
+		{
+			Object *unit = TheGameLogic->findObjectByID( it->second.units[u] );
+			AIUpdateInterface *ai = unit->getAIUpdateInterface();
+			if( ai != nullptr && ai->isIdle() && distanceSquared( *node->getPosition(), unit->getPosition() ) > radius * radius * 0.49f )
+			{
+				std::vector<Object *> one( 1, unit );
+				attackMove( one, *node->getPosition() );
+			}
+		}
+		++it;
+	}
+
+	// its takers are no longer free for its waves, pushes or defence
+	std::vector<Object *> *pools[] = { &freeHome, &freeAfield, &idleHome };
+	for( Int p = 0; p < 3; ++p )
+	{
+		std::vector<Object *> kept;
+		for( size_t i = 0; i < pools[p]->size(); ++i )
+			if( busy.count( (*pools[p])[i]->getID() ) == 0 )
+				kept.push_back( (*pools[p])[i] );
+		pools[p]->swap( kept );
+	}
+
+	// new takers: the wanted nodes nearest its base first, a few at once by its difficulty
+	const GameDifficulty difficulty = getAIDifficulty();
+	const Int most = difficulty == DIFFICULTY_EASY ? 1 : difficulty == DIFFICULTY_HARD ? 3 : 2;
+	std::sort( wanted.begin(), wanted.end(), [&base]( const Wanted &a, const Wanted &b )
+		{
+			const Real da = distanceSquared( base, a.node->getPosition() ), db = distanceSquared( base, b.node->getPosition() );
+			return da != db ? da < db : a.node->getID() < b.node->getID();
+		} );
+	for( size_t w = 0; w < wanted.size() && (Int)m_nodeMissions.size() < most; ++w )
+	{
+		Object *node = wanted[w].node;
+		if( m_nodeMissions.count( node->getID() ) > 0 )
+			continue;
+		std::map<ObjectID, NodeLosses>::const_iterator lost = m_nodeLosses.find( node->getID() );
+		if( lost != m_nodeLosses.end() && now < lost->second.retry )
+			continue;
+		const Int needed = min( NODE_MOST_TAKERS, ( wanted[w].enemy ? NODE_RETAKERS : NODE_TAKERS )
+			+ 2 * ( lost != m_nodeLosses.end() ? lost->second.count : 0 ) );
+		// its free units nearest the node (at home first: those afield are pushing on), ties by id
+		std::vector<Object *> candidates = freeHome;
+		candidates.insert( candidates.end(), freeAfield.begin(), freeAfield.end() );
+		if( (Int)candidates.size() < needed )
+			break;
+		const Coord3D at = *node->getPosition();
+		std::sort( candidates.begin(), candidates.end(), [&at]( Object *a, Object *b )
+			{
+				const Real da = distanceSquared( at, a->getPosition() ), db = distanceSquared( at, b->getPosition() );
+				return da != db ? da < db : a->getID() < b->getID();
+			} );
+		candidates.resize( needed );
+		NodeMission mission;
+		mission.started = now;
+		std::set<ObjectID> taken;
+		for( size_t c = 0; c < candidates.size(); ++c )
+		{
+			mission.units.push_back( candidates[c]->getID() );
+			taken.insert( candidates[c]->getID() );
+			m_idleSince.erase( candidates[c]->getID() );
+		}
+		m_nodeMissions[ node->getID() ] = mission;
+		attackMove( candidates, at );
+		for( Int p = 0; p < 3; ++p )
+		{
+			std::vector<Object *> kept;
+			for( size_t i = 0; i < pools[p]->size(); ++i )
+				if( taken.count( (*pools[p])[i]->getID() ) == 0 )
+					kept.push_back( (*pools[p])[i] );
+			pools[p]->swap( kept );
+		}
+		if( TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: AI player %d sends %d units to take node %u (%s) at %.0f %.0f, %s", now, (Int)m_player->getPlayerIndex(),
+				(Int)candidates.size(), (UnsignedInt)node->getID(), node->getTemplate()->getName().str(), at.x, at.y,
+				wanted[w].enemy ? "an enemy's" : "nobody's" );
 	}
 }

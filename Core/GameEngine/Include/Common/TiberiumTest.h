@@ -79,6 +79,10 @@ public:
 	static Int getTeams();
 	static void setAILevel( Int level );	///< Tiberium Project @feature -testAI 2: the -testSide skirmish's AIs easy (0), medium (1) or hard (2)
 	static Int getAILevel();
+	/// Tiberium Project @feature (the test, 12.16) -testAISides A,B,...: the -testSide skirmish's computer players' sides, in
+	/// turn (the local player's side without it); the N-th computer player's, or null
+	static void setAISides( const char *sides );
+	static const char *getAISide( Int n );
 	static void setReveal( Bool reveal );	///< reveal the map to the local player at the start (changes the logic's state: not with -testCRC)
 	static void setNoDraw( Bool noDraw );	///< -testNoDraw: the game is not drawn after its first frame (the logic only, as fast as it goes: AI test runs)
 	static Bool isNoDraw();

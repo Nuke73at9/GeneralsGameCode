@@ -547,6 +547,20 @@ Int TiberiumTest::getTeams() { return s_teams; }
 static Int s_aiLevel = 0;
 void TiberiumTest::setAILevel( Int level ) { if ( level >= 0 && level <= 2 ) s_aiLevel = level; }
 Int TiberiumTest::getAILevel() { return s_aiLevel; }
+static std::vector<std::string> s_aiSides;
+void TiberiumTest::setAISides( const char *sides )
+{
+	s_aiSides.clear();
+	for ( const char *p = sides; p != nullptr && *p != '\0'; )
+	{
+		const char *comma = strchr( p, ',' );
+		const std::string one = comma != nullptr ? std::string( p, comma - p ) : std::string( p );
+		if ( !one.empty() )
+			s_aiSides.push_back( one );
+		p = comma != nullptr ? comma + 1 : nullptr;
+	}
+}
+const char *TiberiumTest::getAISide( Int n ) { return s_aiSides.empty() || n < 0 ? nullptr : s_aiSides[ n % s_aiSides.size() ].c_str(); }
 void TiberiumTest::setReveal( Bool reveal ) { s_reveal = reveal; if ( reveal ) s_active = TRUE; }
 static Bool s_noDraw = FALSE;
 void TiberiumTest::setNoDraw( Bool noDraw ) { s_noDraw = noDraw; if ( noDraw ) s_active = TRUE; }
@@ -4251,6 +4265,58 @@ void TiberiumTest::update()
 				log( "frame %d: ui: player %d (%s, %s) $%u, base at %.0f %.0f, %d units (%d away), %d objects:%s", (int)s_frame, (int)n,
 					playerName.str(), player->getPlayerType() == PLAYER_COMPUTER ? "AI" : "human",
 					player->getMoney()->countMoney(), bx, by, (int)tally.units.size(), away, (int)tally.total, all.c_str() );
+#if RTS_ZEROHOUR
+				if ( player->getPlayerType() != PLAYER_COMPUTER )
+					continue;
+				// Tiberium Project @feature (the test, 12.16) what a computer player does with the port's systems: its upgrades
+				// (the player's, and the objects' with how many have each), its units' stances, its power and command points,
+				// and its score keeper's units and buildings built, lost and destroyed
+				struct Systems { std::map<std::string, Int> objectUpgrades; Int stances[ 5 ];
+					static void each( Object *obj, void *data )
+				{
+					Systems *me = (Systems *)data;
+					if ( obj->isEffectivelyDead() )
+						return;
+					for ( const UpgradeTemplate *u = TheUpgradeCenter->firstUpgradeTemplate(); u != nullptr; u = u->friend_getNext() )
+						if ( u->getUpgradeType() != UPGRADE_TYPE_PLAYER && obj->hasUpgrade( u ) )
+							++me->objectUpgrades[ u->getUpgradeName().str() ];
+					const AIUpdateInterface *ai = obj->getAIUpdateInterface();
+					if ( ai != nullptr && ai->hasStances() && ai->getStance() > STANCE_NONE && ai->getStance() < STANCE_COUNT )
+						++me->stances[ (Int)ai->getStance() ];
+				} };
+				Systems systems;
+				for ( Int k = 0; k < 5; ++k )
+					systems.stances[ k ] = 0;
+				if ( TheUpgradeCenter != nullptr )
+					player->iterateObjects( Systems::each, &systems );
+				std::string upgrades;
+				Int playerUpgrades = 0;
+				for ( const UpgradeTemplate *u = TheUpgradeCenter != nullptr ? TheUpgradeCenter->firstUpgradeTemplate() : nullptr; u != nullptr; u = u->friend_getNext() )
+				{
+					if ( u->getUpgradeType() != UPGRADE_TYPE_PLAYER || !player->hasUpgradeComplete( u ) )
+						continue;
+					++playerUpgrades;
+					upgrades += " ";
+					upgrades += u->getUpgradeName().str();
+				}
+				std::string objectUpgrades;
+				for ( std::map<std::string, Int>::const_iterator it = systems.objectUpgrades.begin(); it != systems.objectUpgrades.end(); ++it )
+				{
+					char one[ 160 ];
+					snprintf( one, sizeof( one ), " %s x%d", it->first.c_str(), (int)it->second );
+					objectUpgrades += one;
+				}
+				ScoreKeeper *score = player->getScoreKeeper();
+				log( "frame %d: ui: player %d's systems: power %d made, %d used; command points %d of %d; units built %d, lost %d, "
+					"destroyed %d; buildings built %d, lost %d, destroyed %d; stances aggressive %d, guard %d, hold position %d, hold fire %d; "
+					"%d player upgrades:%s; object upgrades:%s", (int)s_frame, (int)n,
+					(int)player->getEnergy()->getProduction(), (int)player->getEnergy()->getConsumption(),
+					player->hasCommandPoints() ? (int)player->getCommandPointsUsed() : -1, player->hasCommandPoints() ? (int)player->getCommandPointCap() : -1,
+					(int)score->getTotalUnitsBuilt(), (int)score->getTotalUnitsLost(), (int)score->getTotalUnitsDestroyed(),
+					(int)score->getTotalBuildingsBuilt(), (int)score->getTotalBuildingsLost(), (int)score->getTotalBuildingsDestroyed(),
+					systems.stances[ 0 ], systems.stances[ 1 ], systems.stances[ 2 ], systems.stances[ 3 ],
+					playerUpgrades, upgrades.empty() ? " none" : upgrades.c_str(), objectUpgrades.empty() ? " none" : objectUpgrades.c_str() );
+#endif
 			}
 		}
 #if RTS_ZEROHOUR

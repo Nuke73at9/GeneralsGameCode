@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/GameAudio.h"
+#include "Common/TiberiumTest.h"
 #include "Common/GameUtility.h"
 #include "Common/GlobalData.h"
 #include "Common/INI.h"
@@ -614,6 +615,12 @@ void SpecialPowerModule::markSpecialPowerTriggered( const Coord3D *location )
 //-------------------------------------------------------------------------------------------------
 void SpecialPowerModule::aboutToDoSpecialPower( const Coord3D *location )
 {
+	// Tiberium Project @feature (the test, 12.16) each power used, by whom (an AI's use of its abilities)
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: power %s used by player %d's %s", TheGameLogic->getFrame(),
+			getSpecialPowerModuleData()->m_specialPowerTemplate->getName().str(),
+			(Int)getObject()->getControllingPlayer()->getPlayerIndex(), getObject()->getTemplate()->getName().str() );
+
 	// Tell the scripting engine!
 	TheScriptEngine->notifyOfTriggeredSpecialPower(
 		getObject()->getControllingPlayer()->getPlayerIndex(),

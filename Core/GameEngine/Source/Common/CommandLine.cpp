@@ -980,6 +980,14 @@ Int parseTestAI(char *args[], int num)
 	return 2;
 }
 
+// Tiberium Project @feature (the test, 12.16) -testAISides A,B,...: the -testSide skirmish's computer players' sides, in turn
+Int parseTestAISides(char *args[], int num)
+{
+	if (num > 1)
+		TiberiumTest::setAISides(args[1]);
+	return 2;
+}
+
 // Tiberium Project @feature -testUI "frame:action[=arg];...": the command bar, as a player uses it
 Int parseTestUI(char *args[], int num)
 {
@@ -1442,6 +1450,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testPlayers", parseTestPlayers },
 	{ "-testTeams", parseTestTeams },
 	{ "-testAI", parseTestAI },
+	{ "-testAISides", parseTestAISides },
 	{ "-testBase", parseTestBase },
 	{ "-testReveal", parseTestReveal },
 	{ "-testNoDraw", parseTestNoDraw },

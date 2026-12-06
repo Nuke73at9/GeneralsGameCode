@@ -28,6 +28,7 @@
 #include "Common/GlobalData.h"
 #include "Common/Money.h"
 #include "Common/Player.h"
+#include "Common/TiberiumTest.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Upgrade.h"
 #include "Common/Xfer.h"
@@ -317,6 +318,11 @@ Bool SquadReinforceUpdate::bringSoldiers( Object *squad, SquadUpdate *su )
 		note( su, broke ? REINFORCE_HELD_FUNDS : REINFORCE_WORKING );
 		return FALSE;
 	}
+	// Tiberium Project @feature (the test, 12.16) each refill, by whom (an AI's use of it)
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: refill: player %d's %s gets %d soldiers at its %s (%d of %d)", TheGameLogic->getFrame(),
+			payer != nullptr ? (Int)payer->getPlayerIndex() : -1, squad->getTemplate()->getName().str(), made,
+			getObject()->getTemplate()->getName().str(), su->getStrength(), su->getCapacity() );
 	if( su->getStrength() >= su->getCapacity() )
 	{
 		// full again: the squad says so as a new one does, and the structure's sound

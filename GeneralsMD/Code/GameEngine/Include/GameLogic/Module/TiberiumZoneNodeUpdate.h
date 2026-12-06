@@ -82,6 +82,8 @@ public:
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
 	static Bool isNode( const Object *obj );
+	/// Tiberium Project (12.16) how near a unit must stand to take it (0 for what is not a node): the AI's takers
+	static Real getCaptureRadius( const Object *obj );
 	/// a node's taking, for drawing: who is taking it (or bringing it back to nobody's) and how far (0 to 1)
 	static Bool getCapture( const Object *obj, Int *playerIndex, Real *fraction, Bool *decapturing );
 	/// the side a player's node shows (its light, C&C4's capture bar): -1 nobody's, 0 GDI's, 1 Nod's (Zero Hour's China's

@@ -1237,7 +1237,7 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 3;	// Tiberium Project: 2 its command of its army and factories, 3 its powers
+	XferVersion currentVersion = 4;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1306,6 +1306,59 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 	}
 	if( version >= 3 )
 		xfer->xferUnsignedInt( &m_nextPowerFrame );
+	// Tiberium Project (12.16) the control nodes it goes for, and their takers
+	if( version >= 4 )
+	{
+		UnsignedInt count = (UnsignedInt)m_nodeMissions.size();
+		xfer->xferUnsignedInt( &count );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_nodeMissions.clear();
+		std::map<ObjectID, NodeMission>::iterator it = m_nodeMissions.begin();
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			ObjectID node = INVALID_ID;
+			NodeMission mission;
+			if( xfer->getXferMode() != XFER_LOAD )
+			{
+				node = it->first;
+				mission = it->second;
+				++it;
+			}
+			xfer->xferObjectID( &node );
+			xfer->xferUnsignedInt( &mission.started );
+			UnsignedInt units = (UnsignedInt)mission.units.size();
+			xfer->xferUnsignedInt( &units );
+			if( xfer->getXferMode() == XFER_LOAD )
+				mission.units.resize( units );
+			for( UnsignedInt u = 0; u < units; ++u )
+				xfer->xferObjectID( &mission.units[u] );
+			if( xfer->getXferMode() == XFER_LOAD )
+				m_nodeMissions[node] = mission;
+		}
+		UnsignedInt lossCount = (UnsignedInt)m_nodeLosses.size();
+		xfer->xferUnsignedInt( &lossCount );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_nodeLosses.clear();
+		std::map<ObjectID, NodeLosses>::iterator lt = m_nodeLosses.begin();
+		for( UnsignedInt i = 0; i < lossCount; ++i )
+		{
+			ObjectID node = INVALID_ID;
+			NodeLosses losses;
+			losses.count = 0;
+			losses.retry = 0;
+			if( xfer->getXferMode() != XFER_LOAD )
+			{
+				node = lt->first;
+				losses = lt->second;
+				++lt;
+			}
+			xfer->xferObjectID( &node );
+			xfer->xferInt( &losses.count );
+			xfer->xferUnsignedInt( &losses.retry );
+			if( xfer->getXferMode() == XFER_LOAD )
+				m_nodeLosses[node] = losses;
+		}
+	}
 
 }
 

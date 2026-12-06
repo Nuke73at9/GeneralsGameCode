@@ -26,6 +26,7 @@
 
 #include "Common/NameKeyGenerator.h"
 #include "Common/Player.h"
+#include "Common/TiberiumTest.h"
 #include "Common/GameUtility.h"	// Tiberium Project (14.03)
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
@@ -148,6 +149,13 @@ TiberiumZoneNodeUpdate::~TiberiumZoneNodeUpdate()
 Bool TiberiumZoneNodeUpdate::isNode( const Object *obj )
 {
 	return obj != nullptr && obj->findUpdateModule( nodeKey() ) != nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real TiberiumZoneNodeUpdate::getCaptureRadius( const Object *obj )
+{
+	const TiberiumZoneNodeUpdate *node = obj != nullptr ? (const TiberiumZoneNodeUpdate *)obj->findUpdateModule( nodeKey() ) : nullptr;
+	return node != nullptr ? node->getTiberiumZoneNodeUpdateModuleData()->m_captureRadius : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -383,6 +391,10 @@ UpdateSleepTime TiberiumZoneNodeUpdate::update()
 			// ControlPointLost: ControlNodeLost)
 			if( isSeenAsOurs( holder ) )
 				TheEva->setShouldPlay( EVA_ControlNodeLost );
+			// Tiberium Project @feature (the test, 12.16) who takes and loses the nodes (an AI's use of them)
+			if( TiberiumTest::isActive() && holder != nullptr )
+				TiberiumTest::log( "frame %u: node %s at %.0f %.0f: player %d's, now nobody's", TheGameLogic->getFrame(),
+					me->getTemplate()->getName().str(), me->getPosition()->x, me->getPosition()->y, (Int)holder->getPlayerIndex() );
 			me->setTeam( ThePlayerList->getNeutralPlayer()->getDefaultTeam() );
 		}
 		else
@@ -396,6 +408,9 @@ UpdateSleepTime TiberiumZoneNodeUpdate::update()
 			// ControlPointCaptured: ControlNodeGained)
 			if( isSeenAsOurs( taker ) )
 				TheEva->setShouldPlay( EVA_ControlNodeGained );
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: node %s at %.0f %.0f: taken by player %d", TheGameLogic->getFrame(),
+					me->getTemplate()->getName().str(), me->getPosition()->x, me->getPosition()->y, (Int)taker->getPlayerIndex() );
 			me->setTeam( taker->getDefaultTeam() );
 			m_capturer = -1;
 		}

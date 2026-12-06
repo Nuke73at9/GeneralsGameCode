@@ -32,6 +32,7 @@
 #include "GameLogic/AIPlayer.h"
 
 #include <map>
+#include <vector>
 
 class BuildListInfo;
 class SpecialPowerTemplate;
@@ -121,6 +122,24 @@ protected:
 	UnsignedInt m_lastWaveFrame;		///< when it last sent a wave at its enemy
 	Int m_wavesSent;					///< how many it has sent (each wants more strength)
 	UnsignedInt m_nextPowerFrame;		///< Tiberium Project: when it next looks over its powers
+
+	// Tiberium Project @feature (12.16) the control nodes it goes for (C&C4's hubs and Uplink Towers, taken by standing
+	// by them): which of its units are on the way to each, since when
+	struct NodeMission
+	{
+		std::vector<ObjectID> units;
+		UnsignedInt started;
+	};
+	std::map<ObjectID, NodeMission> m_nodeMissions;
+	/// the nodes its takers died at: how often in a row, and when it tries again (with more)
+	struct NodeLosses
+	{
+		Int count;
+		UnsignedInt retry;
+	};
+	std::map<ObjectID, NodeLosses> m_nodeLosses;
+	void takeNodes( const Coord3D &base, std::vector<Object *> &freeHome, std::vector<Object *> &freeAfield,
+		std::vector<Object *> &idleHome, UnsignedInt now );
 
 protected:
 	Int m_curFrontBaseDefense; // First is 0.
