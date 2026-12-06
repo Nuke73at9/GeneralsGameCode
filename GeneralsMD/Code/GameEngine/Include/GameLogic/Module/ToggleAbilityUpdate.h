@@ -179,6 +179,10 @@ public:
 	static void forceAllToDefault( Object *obj, const ModelConditionFlags &ifShows );
 	/// Tiberium Project: the power that switches it (the test harness's toggle)
 	const SpecialPowerTemplate *friend_getSpecialPowerTemplate() const { return getToggleAbilityUpdateModuleData()->m_specialPowerTemplate; }
+	/// Tiberium Project @feature (12.02) in its second state or switching into it (the skirmish AI's use: the state it
+	/// is in or on its way to), and whether it is switching
+	Bool isToggledOrGoing() const { return m_switching ? !m_toggled : m_toggled; }
+	Bool isSwitching() const { return m_switching; }
 
 private:
 

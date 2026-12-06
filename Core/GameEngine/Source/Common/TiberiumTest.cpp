@@ -539,6 +539,9 @@ const char *TiberiumTest::getSide() { return s_side.empty() ? nullptr : s_side.c
 static unsigned int s_rules = 0;
 void TiberiumTest::setRules( unsigned int rules ) { s_rules = rules; }
 unsigned int TiberiumTest::getRules() { return s_rules; }
+static unsigned int s_seed = 0;
+void TiberiumTest::setSeed( unsigned int seed ) { s_seed = seed; }
+unsigned int TiberiumTest::getSeed() { return s_seed; }
 static Int s_players = 2;
 void TiberiumTest::setPlayers( Int players ) { if ( players >= 2 ) s_players = players; }
 Int TiberiumTest::getPlayers() { return s_players; }
@@ -2010,6 +2013,46 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: army %d %s for each of %d players (%d made), sent to %.0f %.0f", (int)s_frame, (int)n,
 				tmpl != nullptr ? tmpl->getName().str() : "(no such kind)", (int)players, (int)made, middle.x, middle.y );
+		}
+		else if ( step.action == "pupgrades" && ThePlayerList != nullptr && TheGameLogic != nullptr && TheUpgradeCenter != nullptr )
+		{
+			// Tiberium Project @feature (the test) "pupgrades=Upgrade[,Upgrade...]": every match player (a playable side, not
+			// an observer) given each upgrade: a player upgrade complete, an object upgrade on each of its objects (the
+			// abilities an upgrade opens, for an audit of the AI's use of them)
+			std::vector<std::string> names = split( step.arg.c_str(), ',' );
+			Int given = 0, unknown = 0;
+			for ( size_t u = 0; u < names.size(); ++u )
+			{
+				const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade( AsciiString( names[u].c_str() ) );
+				if ( up == nullptr )
+				{
+					++unknown;
+					continue;
+				}
+				for ( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
+				{
+					Player *p = ThePlayerList->getNthPlayer( i );
+					const PlayerTemplate *pt = p != nullptr ? p->getPlayerTemplate() : nullptr;
+					if ( p == nullptr || p == ThePlayerList->getNeutralPlayer() || pt == nullptr || !pt->isPlayableSide() || pt->isObserver() )
+						continue;
+					if ( up->getUpgradeType() == UPGRADE_TYPE_PLAYER )
+					{
+						if ( !p->hasUpgradeComplete( up ) )
+						{
+							p->addUpgrade( up, UPGRADE_STATUS_COMPLETE );
+							++given;
+						}
+						continue;
+					}
+					for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
+						if ( o->getControllingPlayer() == p && !o->hasUpgrade( up ) )
+						{
+							o->giveUpgrade( up );
+							++given;
+						}
+				}
+			}
+			log( "frame %d: ui: pupgrades %d given (%d names, %d unknown)", (int)s_frame, (int)given, (int)names.size(), (int)unknown );
 		}
 #endif
 		else if ( step.action == "status" && TheGameLogic != nullptr )

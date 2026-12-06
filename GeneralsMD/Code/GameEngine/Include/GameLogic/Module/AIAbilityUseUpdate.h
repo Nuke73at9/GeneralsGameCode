@@ -32,12 +32,24 @@
 // OuterDistanceForMineLaying, DeployMinesAtCasterPosition): mines laid as the nearest enemy fighting unit on the ground
 // comes within Outer of the unit and while it is still no nearer than Inner, where the unit stands (AtCaster) or where
 // the enemy is; never while a builder of the AI's has building or repairing to do.
+// Tiberium Project @feature (12.02) C&C4's other hints: SPEED_BOOST (a sprint, the Flame Tank's trail of flame: C&C4
+// uses them as its units pull back) as the skirmish AI sends the unit back from a fight (fallBack: a fight it is
+// losing, or its injured to what mends them), a toggle switched back once the unit stops or fights; MANUAL_RELOAD as a
+// weapon of the unit's reloads its clip, or out of a fight with a clip not full; BURROW (C&C4's TOGGLE_UNIT_BURROW: Nod's
+// burrowing vehicles) under the ground while the unit waits out of a fight, back up once an enemy its weapons can hit
+// comes within their reach. TOGGLE's Reach (a unit with no weapons of its own: the Aftershock's Tiberium cloud) has an
+// enemy within that distance count as a fight. A toggle's state is read from the unit (a toggle that turns itself back,
+// or one forced back, is seen as it is).
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
 //     Power = C4SP_SpecialPower_NODVehicleMToggleDeploy TOGGLE
 //     Power = C4SP_SpecialPowerTemplate_GDIStructureJSuperweapon SUPER_WEAPON MinCharge:100 MinValue:1200
 //     Power = C4SP_SpecialPower_NodLayMines MINEFIELD Inner:408 Outer:816 AtCaster:Yes
+//     Power = C4SP_SpecialPower_GDIDefenseInfantry_Sprint SPEED_BOOST
+//     Power = C4SP_SpecialPower_GDIManualReload MANUAL_RELOAD
+//     Power = C4SP_SpecialPower_BurrowVehicle BURROW
+//     Power = C4SP_SpecialPower_NODVehicleAFDeploy TOGGLE Reach:180
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -56,6 +68,9 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_TRANSFORM,	///< Tiberium Project @feature the state whose weapons suit what is near
 	AI_ABILITY_SUPER_WEAPON,	///< Tiberium Project @feature the spot worth most among its enemies' things
 	AI_ABILITY_MINEFIELD,		///< Tiberium Project @feature (12.16) mines laid where an enemy comes
+	AI_ABILITY_SPEED_BOOST,		///< Tiberium Project @feature (12.02) as it is sent back from a fight
+	AI_ABILITY_MANUAL_RELOAD,	///< Tiberium Project @feature (12.02) a clip reloaded at once
+	AI_ABILITY_BURROW,			///< Tiberium Project @feature (12.02) under the ground while it waits, up to fight
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -72,6 +87,7 @@ public:
 		Real innerDistance;		///< Tiberium Project (12.16): MINEFIELD: an enemy nearer than this is too near
 		Real outerDistance;		///< ... and one farther than this too far
 		Bool atCaster;				///< ... the mines where the unit stands, else where the enemy is
+		Real reach;					///< Tiberium Project (12.02): TOGGLE: an enemy this near counts as a fight (0: its weapons' own)
 	};
 	std::vector<Power> m_powers;
 	UnsignedInt m_scanDelay;		///< frames between looks
@@ -101,7 +117,12 @@ public:
 
 	virtual UpdateSleepTime update() override;
 
+	/// Tiberium Project @feature (12.02) the skirmish AI sends the object back from a fight: its SPEED_BOOST powers used
+	static void fallBack( Object *obj );
+
 private:
+
+	void boost();
 
 	UnsignedInt m_lastFightFrame;
 	UnsignedInt m_toggledMask;		///< the TOGGLE powers it has switched on (bit per Power)

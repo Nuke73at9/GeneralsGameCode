@@ -74,6 +74,7 @@
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
+#include "GameLogic/Module/AIAbilityUseUpdate.h"
 #include "GameLogic/Module/BaseConstructionUpdate.h"
 #include "GameLogic/Armor.h"
 #include "GameLogic/ArmorSet.h"
@@ -3074,6 +3075,9 @@ void AISkirmishPlayer::commandFights( const Coord3D &base, const std::vector<Obj
 		Coord3D at = *mender->getPosition();
 		at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
 		group->groupMoveToPosition( &at, FALSE, CMD_FROM_AI );
+		// Tiberium Project @feature (12.02) their speed boosts as they pull back (C&C4's SPEED_BOOST: a sprint, a trail of flame)
+		for( size_t i = 0; i < it->second.size(); ++i )
+			AIAbilityUseUpdate::fallBack( it->second[i] );
 	}
 	if( !home.empty() )
 	{
@@ -3088,6 +3092,9 @@ void AISkirmishPlayer::commandFights( const Coord3D &base, const std::vector<Obj
 			Coord3D at = base;
 			at.z = TheTerrainLogic->getGroundHeight( at.x, at.y );
 			group->groupMoveToPosition( &at, FALSE, CMD_FROM_AI );
+			// Tiberium Project @feature (12.02) their speed boosts as they fall back
+			for( size_t i = 0; i < home.size(); ++i )
+				AIAbilityUseUpdate::fallBack( home[i] );
 		}
 	}
 	if( TiberiumTest::isActive() && injuredHome > 0 )

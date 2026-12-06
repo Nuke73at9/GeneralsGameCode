@@ -956,6 +956,14 @@ Int parseTestRules(char *args[], int num)
 	return 2;
 }
 
+// Tiberium Project @feature -testSeed 7: the -testSide skirmish's random seed (0 by default)
+Int parseTestSeed(char *args[], int num)
+{
+	if (num > 1)
+		TiberiumTest::setSeed((unsigned int)strtoul(args[1], nullptr, 0));
+	return 2;
+}
+
 // Tiberium Project @feature -testPlayers 10: the -testSide skirmish's players (the local one and easy AIs)
 Int parseTestPlayers(char *args[], int num)
 {
@@ -1447,6 +1455,7 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testUI", parseTestUI },
 	{ "-testSide", parseTestSide },
 	{ "-testRules", parseTestRules },
+	{ "-testSeed", parseTestSeed },
 	{ "-testPlayers", parseTestPlayers },
 	{ "-testTeams", parseTestTeams },
 	{ "-testAI", parseTestAI },

@@ -932,10 +932,13 @@ void GameEngine::init()
 					cash.deposit(20000, FALSE, FALSE);
 					TheSkirmishGameInfo->setStartingCash(cash);
 					TheSkirmishGameInfo->setAbramRules(TiberiumTest::getRules());	// -testRules
-					TheSkirmishGameInfo->setSeed(0);
+					// Tiberium Project @feature (the test) -testSeed N: the game's random seed (0 without it), so runs of
+					// the same setup can differ (the starts and every random choice)
+					const UnsignedInt testSeed = TiberiumTest::getSeed();
+					TheSkirmishGameInfo->setSeed((Int)testSeed);
 					TheWritableGlobalData->m_mapName = fname;
 					TheSkirmishGameInfo->startGame(0);
-					InitRandom(0);
+					InitRandom(testSeed);
 					GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_NEW_GAME );
 					msg->appendIntegerArgument(GAME_SKIRMISH);
 					msg->appendIntegerArgument(DIFFICULTY_NORMAL);

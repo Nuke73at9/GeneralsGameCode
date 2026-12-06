@@ -73,6 +73,8 @@ public:
 	static const char *getSide();	///< or nullptr
 	static void setRules( unsigned int rules );	///< -testRules 0x20000: the -testSide skirmish's match options (AbramGameRules' bits)
 	static unsigned int getRules();
+	static void setSeed( unsigned int seed );	///< Tiberium Project @feature -testSeed 7: the -testSide skirmish's random seed (0 by default), so runs of one setup can differ
+	static unsigned int getSeed();
 	static void setPlayers( Int players );	///< -testPlayers 10: the -testSide skirmish's players, the local one and easy AIs (2 by default)
 	static Int getPlayers();
 	static void setTeams( Int allies );	///< -testTeams 3: the -testSide skirmish's first 3 players one team, the rest another (0: no teams)

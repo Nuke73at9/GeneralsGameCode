@@ -39,6 +39,7 @@
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/StoredResourceUpdate.h"
+#include "GameLogic/Module/ToggleAbilityUpdate.h"
 
 static const char *const TheAIAbilityHeuristicNames[] =
 {
@@ -48,6 +49,9 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"TRANSFORM",
 	"SUPER_WEAPON",
 	"MINEFIELD",
+	"SPEED_BOOST",
+	"MANUAL_RELOAD",
+	"BURROW",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -185,6 +189,65 @@ static Object *findMineTarget( const Object *me, const AIAbilityUseUpdateModuleD
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) the toggle the power switches (nullptr: none) */
+static ToggleAbilityUpdate *findToggle( Object *me, const SpecialPowerTemplate *power )
+{
+	static const NameKeyType key = NAMEKEY( "ToggleAbilityUpdate" );
+	for( BehaviorModule **m = me->getBehaviorModules(); *m != nullptr; ++m )
+	{
+		if( (*m)->getModuleNameKey() != key )
+			continue;
+		ToggleAbilityUpdate *toggle = static_cast<ToggleAbilityUpdate *>( *m );
+		if( toggle->friend_getSpecialPowerTemplate() == power )
+			return toggle;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) an enemy (seen, on the ground, a unit or a structure) within reach of the unit;
+	with a mask, only one that a weapon of that anti mask can hit */
+static Bool enemyWithin( const Object *me, Real reach, Int mask )
+{
+	if( reach <= 0.0f )
+		return FALSE;
+	PartitionFilterRelationship enemies( me, PartitionFilterRelationship::ALLOW_ENEMIES );
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap( me );
+	PartitionFilterStealthedAndUndetected seen( me, FALSE );
+	PartitionFilter *filters[] = { &enemies, &alive, &sameMap, &seen, nullptr };
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_BOUNDINGSPHERE_2D, filters );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( !( o->isKindOf( KINDOF_INFANTRY ) || o->isKindOf( KINDOF_VEHICLE ) || o->isKindOf( KINDOF_STRUCTURE ) )
+				|| o->isContained() || o->isEffectivelyDead() )
+			continue;
+		if( mask != 0 ? ( mask & WeaponSet::getVictimAntiMaskFor( o ) ) != 0 : !o->isAirborneTarget() )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) MANUAL_RELOAD: a weapon of the unit's reloading its clip, or (calm) one whose clip is
+	not full */
+static Bool wantsReload( const Object *me, Bool calm )
+{
+	for( Int slot = PRIMARY_WEAPON; slot < WEAPONSLOT_COUNT; ++slot )
+	{
+		const Weapon *weapon = me->getWeaponInWeaponSlot( (WeaponSlotType)slot );
+		if( weapon == nullptr || weapon->getClipSize() <= 0 )
+			continue;
+		if( weapon->getStatus() == RELOADING_CLIP )
+			return TRUE;
+		if( calm && (Int)weapon->getRemainingAmmo() < weapon->getClipSize() )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Power = SpecialPowerTemplate Heuristic [MinCharge:<percent>] [MinValue:<cost>]
 	(Tiberium Project, 12.16: MINEFIELD's [Inner:<distance>] [Outer:<distance>] [AtCaster:<yes|no>]) */
 void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * /*store*/, const void * /*userData*/ )
@@ -197,6 +260,7 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 	power.innerDistance = 0.0f;
 	power.outerDistance = 0.0f;
 	power.atCaster = FALSE;
+	power.reach = 0.0f;
 	INI::parseSpecialPowerTemplate( ini, nullptr, &power.power, nullptr );
 	power.heuristic = (AIAbilityHeuristic)INI::scanIndexList( ini->getNextToken(), TheAIAbilityHeuristicNames );
 	// Tiberium Project @feature its charge and worth
@@ -214,6 +278,8 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 			power.outerDistance = INI::scanReal( value );
 		else if( stricmp( key, "AtCaster" ) == 0 )
 			power.atCaster = INI::scanBool( value );
+		else if( stricmp( key, "Reach" ) == 0 )		// Tiberium Project (12.02) TOGGLE's
+			power.reach = INI::scanReal( value );
 		else
 		{
 			DEBUG_CRASH(( "AIAbilityUseUpdate: unknown Power field %s", key ));
@@ -279,9 +345,14 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 		if( weapon == nullptr || dx * dx + dy * dy > sqr( reach + victim->getGeometryInfo().getBoundingCircleRadius() ) )
 			victim = nullptr;
 	}
-	if( victim != nullptr )
+	// Tiberium Project @feature (12.02) TOGGLE's Reach (a unit with no weapons of its own): an enemy that near is a fight
+	Bool enemyNear = FALSE;
+	for( size_t i = 0; i < data->m_powers.size() && !enemyNear; ++i )
+		if( data->m_powers[i].heuristic == AI_ABILITY_TOGGLE && data->m_powers[i].reach > 0.0f )
+			enemyNear = enemyWithin( me, data->m_powers[i].reach, 0 );
+	if( victim != nullptr || enemyNear )
 		m_lastFightFrame = now;
-	const Bool calm = victim == nullptr && now - m_lastFightFrame > data->m_calmTime;
+	const Bool calm = victim == nullptr && !enemyNear && now - m_lastFightFrame > data->m_calmTime;
 
 	for( size_t i = 0; i < data->m_powers.size(); ++i )
 	{
@@ -316,17 +387,25 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				}
 				break;
 			case AI_ABILITY_TOGGLE:
-				if( victim != nullptr && ( m_toggledMask & bit ) == 0 )
+			{
+				// (Tiberium Project @feature (12.02) the toggle's state read from it, where there is one: one that turns itself
+				// back, or is forced back, is seen as it is)
+				const ToggleAbilityUpdate *toggle = findToggle( me, power.power );
+				if( toggle != nullptr && toggle->isSwitching() )
+					break;
+				const Bool on = toggle != nullptr ? toggle->isToggledOrGoing() : ( m_toggledMask & bit ) != 0;
+				if( ( victim != nullptr || ( power.reach > 0.0f && enemyNear ) ) && !on )
 				{
 					module->doSpecialPower( 0 );
 					m_toggledMask |= bit;
 				}
-				else if( calm && ( m_toggledMask & bit ) != 0 )
+				else if( calm && on )
 				{
 					module->doSpecialPower( 0 );
 					m_toggledMask &= ~bit;
 				}
 				break;
+			}
 			case AI_ABILITY_TRANSFORM:
 				// (in a fight its weapons already hit what it fights)
 				if( victim == nullptr && otherStateSuits( me ) )
@@ -369,11 +448,102 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 					module->doSpecialPower( 0 );
 				break;
 			}
+			case AI_ABILITY_SPEED_BOOST:
+			{
+				// Tiberium Project @feature (12.02) a boost switched on as the AI sent the unit back (fallBack): switched back
+				// once the unit stops or fights
+				if( ( m_toggledMask & bit ) == 0 )
+					break;
+				const ToggleAbilityUpdate *toggle = findToggle( me, power.power );
+				if( toggle == nullptr || !toggle->isToggledOrGoing() )
+					m_toggledMask &= ~bit;
+				else if( !toggle->isSwitching() && ( victim != nullptr || ai->isIdle() ) )
+				{
+					module->doSpecialPower( 0 );
+					m_toggledMask &= ~bit;
+				}
+				break;
+			}
+			case AI_ABILITY_MANUAL_RELOAD:
+				// Tiberium Project @feature (12.02) a clip being reloaded, or (out of a fight) one not full: at once
+				if( wantsReload( me, calm ) )
+					module->doSpecialPower( 0 );
+				break;
+			case AI_ABILITY_BURROW:
+			{
+				// Tiberium Project @feature (12.02) under the ground while it waits out of a fight; back up once an enemy its
+				// own weapons (its first state's) can hit comes within their reach
+				const ToggleAbilityUpdate *toggle = findToggle( me, power.power );
+				if( toggle == nullptr || toggle->isSwitching() )
+					break;
+				WeaponSetFlags own = me->getWeaponSetFlags();
+				own.set( WEAPONSET_ABILITY_TOGGLED, 0 );
+				Real reach = 0.0f;
+				const Int mask = weaponSetAntiMask( me->getTemplate()->findWeaponTemplateSet( own ), reach );
+				const Bool threat = victim != nullptr
+					|| ( mask != 0 && enemyWithin( me, reach + me->getGeometryInfo().getBoundingCircleRadius(), mask ) );
+				const Bool under = toggle->isToggledOrGoing();
+				if( under ? threat : ( calm && !threat && ai->isIdle() ) )
+				{
+					if( TiberiumTest::isActive() )
+						TiberiumTest::log( "frame %u: AI ability: player %d's %s %s", now, (Int)owner->getPlayerIndex(),
+							me->getTemplate()->getName().str(), under ? "comes up to fight" : "burrows as it waits" );
+					module->doSpecialPower( 0 );
+				}
+				break;
+			}
 			default:
 				break;
 		}
 	}
 	return UPDATE_SLEEP( delay );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) the skirmish AI sends the object back from a fight (one it is losing, or its injured
+	to what mends them): its SPEED_BOOST powers (those aimed at nothing) used */
+void AIAbilityUseUpdate::fallBack( Object *obj )
+{
+	static const NameKeyType key = NAMEKEY( "AIAbilityUseUpdate" );
+	if( obj == nullptr || obj->isEffectivelyDead() )
+		return;
+	for( BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m )
+		if( (*m)->getModuleNameKey() == key )
+			static_cast<AIAbilityUseUpdate *>( *m )->boost();
+}
+
+//-------------------------------------------------------------------------------------------------
+void AIAbilityUseUpdate::boost()
+{
+	const AIAbilityUseUpdateModuleData *data = getAIAbilityUseUpdateModuleData();
+	Object *me = getObject();
+	const Player *owner = me->getControllingPlayer();
+	if( owner == nullptr || owner->getPlayerType() != PLAYER_COMPUTER || me->isDisabled()
+			|| me->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		return;
+	for( size_t i = 0; i < data->m_powers.size() && i < 32; ++i )
+	{
+		const AIAbilityUseUpdateModuleData::Power &power = data->m_powers[i];
+		if( power.heuristic != AI_ABILITY_SPEED_BOOST )
+			continue;
+		const SpecialPowerType type = power.power->getSpecialPowerType();
+		SpecialPowerModuleInterface *module = me->getSpecialPowerModule( power.power );
+		const ToggleAbilityUpdate *toggle = findToggle( me, power.power );
+		if( module == nullptr || !module->isReady() || type == SPECIAL_ABILITY_AT_LOCATION || type == SPECIAL_ABILITY_AT_OBJECT
+				|| ( toggle != nullptr && ( toggle->isSwitching() || toggle->isToggledOrGoing() ) ) )
+		{
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI ability: player %d's %s falls back, its %s not ready", TheGameLogic->getFrame(),
+					(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), power.power->getName().str() );
+			continue;
+		}
+		if( TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: AI ability: player %d's %s speeds up as it falls back", TheGameLogic->getFrame(),
+				(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str() );
+		module->doSpecialPower( 0 );
+		if( toggle != nullptr )
+			m_toggledMask |= 1u << i;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
