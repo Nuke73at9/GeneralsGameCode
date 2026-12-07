@@ -51,6 +51,10 @@ public:
 		unsigned char borderLevel, unsigned char fogLevel, float cellWidth, float cellHeight, int x0, int y0, int x1, int y1);
 	/// The playable area's size (world units, from the world's origin) and the border's width round it
 	static void Set_Map_Extent(float width, float height, float border);
+	/// Tiberium Project @feature (10.23) Ground is drawn past the map's edge this far past the playable edge (world
+	/// units; 0 none, set each frame by the terrain): the border's fade along the map's sides is spread to it
+	static void Set_Border_Reach(float reach);
+	static float Get_Border_Reach();
 	/// Tiberium Project @feature 10.25 The map is C&C4's octagon (its WorldInfo's sage2Octagon, which the c4maps
 	/// converter writes; C&C4's engine draws every map so): the border's fade also runs along the two diagonals,
 	/// so the playable area's corners are cut at 45 degrees, as C&C4 draws them. Off: Zero Hour's square.

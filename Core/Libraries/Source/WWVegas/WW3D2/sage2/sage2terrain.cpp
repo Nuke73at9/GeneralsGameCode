@@ -162,6 +162,8 @@ namespace
 		device->SetIndices(indices);
 		for (int t = 0; t < tileCount; ++t)
 		{
+			if (tiles[t].skip)
+				continue;	// Tiberium Project @feature (10.23)
 			device->SetStreamSource(0, tiles[t].vertexBuffer->Get_DX8_Vertex_Buffer(), 0, TERRAIN_STRIDE);
 			device->SetStreamSource(NORMAL_STREAM, s_normals, t * vertexCount * NORMAL_STRIDE, NORMAL_STRIDE);
 			device->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, vertexCount, 0, polygonCount);

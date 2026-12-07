@@ -77,6 +77,10 @@ namespace
 	unsigned char s_borderLevel = 0;
 	float s_cellWidth = 10.0f, s_cellHeight = 10.0f;
 	float s_mapWidth = 0.0f, s_mapHeight = 0.0f, s_mapBorder = 0.0f;
+	float s_borderReach = 0.0f;	// Tiberium Project @feature (10.23) the ground drawn past the map's edge reaches this far
+	int s_cellsX = 0, s_cellsY = 0;			// Tiberium Project @feature (10.23) the cells in the grid
+	unsigned char s_borderDrawn = 0;		// the border's level as drawn
+	bool s_borderExtended = false;			// Tiberium Project @feature (10.23) the border carries the edge cells outward
 	bool s_octagon = false;		// Tiberium Project @feature 10.25 the map is C&C4's octagon (Set_Octagon)
 	bool s_pending = false;		// W3DShroud left its texture white: the scene is to have the shroud drawn over it
 	unsigned s_flushes = 0;		// scenes flushed since the last frame began
@@ -126,6 +130,65 @@ namespace
 			return level;
 		const float hidden = (255.0f - (float)level) * (s_fogStrength > 0.0f ? s_fogStrength : 0.0f);
 		return (unsigned char)(255.0f - hidden + 0.5f);
+	}
+
+	// the border round the cells and the texture's spare texels: the border's level, or (10.23) each the nearest cell's
+	void Fill_Border()
+	{
+		for (int y = 0; y < s_height; ++y)
+			for (int x = 0; x < s_width; ++x)
+			{
+				if (x >= 1 && x <= s_cellsX && y >= 1 && y <= s_cellsY)
+					continue;
+				s_grid[(size_t)y * s_width + x] = s_borderExtended
+					? s_grid[(size_t)Clamp(y, 1, s_cellsY) * s_width + Clamp(x, 1, s_cellsX)] : s_borderDrawn;
+			}
+	}
+
+	// the grid blurred and uploaded where cells [x0, x1) x [y0, y1) changed, or all of it
+	void Blur_And_Upload(int x0, int y0, int x1, int y1, bool whole)
+	{
+		// blurred where the change reaches (C&C4's 11 taps across, then down; clamped at the texture's edge,
+		// as its sampler is), the whole texture when everything changed
+		const int rx0 = whole ? 0 : Clamp(x0 + 1 - BLUR_RADIUS, 0, s_width);
+		const int rx1 = whole ? s_width : Clamp(x1 + 1 + BLUR_RADIUS, 0, s_width);
+		const int ry0 = whole ? 0 : Clamp(y0 + 1 - BLUR_RADIUS, 0, s_height);
+		const int ry1 = whole ? s_height : Clamp(y1 + 1 + BLUR_RADIUS, 0, s_height);
+		const int ay0 = Clamp(ry0 - BLUR_RADIUS, 0, s_height), ay1 = Clamp(ry1 + BLUR_RADIUS, 0, s_height);
+		for (int y = ay0; y < ay1; ++y)
+		{
+			const unsigned char* row = &s_grid[(size_t)y * s_width];
+			unsigned* out = &s_across[(size_t)y * s_width];
+			for (int x = rx0; x < rx1; ++x)
+			{
+				unsigned sum = 0;
+				for (int k = -BLUR_RADIUS; k <= BLUR_RADIUS; ++k)
+					sum += BLUR_WEIGHTS[k + BLUR_RADIUS] * row[Clamp(x + k, 0, s_width - 1)];
+				out[x] = sum;
+			}
+		}
+		const int rw = rx1 - rx0, rh = ry1 - ry0;
+		s_blurred.resize((size_t)rw * rh);
+		for (int y = ry0; y < ry1; ++y)
+			for (int x = rx0; x < rx1; ++x)
+			{
+				unsigned long long sum = 0;
+				for (int k = -BLUR_RADIUS; k <= BLUR_RADIUS; ++k)
+					sum += (unsigned long long)BLUR_WEIGHTS[k + BLUR_RADIUS] * s_across[(size_t)Clamp(y + k, 0, s_height - 1) * s_width + x];
+				s_blurred[(size_t)(y - ry0) * rw + (x - rx0)] = (unsigned char)((sum + 524288ull) >> 20);	// / (1024 * 1024)
+			}
+		RECT rect = { rx0, ry0, rx1, ry1 };
+		D3DLOCKED_RECT locked;
+		if (FAILED(s_texture->LockRect(0, &locked, &rect, 0)))
+			return;
+		for (int y = 0; y < rh; ++y)
+		{
+			unsigned char* dst = (unsigned char*)locked.pBits + (size_t)y * locked.Pitch;
+			const unsigned char* src = &s_blurred[(size_t)y * rw];
+			for (int x = 0; x < rw; ++x, dst += 4)
+				dst[0] = dst[1] = dst[2] = dst[3] = src[x];
+		}
+		s_texture->UnlockRect(0);
 	}
 
 	// the 4x4 inverse (row vectors, as Direct3D's), in double; false when singular
@@ -275,12 +338,20 @@ void Sage2ShroudClass::Set_Levels(const unsigned char* levels, int cellsX, int c
 		s_borderLevel = borderLevel;
 		whole = true;
 	}
+	s_cellsX = cellsX;
+	s_cellsY = cellsY;
+	s_borderDrawn = Drawn_Level(borderLevel, fogLevel);
+	const bool extended = s_borderReach > 0.0f;	// Tiberium Project @feature (10.23)
+	if (extended != s_borderExtended)
+	{
+		s_borderExtended = extended;
+		whole = true;
+	}
 	// the cells changed, at their texels (cell (0, 0) at texel (1, 1)); the border round them and the
 	// texture's spare texels all at the border's level
 	if (whole)
 	{
-		const unsigned char border = Drawn_Level(borderLevel, fogLevel);
-		memset(&s_grid[0], border, s_grid.size());
+		memset(&s_grid[0], s_borderDrawn, s_grid.size());
 		x0 = 0; y0 = 0; x1 = cellsX; y1 = cellsY;
 	}
 	x0 = Clamp(x0, 0, cellsX); x1 = Clamp(x1, 0, cellsX);
@@ -291,47 +362,14 @@ void Sage2ShroudClass::Set_Levels(const unsigned char* levels, int cellsX, int c
 		for (int x = x0; x < x1; ++x)
 			s_grid[(size_t)(y + 1) * s_width + (x + 1)] = Drawn_Level(levels[(size_t)y * cellsX + x], fogLevel);
 
-	// blurred where the change reaches (C&C4's 11 taps across, then down; clamped at the texture's edge,
-	// as its sampler is), the whole texture when everything changed
-	const int rx0 = whole ? 0 : Clamp(x0 + 1 - BLUR_RADIUS, 0, s_width);
-	const int rx1 = whole ? s_width : Clamp(x1 + 1 + BLUR_RADIUS, 0, s_width);
-	const int ry0 = whole ? 0 : Clamp(y0 + 1 - BLUR_RADIUS, 0, s_height);
-	const int ry1 = whole ? s_height : Clamp(y1 + 1 + BLUR_RADIUS, 0, s_height);
-	const int ay0 = Clamp(ry0 - BLUR_RADIUS, 0, s_height), ay1 = Clamp(ry1 + BLUR_RADIUS, 0, s_height);
-	for (int y = ay0; y < ay1; ++y)
+	// Tiberium Project @feature (10.23) with ground drawn past the map's edge, the border carries each edge cell outward
+	// (what is seen at the edge is seen past it; the fade darkens it): so whenever an edge cell changes
+	if (s_borderExtended && (whole || x0 == 0 || y0 == 0 || x1 == cellsX || y1 == cellsY))
 	{
-		const unsigned char* row = &s_grid[(size_t)y * s_width];
-		unsigned* out = &s_across[(size_t)y * s_width];
-		for (int x = rx0; x < rx1; ++x)
-		{
-			unsigned sum = 0;
-			for (int k = -BLUR_RADIUS; k <= BLUR_RADIUS; ++k)
-				sum += BLUR_WEIGHTS[k + BLUR_RADIUS] * row[Clamp(x + k, 0, s_width - 1)];
-			out[x] = sum;
-		}
+		Fill_Border();
+		whole = true;
 	}
-	const int rw = rx1 - rx0, rh = ry1 - ry0;
-	s_blurred.resize((size_t)rw * rh);
-	for (int y = ry0; y < ry1; ++y)
-		for (int x = rx0; x < rx1; ++x)
-		{
-			unsigned long long sum = 0;
-			for (int k = -BLUR_RADIUS; k <= BLUR_RADIUS; ++k)
-				sum += (unsigned long long)BLUR_WEIGHTS[k + BLUR_RADIUS] * s_across[(size_t)Clamp(y + k, 0, s_height - 1) * s_width + x];
-			s_blurred[(size_t)(y - ry0) * rw + (x - rx0)] = (unsigned char)((sum + 524288ull) >> 20);	// / (1024 * 1024)
-		}
-	RECT rect = { rx0, ry0, rx1, ry1 };
-	D3DLOCKED_RECT locked;
-	if (FAILED(s_texture->LockRect(0, &locked, &rect, 0)))
-		return;
-	for (int y = 0; y < rh; ++y)
-	{
-		unsigned char* dst = (unsigned char*)locked.pBits + (size_t)y * locked.Pitch;
-		const unsigned char* src = &s_blurred[(size_t)y * rw];
-		for (int x = 0; x < rw; ++x, dst += 4)
-			dst[0] = dst[1] = dst[2] = dst[3] = src[x];
-	}
-	s_texture->UnlockRect(0);
+	Blur_And_Upload(x0, y0, x1, y1, whole);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -341,6 +379,14 @@ void Sage2ShroudClass::Set_Map_Extent(float width, float height, float border)
 	s_mapHeight = height;
 	s_mapBorder = border;
 }
+
+//-------------------------------------------------------------------------------------------------
+void Sage2ShroudClass::Set_Border_Reach(float reach)
+{
+	s_borderReach = reach > 0.0f ? reach : 0.0f;
+}
+
+float Sage2ShroudClass::Get_Border_Reach() { return s_borderReach; }
 
 //-------------------------------------------------------------------------------------------------
 void Sage2ShroudClass::Set_Octagon(bool octagon)
@@ -406,6 +452,13 @@ bool Sage2ShroudClass::Apply(CameraClass& camera)
 	s_drawnThisFrame = false;
 	if (!s_pending || s_texture == nullptr || s_state != READY)
 		return false;
+	// Tiberium Project @feature (10.23) ground past the map's edge drawn or no longer: the border again
+	if ((s_borderReach > 0.0f) != s_borderExtended && s_cellsX > 0 && s_cellsY > 0)
+	{
+		s_borderExtended = s_borderReach > 0.0f;
+		Fill_Border();
+		Blur_And_Upload(0, 0, s_cellsX, s_cellsY, true);
+	}
 	IDirect3DDevice8* device8 = DX8Wrapper::_Get_D3D_Device8();
 	if (device8 == nullptr)
 		return false;
@@ -459,7 +512,7 @@ bool Sage2ShroudClass::Apply(CameraClass& camera)
 	s_pending = false;
 	s_misses = 0;
 
-	float constants[16][4];
+	float constants[18][4];
 	memset(constants, 0, sizeof(constants));
 	for (int c = 0; c < 4; ++c)	// by column: world.c = (ndc, 1) . column c
 		for (int r = 0; r < 4; ++r)
@@ -484,8 +537,24 @@ bool Sage2ShroudClass::Apply(CameraClass& camera)
 		constants[8][i] = COLOR_A * CLOUD_BRIGHTNESS;
 		constants[9][i] = COLOR_B * CLOUD_BRIGHTNESS;
 	}
-	Border_Curve(s_mapWidth, s_mapBorder, s_cellWidth, constants[10][0], constants[10][3]);
-	Border_Curve(s_mapHeight, s_mapBorder, s_cellHeight, constants[10][1], constants[10][2]);
+	// Tiberium Project @feature (10.23) with ground drawn past the map's edge, the fade past the playable area's sides
+	// runs out from each side on its own to where that ground reaches, 0.6 at the side as C&C4's, black at the
+	// reach (C&C4's curve runs across the whole map, so it cannot reach past half of it); an octagon's diagonals
+	// keep the map's own border (C&C4's cut corners). Without it, C&C4's curve, and c16, c17 change nothing
+	if (s_borderReach > s_mapBorder)
+	{
+		const float k = (1.0f - BORDER_INNER) / s_borderReach;
+		constants[16][0] = constants[16][1] = -k;
+		constants[17][0] = constants[17][1] = k;
+		constants[17][2] = BORDER_INNER - k * s_mapHeight;
+		constants[17][3] = BORDER_INNER - k * s_mapWidth;
+	}
+	else
+	{
+		Border_Curve(s_mapWidth, s_mapBorder, s_cellWidth, constants[10][0], constants[10][3]);
+		Border_Curve(s_mapHeight, s_mapBorder, s_cellHeight, constants[10][1], constants[10][2]);
+		constants[17][2] = constants[17][3] = BORDER_INNER;
+	}
 	constants[11][0] = BORDER_INNER;
 	constants[11][1] = 1.0f;
 	constants[11][2] = -1.0f / CLEAR_FROM;
@@ -522,7 +591,7 @@ bool Sage2ShroudClass::Apply(CameraClass& camera)
 	device->SetDepthStencilSurface(nullptr);
 	device->SetVertexShader(nullptr);
 	device->SetPixelShader(s_shader);
-	device->SetPixelShaderConstantF(0, &constants[0][0], 16);
+	device->SetPixelShaderConstantF(0, &constants[0][0], 18);
 	device->SetRenderState(D3DRS_ZENABLE, FALSE);
 	device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
 	device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);

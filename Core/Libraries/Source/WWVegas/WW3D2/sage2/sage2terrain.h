@@ -47,6 +47,9 @@ public:
 		DX8VertexBufferClass* vertexBuffer;
 		const float* normals;
 		unsigned version;
+		/// Tiberium Project @feature (10.23) not drawn this time (a tile of the ground past the map's edge out of
+		/// view): its side data stays in the stream, so the tiles keep their places
+		bool skip;
 	};
 	/// floats per vertex in 'normals'
 	enum { SIDE_FLOATS = 5 };

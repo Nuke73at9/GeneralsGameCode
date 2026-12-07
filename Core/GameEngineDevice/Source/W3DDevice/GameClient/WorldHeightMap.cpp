@@ -2305,6 +2305,52 @@ Int WorldHeightMap::getCNC4ExtraSlot(Int xIndex, Int yIndex)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (10.23) the ground past the map's edge: the map mirrored about its edge
+Real WorldHeightMap::s_skirtReach = 0.0f;
+
+Int WorldHeightMap::getSkirtCells(Int borderCells)
+{
+	// past the playable edge to the reach (where C&C4's fade, spread over it, comes to black), and a coarse
+	// cell more, so the fade is black before the ground ends
+	const Real past = s_skirtReach - borderCells * MAP_XY_FACTOR;
+	if (s_skirtReach <= 0.0f || past <= 0.0f)
+		return 0;
+	const Real step = SKIRT_COARSE * MAP_XY_FACTOR;
+	Int coarse = (Int)(past / step);
+	if (coarse * step < past)
+		coarse++;
+	return (coarse + 1) * SKIRT_COARSE;
+}
+
+Int WorldHeightMap::mirrorCell(Int cell, Int count, Bool *flipped)
+{
+	if (flipped)
+		*flipped = FALSE;
+	if (count <= 0)
+		return 0;
+	const Int period = 2 * count;
+	Int m = cell % period;
+	if (m < 0)
+		m += period;
+	if (m < count)
+		return m;
+	if (flipped)
+		*flipped = TRUE;
+	return period - 1 - m;
+}
+
+Int WorldHeightMap::mirrorVertex(Int vertex, Int last)
+{
+	if (last <= 0)
+		return 0;
+	const Int period = 2 * last;
+	Int m = vertex % period;
+	if (m < 0)
+		m += period;
+	return m <= last ? m : period - m;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Tiberium Project @feature The map's cells for blending the C&C4 terrains across the cell borders
 	(Sage2TerrainClass::Set_Cell_Map): each cell's base, blend and extra blend terrain (C&C4 slots),
 	how much of the cell each blend tile covers, and whether it keeps Zero Hour's own edges: built ground (asphalt,
@@ -2374,6 +2420,23 @@ void WorldHeightMap::buildCNC4CellMap()
 		cell[2] = (UnsignedByte)extraSlot;
 		// keep (64), the blend's quarters (x4), the extra blend's quarters
 		cell[3] = (UnsignedByte)((keep ? 64 : 0) + blendQuarters * 4 + extraQuarters);
+	}
+	// Tiberium Project @feature (10.23) the ground drawn past the map's edge reads its terrains here too: the
+	// cells mirrored about the edge, as the ground is, two cells more for the blend's reach
+	const Int skirt = getSkirtCells(m_borderSize);
+	if (skirt > 0) {
+		const Int pad = skirt + 2;
+		const Int width = m_width + 2 * pad, height = m_height + 2 * pad;
+		std::vector<UnsignedByte> padded(width * height * 4);
+		for (Int y = 0; y < height; y++) {
+			const Int sy = (y - pad >= 0 && y - pad < m_height - 1) ? y - pad : mirrorCell(y - pad, m_height - 1);
+			for (Int x = 0; x < width; x++) {
+				const Int sx = (x - pad >= 0 && x - pad < m_width - 1) ? x - pad : mirrorCell(x - pad, m_width - 1);
+				memcpy(&padded[(y * width + x) * 4], &cells[(sy * m_width + sx) * 4], 4);
+			}
+		}
+		Sage2TerrainClass::Set_Cell_Map(&padded[0], width, height, m_borderSize + pad, MAP_XY_FACTOR);
+		return;
 	}
 	Sage2TerrainClass::Set_Cell_Map(&cells[0], m_width, m_height, m_borderSize, MAP_XY_FACTOR);
 }

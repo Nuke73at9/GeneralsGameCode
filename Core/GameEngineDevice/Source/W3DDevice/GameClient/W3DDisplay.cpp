@@ -1024,6 +1024,10 @@ void W3DDisplay::init()
 			// Tiberium Project @feature the terrain drawn as far as the player's view reaches, so zooming out shows
 			// the map up to its edge, not black past Zero Hour's fixed window of it (no: Zero Hour's window)
 			W3DView::setTerrainFitsView(cnc4Style && prefs.getBool("Sage2TerrainFitsView", TRUE));
+			// Tiberium Project @feature (10.23) ground drawn past the map's edge (the map mirrored about it), this far past
+			// the playable edge in world units, with C&C4's fade spread over it, where C&C4's shroud and terrain draw;
+			// 0: black past the map's border, as C&C4
+			WorldHeightMap::setSkirtReach(cnc4Style && prefs.getBool("Sage2Shroud", TRUE) ? prefs.getReal("Sage2TerrainSkirt", 2000.0f) : 0.0f);
 			// Tiberium Project @feature C&C4's distortion pass (its distortion particles and the shroud's edges bend
 			// what is behind them); drawn with the heat effects (GameLOD UseHeatEffects, Options.ini HeatEffects)
 			Sage2DistortionClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2Distortion", TRUE));

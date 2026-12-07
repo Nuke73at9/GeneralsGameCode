@@ -85,6 +85,12 @@ public:
 
 	virtual int updateBlock(Int x0, Int y0, Int x1, Int y1, WorldHeightMap *pMap, RefRenderObjListIterator *pLightsIterator) override;
 
+#ifdef RTS_RENDERER_D3D9
+	/// Tiberium Project @feature (10.23) how far past the heightmap's edge the last frame drew ground (world units;
+	/// 0 none), for the view's far plane
+	static Real getSkirtDrawnDepth() { return s_skirtDrawnDepth; }
+#endif
+
 protected:
 	Int *m_extraBlendTilePositions;	///<array holding x,y tile positions of all extra blend tiles. (used for 3 textures per tile).
 	Int m_numExtraBlendTiles;		///<number of blend tiles in m_extraBlendTilePositions.
@@ -99,6 +105,17 @@ protected:
 	struct SideVertex { Vector3 normal; Real baseSlot; Real blendSlot; };
 	SideVertex *m_sideNormals;
 	UnsignedInt *m_sideNormalVersions;
+	// Tiberium Project @feature (10.23) the ground past the map's edge (the skirt): tiles of quads laid as the
+	// terrain's are, each with its side data and its bounds, made once a map (WorldHeightMap::getSkirtCells)
+	DX8VertexBufferClass **m_skirtTiles;
+	SideVertex *m_skirtSide;
+	AABoxClass *m_skirtBoxes;
+	Int m_numSkirtTiles;
+	WorldHeightMap *m_skirtFor;	///< the map it was made for (nullptr: none tried)
+	Int m_skirtCells;			///< cells past the heightmap's edge it covers
+	static Real s_skirtDrawnDepth;
+	void buildSkirt(WorldHeightMap *pMap);
+	void freeSkirt();
 #endif
 	Int m_originX; ///<  Origin point in the grid.  Slides around.
 	Int m_originY; ///< Origin point in the grid.  Slides around.

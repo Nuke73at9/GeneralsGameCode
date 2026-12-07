@@ -182,6 +182,7 @@ protected:
 #ifdef RTS_RENDERER_D3D9
 	Int m_cnc4Slots[NUM_TEXTURE_CLASSES];	///< Tiberium Project @feature atlas slot per texture class, -1 for none
 	Bool m_cnc4Atlas;						///< the atlases were built for this map
+	static Real s_skirtReach;				///< Tiberium Project @feature (10.23) setSkirtReach
 #endif
 	Int	m_terrainTexHeight; /// Height of m_terrainTex allocated.
 	/** The texture that contains the alpha edge tiles that get blended on
@@ -316,6 +317,20 @@ public:  // tile and texture info.
 	/// getExtraAlphaUVData), -1 when it has none
 	Int getCNC4ExtraSlot(Int xIndex, Int yIndex);
 	Bool hasCNC4Textures() const { return m_cnc4Atlas; }
+
+	/// Tiberium Project @feature (10.23) The ground drawn past the map's edge, the map mirrored about it
+	/// (HeightMapRenderObjClass's skirt): how far past the playable edge it reaches, world units (Options.ini
+	/// Sage2TerrainSkirt, set at start-up; 0 none) ...
+	static void setSkirtReach(Real reach) { s_skirtReach = reach > 0.0f ? reach : 0.0f; }
+	static Real getSkirtReach() { return s_skirtReach; }
+	/// ... and so how many cells past the heightmap's edge it is drawn for a border of that many cells
+	/// (a whole number of its coarse cells, one to spare past the reach; 0 where the border reaches as far)
+	static Int getSkirtCells(Int borderCells);
+	enum { SKIRT_COARSE = 4 };	///< the skirt's cells past its first row, in map cells
+	/// A cell index reflected at the map's edges (cells 0 to count - 1: -1 is 0, count is count - 1, and so on)
+	static Int mirrorCell(Int cell, Int count, Bool *flipped = nullptr);
+	/// A vertex index reflected about the map's edge vertices (0 to last: -1 is 1, last + 1 is last - 1)
+	static Int mirrorVertex(Int vertex, Int last);
 #endif
 	void getTerrainColorAt(Real x, Real y, RGBColor *pColor);
 	AsciiString getTerrainNameAt(Real x, Real y);

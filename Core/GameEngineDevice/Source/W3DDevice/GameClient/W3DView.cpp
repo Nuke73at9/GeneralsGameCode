@@ -809,8 +809,16 @@ void W3DView::updateCameraClipPlanes(const Matrix3D &transform)
 		const Vector3 camPos = transform.Get_Translation();
 		const Vector3 camDir = -transform.Get_Z_Vector();
 
-		const Region2D region = heightMap->getDrawRegion2D();
+		Region2D region = heightMap->getDrawRegion2D();
 		const Real minZ = TheTerrainRenderObject->getMinHeight();
+#ifdef RTS_RENDERER_D3D9
+		// Tiberium Project @feature (10.23) and the ground drawn past the map's edge
+		const Real skirt = HeightMapRenderObjClass::getSkirtDrawnDepth();
+		region.lo.x -= skirt;
+		region.lo.y -= skirt;
+		region.hi.x += skirt;
+		region.hi.y += skirt;
+#endif
 
 		// Bounding sphere
 		Vector3 center;

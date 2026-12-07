@@ -94,6 +94,8 @@
 #include "WW3D2/sage2/sage2terrain.h"	// Tiberium Project @feature the terrain drawn the C&C4 way
 #include "WW3D2/sage2/sage2shadow.h"	// Tiberium Project @feature the terrain as a shadow caster
 #include "WW3D2/sage2/sage2topview.h"	// Tiberium Project @feature scorch marks in the terrain top view
+#include "WW3D2/sage2/sage2shroud.h"
+#include "WW3D2/sage2/sage2globals.h"	// Tiberium Project (Sage2_Log)	// Tiberium Project @feature (10.23) the fade over the ground past the edge
 #endif
 
 
@@ -160,6 +162,9 @@ Int HeightMapRenderObjClass::freeMapResources()
 {
 	BaseHeightMapRenderObjClass::freeMapResources();
 	freeIndexVertexBuffers();
+#ifdef RTS_RENDERER_D3D9
+	freeSkirt();	// Tiberium Project @feature (10.23) made again for the next map, or after the device's reset
+#endif
 
 	return 0;
 }
@@ -1088,6 +1093,12 @@ m_vertexBufferBackup(nullptr),
 #ifdef RTS_RENDERER_D3D9
 m_sideNormals(nullptr),
 m_sideNormalVersions(nullptr),
+m_skirtTiles(nullptr),
+m_skirtSide(nullptr),
+m_skirtBoxes(nullptr),
+m_numSkirtTiles(0),
+m_skirtFor(nullptr),
+m_skirtCells(0),
 #endif
 m_originX(0),
 m_originY(0),
@@ -1921,6 +1932,283 @@ void HeightMapRenderObjClass::updateCenter(CameraClass *camera, const Vector3 *c
 	m_updating = false;
 }
 
+#ifdef RTS_RENDERER_D3D9
+Real HeightMapRenderObjClass::s_skirtDrawnDepth = 0.0f;
+
+//=============================================================================
+// HeightMapRenderObjClass::freeSkirt
+//=============================================================================
+/** Tiberium Project @feature (10.23) Frees the ground drawn past the map's edge. */
+//=============================================================================
+void HeightMapRenderObjClass::freeSkirt()
+{
+	if (m_skirtTiles)
+	{
+		for (Int i = 0; i < m_numSkirtTiles; i++)
+			REF_PTR_RELEASE(m_skirtTiles[i]);
+		delete[] m_skirtTiles;
+		m_skirtTiles = nullptr;
+	}
+	delete[] m_skirtSide;
+	m_skirtSide = nullptr;
+	delete[] m_skirtBoxes;
+	m_skirtBoxes = nullptr;
+	m_numSkirtTiles = 0;
+	m_skirtFor = nullptr;
+	m_skirtCells = 0;
+}
+
+//=============================================================================
+// HeightMapRenderObjClass::buildSkirt
+//=============================================================================
+/** Tiberium Project @feature (10.23) The ground past the map's edge, drawn only: the logic, which reads the
+	heightmap, never sees it. The map mirrored about its edge, so its hills and terrains carry on past it
+	without stripes; its quads laid as the terrain's (four vertices each, the terrain's index buffer), for the
+	C&C4-style terrain effect, which takes each pixel's terrains from the cell map (WorldHeightMap pads it the
+	same way) and lights the ground from its normals. Its first row, a coarse cell deep, has a vertex at every
+	cell of the map's edge, with the map's own heights and normals there, so the two meet without a crack;
+	past it, coarse cells (WorldHeightMap::SKIRT_COARSE) with the mirrored heights smoothed over five by five
+	vertices, the first row's outer vertices on the straight lines between them. C&C4's fade, spread over the
+	reach (Sage2ShroudClass::Set_Border_Reach), darkens it to black before it ends. */
+//=============================================================================
+void HeightMapRenderObjClass::buildSkirt(WorldHeightMap *pMap)
+{
+	freeSkirt();
+	m_skirtFor = pMap;	// tried for this map, built or not
+	const UnsignedInt startMs = timeGetTime();
+	if (pMap == nullptr)
+		return;
+	const Int border = pMap->getBorderSizeInline();
+	const Int depth = WorldHeightMap::getSkirtCells(border);
+	const Int lastX = pMap->getXExtent() - 1;
+	const Int lastY = pMap->getYExtent() - 1;
+	if (depth <= 0 || lastX < 2 || lastY < 2)
+		return;
+	const Int step = WorldHeightMap::SKIRT_COARSE;
+
+	// the grid's lines each way, in vertex indices: every coarse cell from -depth to the map's edge, along the map
+	// and its last vertex, then every coarse cell past its far edge
+	struct Lines
+	{
+		static void make(std::vector<Int> &lines, Int last, Int depth, Int step)
+		{
+			for (Int v = -depth; v < 0; v += step)
+				lines.push_back(v);
+			for (Int v = 0; v < last; v += step)
+				lines.push_back(v);
+			lines.push_back(last);
+			for (Int v = last + step; v <= last + depth; v += step)
+				lines.push_back(v);
+		}
+	};
+	std::vector<Int> xs, ys;
+	Lines::make(xs, lastX, depth, step);
+	Lines::make(ys, lastY, depth, step);
+
+	// heights: the map's own on its edge; elsewhere the mirrored map smoothed (kept, as each is asked often)
+	const Int margin = depth + step + 2;
+	const Int cacheW = lastX + 1 + 2 * margin, cacheH = lastY + 1 + 2 * margin;
+	std::vector<Real> smoothCache(cacheW * cacheH, -1.0f);
+	auto exact = [&](Int x, Int y) -> Real
+	{
+		return pMap->getHeight(WorldHeightMap::mirrorVertex(x, lastX), WorldHeightMap::mirrorVertex(y, lastY)) * MAP_HEIGHT_SCALE;
+	};
+	auto smooth = [&](Int x, Int y) -> Real
+	{
+		Real &kept = smoothCache[(x + margin) + (y + margin) * cacheW];
+		if (kept < 0.0f)
+		{
+			Real sum = 0.0f;
+			for (Int dy = -2; dy <= 2; dy++)
+				for (Int dx = -2; dx <= 2; dx++)
+					sum += exact(x + dx, y + dy);
+			kept = sum / 25.0f;
+		}
+		return kept;
+	};
+	auto onEdge = [&](Int x, Int y) -> Bool
+	{
+		return (x >= 0 && x <= lastX && (y == 0 || y == lastY)) || (y >= 0 && y <= lastY && (x == 0 || x == lastX));
+	};
+	auto heightAt = [&](Int x, Int y) -> Real { return onEdge(x, y) ? exact(x, y) : smooth(x, y); };
+	// normals: on the map's edge as the terrain's own vertex has them (its neighbours inside the map, over two
+	// cells: updateVB), elsewhere from the smoothed heights a coarse cell either way
+	auto normalAt = [&](Int x, Int y) -> Vector3
+	{
+		Vector3 l2r, n2f, n;
+		if (onEdge(x, y))
+		{
+			l2r.Set(2 * MAP_XY_FACTOR, 0, MAP_HEIGHT_SCALE * (pMap->getHeight(std::min(x + 1, lastX), y) - pMap->getHeight(std::max(x - 1, 0), y)));
+			n2f.Set(0, 2 * MAP_XY_FACTOR, MAP_HEIGHT_SCALE * (pMap->getHeight(x, std::min(y + 1, lastY)) - pMap->getHeight(x, std::max(y - 1, 0))));
+		}
+		else
+		{
+			l2r.Set(2 * step * MAP_XY_FACTOR, 0, smooth(x + step, y) - smooth(x - step, y));
+			n2f.Set(0, 2 * step * MAP_XY_FACTOR, smooth(x, y + step) - smooth(x, y - step));
+		}
+		Vector3::Normalized_Cross_Product(l2r, n2f, &n);
+		return n;
+	};
+
+	// the quads, a tile at a time (as many as the terrain's index buffer draws), each block of the grid its own
+	// tiles so that a tile out of view is left out
+	std::vector<DX8VertexBufferClass*> tiles;
+	std::vector<SideVertex> sides;
+	std::vector<AABoxClass> boxes;
+	std::vector<VERTEX_FORMAT> verts;
+	std::vector<SideVertex> tileSides;
+	const Int quadsPerTile = HEIGHTMAP_VERTEX_NUM / 4;
+	auto flush = [&]()
+	{
+		if (verts.empty())
+			return;
+		Vector3 lo(verts[0].x, verts[0].y, verts[0].z), hi = lo;
+		for (size_t k = 0; k < verts.size(); k++)
+		{
+			lo.Update_Min(Vector3(verts[k].x, verts[k].y, verts[k].z));
+			hi.Update_Max(Vector3(verts[k].x, verts[k].y, verts[k].z));
+		}
+		// the rest of the tile: quads of no size, drawn as nothing
+		const VERTEX_FORMAT none = verts[0];
+		SideVertex noSide = tileSides[0];
+		while ((Int)verts.size() < HEIGHTMAP_VERTEX_NUM)
+		{
+			verts.push_back(none);
+			tileSides.push_back(noSide);
+		}
+#ifdef USE_NORMALS
+		DX8VertexBufferClass *vb = NEW_REF(DX8VertexBufferClass, (DX8_FVF_XYZNUV2, HEIGHTMAP_VERTEX_NUM, DX8VertexBufferClass::USAGE_DEFAULT));
+#else
+		DX8VertexBufferClass *vb = NEW_REF(DX8VertexBufferClass, (DX8_VERTEX_FORMAT, HEIGHTMAP_VERTEX_NUM, DX8VertexBufferClass::USAGE_DEFAULT));
+#endif
+		{
+			DX8VertexBufferClass::WriteLockClass lock(vb);
+			memcpy(lock.Get_Vertex_Array(), &verts[0], HEIGHTMAP_VERTEX_NUM * sizeof(VERTEX_FORMAT));
+		}
+		tiles.push_back(vb);
+		sides.insert(sides.end(), tileSides.begin(), tileSides.end());
+		boxes.push_back(AABoxClass((lo + hi) * 0.5f, (hi - lo) * 0.5f + Vector3(1.0f, 1.0f, 1.0f)));
+		verts.clear();
+		tileSides.clear();
+	};
+	const Int orgX = pMap->getDrawOrgX(), orgY = pMap->getDrawOrgY();	// the map's cell accessors count from it
+	// a quad from (x0, y0) to (x1, y1), its corners' heights and normals clockwise from the top left (updateVB's
+	// order); its look the mirrored cell's at its middle, the tile's corners mirrored with it
+	auto addQuad = [&](Int x0, Int y0, Int x1, Int y1, const Real h[4], const Vector3 n[4])
+	{
+		Bool flipX, flipY;
+		const Int cellX = WorldHeightMap::mirrorCell(x0 + (x1 - x0 - 1) / 2, lastX, &flipX);
+		const Int cellY = WorldHeightMap::mirrorCell(y0 + (y1 - y0 - 1) / 2, lastY, &flipY);
+		float U[4] = { 0, 0, 0, 0 }, V[4] = { 0, 0, 0, 0 };
+		if (!pMap->getUVData(cellX - orgX, cellY - orgY, U, V))
+			U[0] = U[1] = U[2] = U[3] = V[0] = V[1] = V[2] = V[3] = 0.0f;
+		Int baseSlot = -1, blendSlot = -1;
+		pMap->getCNC4Slots(cellX - orgX, cellY - orgY, &baseSlot, &blendSlot);
+		static const Int cornerX[4] = { 0, 1, 1, 0 }, cornerY[4] = { 0, 0, 1, 1 };
+		for (Int k = 0; k < 4; k++)
+		{
+			const Int sx = flipX ? 1 - cornerX[k] : cornerX[k];
+			const Int sy = flipY ? 1 - cornerY[k] : cornerY[k];
+			const Int source = sy == 0 ? sx : 3 - sx;	// (0,0) 0, (1,0) 1, (1,1) 2, (0,1) 3
+			VERTEX_FORMAT v;
+			v.x = ((cornerX[k] ? x1 : x0) - border) * MAP_XY_FACTOR;
+			v.y = ((cornerY[k] ? y1 : y0) - border) * MAP_XY_FACTOR;
+			v.z = h[k];
+			v.diffuse = 0x00808080;	// no blend tile (alpha 0); the effect lights the ground itself
+			v.u1 = U[source];
+			v.v1 = V[source];
+			v.u2 = U[source];
+			v.v2 = V[source];
+			verts.push_back(v);
+			SideVertex side;
+			side.normal = n[k];
+			side.baseSlot = (Real)baseSlot;
+			side.blendSlot = -1.0f;
+			tileSides.push_back(side);
+		}
+		if ((Int)verts.size() >= HEIGHTMAP_VERTEX_NUM)
+			flush();
+	};
+	// a cell of the grid: the first row along the map's edge split into a quad a cell of the edge wide
+	auto addCell = [&](Int x0, Int y0, Int x1, Int y1)
+	{
+		Real h[4];
+		Vector3 n[4];
+		const Bool alongX = x0 >= 0 && x1 <= lastX;
+		const Bool alongY = y0 >= 0 && y1 <= lastY;
+		if (alongX && (y1 == 0 || y0 == lastY))
+		{
+			const Int inner = y1 == 0 ? y1 : y0, outer = y1 == 0 ? y0 : y1;
+			const Real a = smooth(x0, outer), b = smooth(x1, outer);
+			for (Int x = x0; x < x1; x++)
+			{
+				const Real ha = a + (b - a) * (x - x0) / (Real)(x1 - x0), hb = a + (b - a) * (x + 1 - x0) / (Real)(x1 - x0);
+				const Bool innerTop = inner == y0;
+				h[0] = innerTop ? exact(x, inner) : ha;			n[0] = normalAt(x, y0);
+				h[1] = innerTop ? exact(x + 1, inner) : hb;		n[1] = normalAt(x + 1, y0);
+				h[2] = innerTop ? hb : exact(x + 1, inner);		n[2] = normalAt(x + 1, y1);
+				h[3] = innerTop ? ha : exact(x, inner);			n[3] = normalAt(x, y1);
+				addQuad(x, y0, x + 1, y1, h, n);
+			}
+			return;
+		}
+		if (alongY && (x1 == 0 || x0 == lastX))
+		{
+			const Int inner = x1 == 0 ? x1 : x0, outer = x1 == 0 ? x0 : x1;
+			const Real a = smooth(outer, y0), b = smooth(outer, y1);
+			for (Int y = y0; y < y1; y++)
+			{
+				const Real ha = a + (b - a) * (y - y0) / (Real)(y1 - y0), hb = a + (b - a) * (y + 1 - y0) / (Real)(y1 - y0);
+				const Bool innerLeft = inner == x0;
+				h[0] = innerLeft ? exact(inner, y) : ha;			n[0] = normalAt(x0, y);
+				h[1] = innerLeft ? ha : exact(inner, y);			n[1] = normalAt(x1, y);
+				h[2] = innerLeft ? hb : exact(inner, y + 1);		n[2] = normalAt(x1, y + 1);
+				h[3] = innerLeft ? exact(inner, y + 1) : hb;		n[3] = normalAt(x0, y + 1);
+				addQuad(x0, y, x1, y + 1, h, n);
+			}
+			return;
+		}
+		h[0] = heightAt(x0, y0);	n[0] = normalAt(x0, y0);
+		h[1] = heightAt(x1, y0);	n[1] = normalAt(x1, y0);
+		h[2] = heightAt(x1, y1);	n[2] = normalAt(x1, y1);
+		h[3] = heightAt(x0, y1);	n[3] = normalAt(x0, y1);
+		addQuad(x0, y0, x1, y1, h, n);
+	};
+	const Int cellsX = (Int)xs.size() - 1, cellsY = (Int)ys.size() - 1;
+	const Int block = 32;	// grid cells a block each way (a coarse block: 128 cells, 1280 world units)
+	for (Int bj = 0; bj < cellsY; bj += block)
+		for (Int bi = 0; bi < cellsX; bi += block)
+		{
+			for (Int j = bj; j < std::min(bj + block, cellsY); j++)
+				for (Int i = bi; i < std::min(bi + block, cellsX); i++)
+				{
+					const Int x0 = xs[i], x1 = xs[i + 1], y0 = ys[j], y1 = ys[j + 1];
+					if (x0 >= 0 && x1 <= lastX && y0 >= 0 && y1 <= lastY)
+						continue;	// the map's own
+					addCell(x0, y0, x1, y1);
+				}
+			flush();
+		}
+	(void)quadsPerTile;
+
+	m_numSkirtTiles = (Int)tiles.size();
+	if (m_numSkirtTiles <= 0)
+		return;
+	m_skirtTiles = NEW DX8VertexBufferClass*[m_numSkirtTiles];
+	m_skirtSide = NEW SideVertex[m_numSkirtTiles * HEIGHTMAP_VERTEX_NUM];
+	m_skirtBoxes = NEW AABoxClass[m_numSkirtTiles];
+	for (Int t = 0; t < m_numSkirtTiles; t++)
+	{
+		m_skirtTiles[t] = tiles[t];
+		m_skirtBoxes[t] = boxes[t];
+	}
+	memcpy(m_skirtSide, &sides[0], m_numSkirtTiles * HEIGHTMAP_VERTEX_NUM * sizeof(SideVertex));
+	m_skirtCells = depth;
+	Sage2_Log("terrain: ground past the map's edge, %d cells deep (to %.0f past the playable edge): %d tiles, made in %u ms",
+		depth, WorldHeightMap::getSkirtReach(), m_numSkirtTiles, (unsigned)(timeGetTime() - startMs));
+}
+#endif
+
 //=============================================================================
 // HeightMapRenderObjClass::Render
 //=============================================================================
@@ -1967,18 +2255,30 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 #ifdef RTS_RENDERER_D3D9
 	// Tiberium Project @feature The shadow map pass: the terrain is a caster (hills shade the
 	// ground below, as in C&C4), drawn depth-only from the sun; nothing else of the terrain's draws
+	// Tiberium Project @feature (10.23) the ground past the map's edge, made once a map
+	if (m_map != nullptr && m_skirtFor != m_map && WorldHeightMap::getSkirtReach() > 0.0f)
+		buildSkirt(m_map);
 	if (Sage2ShadowClass::Is_Rendering())
 	{
 		if (m_sideNormals && Is_Hidden() == 0 && m_numVertexBufferTiles > 0)
 		{
-			std::vector<Sage2TerrainClass::Tile> tiles(m_numVertexBufferTiles);
+			// the skirt's tiles listed too, so the side stream keeps its layout, but not drawn: it casts nothing
+			std::vector<Sage2TerrainClass::Tile> tiles(m_numVertexBufferTiles + m_numSkirtTiles);
 			for (Int t = 0; t < m_numVertexBufferTiles; t++)
 			{
 				tiles[t].vertexBuffer = m_vertexBufferTiles[t];
 				tiles[t].normals = &m_sideNormals[t * HEIGHTMAP_VERTEX_NUM].normal.X;
 				tiles[t].version = m_sideNormalVersions[t];
 			}
-			Sage2TerrainClass::Draw_Shadow(m_indexBuffer, &tiles[0], m_numVertexBufferTiles, HEIGHTMAP_VERTEX_NUM, HEIGHTMAP_POLYGON_NUM);
+			for (Int t = 0; t < m_numSkirtTiles; t++)
+			{
+				Sage2TerrainClass::Tile &tile = tiles[m_numVertexBufferTiles + t];
+				tile.vertexBuffer = m_skirtTiles[t];
+				tile.normals = &m_skirtSide[t * HEIGHTMAP_VERTEX_NUM].normal.X;
+				tile.version = 1;
+				tile.skip = true;
+			}
+			Sage2TerrainClass::Draw_Shadow(m_indexBuffer, &tiles[0], (Int)tiles.size(), HEIGHTMAP_VERTEX_NUM, HEIGHTMAP_POLYGON_NUM);
 		}
 		return;
 	}
@@ -2116,13 +2416,26 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 					Sage2TopViewClass::End();
 				}
 			}
-			std::vector<Sage2TerrainClass::Tile> tiles(m_numVertexBufferTiles);
+			std::vector<Sage2TerrainClass::Tile> tiles(m_numVertexBufferTiles + m_numSkirtTiles);
 			for (Int t = 0; t < m_numVertexBufferTiles; t++)
 			{
 				tiles[t].vertexBuffer = m_vertexBufferTiles[t];
 				tiles[t].normals = &m_sideNormals[t * HEIGHTMAP_VERTEX_NUM].normal.X;
 				tiles[t].version = m_sideNormalVersions[t];
 			}
+			// Tiberium Project @feature (10.23) the ground past the map's edge, the tiles in view
+			Int skirtShown = 0;
+			for (Int t = 0; t < m_numSkirtTiles; t++)
+			{
+				Sage2TerrainClass::Tile &tile = tiles[m_numVertexBufferTiles + t];
+				tile.vertexBuffer = m_skirtTiles[t];
+				tile.normals = &m_skirtSide[t * HEIGHTMAP_VERTEX_NUM].normal.X;
+				tile.version = 1;
+				tile.skip = rinfo.Camera.Cull_Box(m_skirtBoxes[t]);
+				if (!tile.skip)
+					skirtShown++;
+			}
+			(void)skirtShown;
 			// the shroud goes into the same pass: Zero Hour's own shroud pass needs a depth equal to
 			// the terrain's, which the fixed-function transform does not reproduce bit for bit
 			Sage2TerrainClass::Shroud shroud = { nullptr, 0.0f, 0.0f, 0.0f, 0.0f };
@@ -2139,7 +2452,11 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			// Tiberium Project @bugfix and for the meshes the C&C4 effects draw this frame, which take it in
 			// their own pass too, whichever way the terrain is drawn
 			Sage2TerrainClass::Set_Object_Shroud(shroud);
-			if (Sage2TerrainClass::Draw(m_stageZeroTexture, m_indexBuffer, &tiles[0], m_numVertexBufferTiles, HEIGHTMAP_VERTEX_NUM, HEIGHTMAP_POLYGON_NUM, shroud))
+			const Bool drew = Sage2TerrainClass::Draw(m_stageZeroTexture, m_indexBuffer, &tiles[0], (Int)tiles.size(), HEIGHTMAP_VERTEX_NUM, HEIGHTMAP_POLYGON_NUM, shroud);
+			// Tiberium Project @feature (10.23) C&C4's fade spread over the ground drawn past the edge, only while it is
+			s_skirtDrawnDepth = drew && m_numSkirtTiles > 0 ? m_skirtCells * MAP_XY_FACTOR : 0.0f;
+			Sage2ShroudClass::Set_Border_Reach(s_skirtDrawnDepth > 0.0f ? WorldHeightMap::getSkirtReach() : 0.0f);
+			if (drew)
 			{
 				devicePasses = 0;	// drawn, shroud included; the shoreline, blend and road passes below still run
 				sage2Drew = TRUE;
