@@ -106,6 +106,8 @@ static const Real DRAWABLE_OVERSCAN = 75.0f;  ///< 3D world coords of how much t
 
 constexpr const Real NearZ = MAP_XY_FACTOR; ///< Set the near to MAP_XY_FACTOR. Improves z buffer resolution.
 
+Bool W3DView::s_terrainFitsView = FALSE;	// Tiberium Project @feature (Options.ini Sage2TerrainFitsView, set by W3DDisplay)
+
 //=================================================================================================
 inline Real minf(Real a, Real b) { if (a < b) return a; else return b; }
 inline Real maxf(Real a, Real b) { if (a > b) return a; else return b; }
@@ -164,6 +166,7 @@ W3DView::W3DView()
 	m_3DCamera = nullptr;
 	m_2DCamera = nullptr;
 	m_timeMultiplier = 1;
+	m_fittedTerrainDrawSize.x = m_fittedTerrainDrawSize.y = 0;	// Tiberium Project @feature
 
 #if PRESERVE_RETAIL_SCRIPTED_CAMERA
 	m_initialGroundLevel = 10.0f;
@@ -970,6 +973,7 @@ void W3DView::reset()
 	setGuardBandBias( &gb );
 
 	m_recalcCameraConstraintsAfterScrolling = false;
+	m_fittedTerrainDrawSize.x = m_fittedTerrainDrawSize.y = 0;	// Tiberium Project @feature the next map starts from its own view
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3789,7 +3793,7 @@ void W3DView::Add_Camera_Shake (const Coord3D & position,float radius,float dura
 	CameraShakerSystem.Add_Camera_Shake(vpos,radius,duration,power);
 }
 
-bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
+bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions)
 {
 	if (TheGlobalData && TheGlobalData->m_drawEntireTerrain)
 	{
@@ -3813,14 +3817,109 @@ bool W3DView::getDesiredTerrainDrawSize(ICoord2D &dimensions) const
 		// and uses terrain oversize if it needs to enlarge.
 		dimensions.x = WorldHeightMap::NORMAL_DRAW_WIDTH;
 		dimensions.y = WorldHeightMap::NORMAL_DRAW_HEIGHT;
-		return true;
+	}
+	else
+	{
+		// TheSuperHackers @tweak xezon 31/12/2025 Increases visible terrain area when lowering the camera pitch.
+		// Note: The default camera pitch in Generals was 37.5, which we prefer to keep the normal draw size for.
+		dimensions.x = WorldHeightMap::LOW_ANGLE_DRAW_WIDTH;
+		dimensions.y = WorldHeightMap::LOW_ANGLE_DRAW_HEIGHT;
 	}
 
-	// TheSuperHackers @tweak xezon 31/12/2025 Increases visible terrain area when lowering the camera pitch.
-	// Note: The default camera pitch in Generals was 37.5, which we prefer to keep the normal draw size for.
-	dimensions.x = WorldHeightMap::LOW_ANGLE_DRAW_WIDTH;
-	dimensions.y = WorldHeightMap::LOW_ANGLE_DRAW_HEIGHT;
+	// Tiberium Project @feature the window grown to the ground the player's view reaches
+	if (s_terrainFitsView && m_isUserControlled)
+		fitTerrainDrawSizeToView(dimensions, cameraPitch > ViewDefaultLowPitchRadians);
 	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature the terrain drawn as far as the view's ground reaches. Zero Hour draws a fixed
+// window of the heightmap round the view (129 cells, 257 at a low pitch), enough for its own camera heights;
+// zoomed out further (a mod's higher camera, or past its height with EnforceMaxCameraHeight off) the ground
+// ended in black while the objects past it were still drawn. The four screen corners' rays are met with the
+// lowest ground (the farthest they can reach) and the window made to hold them, with a tile to spare, as
+// HeightMapRenderObjClass::updateCenter centres it (on the ground seen, or a quarter of its side ahead of the
+// pivot at a low pitch); the whole map where a corner sees the sky. It grows at once and shrinks only by two
+// tiles or more, so a turn of the wheel does not remake the terrain's buffers every frame. Drawn only: the
+// logic never reads the window.
+//-------------------------------------------------------------------------------------------------
+void W3DView::fitTerrainDrawSizeToView(ICoord2D &dimensions, Bool centredOnView)
+{
+	const WorldHeightMap *heightMap = TheTerrainRenderObject != nullptr ? TheTerrainRenderObject->getMap() : nullptr;
+	if (heightMap == nullptr || m_3DCamera == nullptr)
+		return;
+	const Int mapX = heightMap->getXExtent();
+	const Int mapY = heightMap->getYExtent();
+	Real needX = (Real)mapX;
+	Real needY = (Real)mapY;
+
+	const Matrix3D &transform = m_3DCamera->Get_Transform();
+	const Vector3 eye = m_3DCamera->Get_Position();
+	const Real groundZ = TheTerrainRenderObject->getMinHeight();
+	Vector2 planeMin, planeMax;
+	m_3DCamera->Get_View_Plane(planeMin, planeMax);
+	Vector2 corner[4];
+	Bool onGround = eye.Z > groundZ;
+	for (Int k = 0; k < 4 && onGround; ++k)
+	{
+		// camera space looks down its -z, the view plane at distance 1
+		const Vector3 dir = transform.Rotate_Vector(Vector3((k & 1) ? planeMax.X : planeMin.X, (k & 2) ? planeMax.Y : planeMin.Y, -1.0f));
+		if (dir.Z > -0.01f)	// at or above the horizon: it reaches the map's far side
+			onGround = FALSE;
+		else
+		{
+			const Real t = (groundZ - eye.Z) / dir.Z;
+			corner[k].Set(eye.X + dir.X * t, eye.Y + dir.Y * t);
+		}
+	}
+	if (onGround)
+	{
+		constexpr const Real spare = VERTEX_BUFFER_TILE_LENGTH * MAP_XY_FACTOR;	// ground above the lowest, the centring's rounding
+		if (centredOnView)
+		{
+			Real loX = corner[0].X, hiX = corner[0].X, loY = corner[0].Y, hiY = corner[0].Y;
+			for (Int k = 1; k < 4; ++k)
+			{
+				loX = minf(loX, corner[k].X);
+				hiX = maxf(hiX, corner[k].X);
+				loY = minf(loY, corner[k].Y);
+				hiY = maxf(hiY, corner[k].Y);
+			}
+			needX = (hiX - loX + spare) / MAP_XY_FACTOR;
+			needY = (hiY - loY + spare) / MAP_XY_FACTOR;
+		}
+		else
+		{
+			// a square window of side L whose middle is L/4 along the view's direction d from the pivot: for each
+			// corner c from the pivot and each axis, L/2 - L/4 d >= c and L/2 + L/4 d >= -c (|d| <= 1)
+			const Vector3 forward = m_3DCamera->Get_Forward_Dir();
+			Real side = 0.0f;
+			for (Int k = 0; k < 4; ++k)
+			{
+				const Real c[2] = { corner[k].X - m_pos.x, corner[k].Y - m_pos.y };
+				const Real d[2] = { forward.X, forward.Y };
+				for (Int a = 0; a < 2; ++a)
+				{
+					side = maxf(side, c[a] / (0.5f - 0.25f * d[a]));
+					side = maxf(side, -c[a] / (0.5f + 0.25f * d[a]));
+				}
+			}
+			needX = needY = (side + spare) / MAP_XY_FACTOR;
+		}
+	}
+
+	// in whole vertex buffer tiles, as Zero Hour's own sizes are, and never past the map
+	const Int tilesX = (Int)WWMath::Ceil(maxf(needX - 1.0f, 0.0f) / VERTEX_BUFFER_TILE_LENGTH);
+	const Int tilesY = (Int)WWMath::Ceil(maxf(needY - 1.0f, 0.0f) / VERTEX_BUFFER_TILE_LENGTH);
+	const Int fitX = std::min(1 + tilesX * VERTEX_BUFFER_TILE_LENGTH, mapX);
+	const Int fitY = std::min(1 + tilesY * VERTEX_BUFFER_TILE_LENGTH, mapY);
+	constexpr const Int shrinkBy = 2 * VERTEX_BUFFER_TILE_LENGTH;
+	if (fitX > m_fittedTerrainDrawSize.x || fitX + shrinkBy <= m_fittedTerrainDrawSize.x)
+		m_fittedTerrainDrawSize.x = fitX;
+	if (fitY > m_fittedTerrainDrawSize.y || fitY + shrinkBy <= m_fittedTerrainDrawSize.y)
+		m_fittedTerrainDrawSize.y = fitY;
+	dimensions.x = std::max(dimensions.x, m_fittedTerrainDrawSize.x);
+	dimensions.y = std::max(dimensions.y, m_fittedTerrainDrawSize.y);
 }
 
 void W3DView::updateTerrain()

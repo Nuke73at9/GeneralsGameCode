@@ -146,6 +146,10 @@ public:
 
 	virtual void init() override;  ///< init/re-init the W3DView
 	virtual void reset() override;
+
+	/// Tiberium Project @feature the terrain drawn as far as the view's ground reaches (Options.ini Sage2TerrainFitsView)
+	static void setTerrainFitsView(Bool on) { s_terrainFitsView = on; }
+	static Bool getTerrainFitsView() { return s_terrainFitsView; }
 	virtual void drawView() override;  ///< draw this view
 	virtual void updateView() override;	///<called once per frame to determine the final camera and object transforms
 	virtual void stepView() override; ///< Update view for every fixed time step
@@ -299,6 +303,8 @@ private:
 	Bool m_cameraAreaConstraintsValid; ///< If false, recalculates the camera area constraints in the next render update
 	Bool m_recalcCameraConstraintsAfterScrolling; ///< Recalculates the camera area constraints after the user has moved the camera
 	Bool m_recalcCamera; ///< Recalculates the camera transform in the next render update
+	ICoord2D m_fittedTerrainDrawSize; ///< Tiberium Project @feature the terrain cells the view's ground needs drawn, kept while zooming in a little
+	static Bool s_terrainFitsView; ///< Tiberium Project @feature
 
 	Real getHeightAroundPos(Real x, Real y, Real terrainSampleSize = TERRAIN_SAMPLE_SIZE) const;
 	Real getCameraOffsetZ() const;
@@ -331,7 +337,8 @@ private:
 	void pitchCameraOneFrame();							///< Do one frame of a pitch camera movement.
 	void getAxisAlignedViewRegion(Region3D &axisAlignedRegion);	///< Find 3D Region enclosing all possible drawables.
 	void calcDeltaScroll(Coord2D &screenDelta);
-	bool getDesiredTerrainDrawSize(ICoord2D &dimensions) const;
+	bool getDesiredTerrainDrawSize(ICoord2D &dimensions);
+	void fitTerrainDrawSizeToView(ICoord2D &dimensions, Bool centredOnView);	///< Tiberium Project @feature
 	void updateTerrain();
 
 	// (gth) C&C3 animation controlled camera feature

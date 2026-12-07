@@ -143,6 +143,7 @@ namespace
 	{
 		Int frame;
 		Bool hasZoom, hasPitch, hasPosition, hasAngle;
+		Bool byUser;	// Tiberium Project @feature (a seventh field "user": moved as the player's input moves it)
 		Real zoom, pitchDegrees, x, y, angleDegrees;
 	};
 
@@ -426,6 +427,7 @@ void TiberiumTest::setCameras( const char *spec )
 		step.hasPitch = f.size() > 2 && parseField( f[2], step.pitchDegrees );
 		step.hasPosition = f.size() > 4 && parseField( f[3], step.x ) && parseField( f[4], step.y );
 		step.hasAngle = f.size() > 5 && parseField( f[5], step.angleDegrees );
+		step.byUser = f.size() > 6 && f[6] == "user";
 		s_cameras.push_back( step );
 		s_active = TRUE;
 	}
@@ -1053,14 +1055,32 @@ void TiberiumTest::update()
 				at.x = step.x;
 				at.y = step.y;
 				at.z = 0.0f;
-				TheTacticalView->lookAt( &at );
+				if ( step.byUser )
+					TheTacticalView->userLookAt( &at );
+				else
+					TheTacticalView->lookAt( &at );
 			}
 			if ( step.hasZoom )
-				TheTacticalView->setZoom( step.zoom );
+			{
+				if ( step.byUser )
+					TheTacticalView->userSetZoom( step.zoom );
+				else
+					TheTacticalView->setZoom( step.zoom );
+			}
 			if ( step.hasPitch )
-				TheTacticalView->setPitch( step.pitchDegrees * PI / 180.0f );
+			{
+				if ( step.byUser )
+					TheTacticalView->userSetPitch( step.pitchDegrees * PI / 180.0f );
+				else
+					TheTacticalView->setPitch( step.pitchDegrees * PI / 180.0f );
+			}
 			if ( step.hasAngle )
-				TheTacticalView->setAngle( step.angleDegrees * PI / 180.0f );
+			{
+				if ( step.byUser )
+					TheTacticalView->userSetAngle( step.angleDegrees * PI / 180.0f );
+				else
+					TheTacticalView->setAngle( step.angleDegrees * PI / 180.0f );
+			}
 			// the control bar again: the game's start may still set its own after the first time
 			if ( s_controlBarSet && TheControlBar != nullptr )
 				TheControlBar->switchControlBarStage( (ControlBarStages)s_controlBarStage );

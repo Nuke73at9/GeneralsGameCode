@@ -91,6 +91,7 @@ static void drawFramerateBar();
 #include "W3DDevice/GameClient/W3DProjectedShadow.h"
 #include "W3DDevice/GameClient/W3DScreenshot.h"
 #include "W3DDevice/GameClient/W3DShroud.h"
+#include "W3DDevice/GameClient/W3DView.h"	// Tiberium Project @feature (Sage2TerrainFitsView)
 #include "WWMath/wwmath.h"
 #include "WWLib/registry.h"
 #include "WW3D2/ww3d.h"
@@ -1020,6 +1021,9 @@ void W3DDisplay::init()
 			// fogged ground is drawn: 1 at the game's own fog level, 0 as clear (C&C4's multiplayer draws no fog)
 			Sage2ShroudClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2Shroud", TRUE));
 			Sage2ShroudClass::Set_Fog_Strength(prefs.getReal("Sage2ShroudFog", 1.0f));
+			// Tiberium Project @feature the terrain drawn as far as the player's view reaches, so zooming out shows
+			// the map up to its edge, not black past Zero Hour's fixed window of it (no: Zero Hour's window)
+			W3DView::setTerrainFitsView(cnc4Style && prefs.getBool("Sage2TerrainFitsView", TRUE));
 			// Tiberium Project @feature C&C4's distortion pass (its distortion particles and the shroud's edges bend
 			// what is behind them); drawn with the heat effects (GameLOD UseHeatEffects, Options.ini HeatEffects)
 			Sage2DistortionClass::Set_Enabled(cnc4Style && prefs.getBool("Sage2Distortion", TRUE));
