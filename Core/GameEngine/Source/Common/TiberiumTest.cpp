@@ -1678,6 +1678,7 @@ void TiberiumTest::update()
 		const UIStep &step = s_uiSteps[n];
 		if ( step.frame != s_frame )
 			continue;
+		Bool taken = TRUE;	// Tiberium Project @bugfix (whether the first chain of steps below took it)
 		if ( step.action == "select" && TheInGameUI != nullptr && TheGameLogic != nullptr )
 		{
 			TheInGameUI->deselectAllDrawables();
@@ -3346,7 +3347,14 @@ void TiberiumTest::update()
 				how = " (what?)";
 			log( "frame %d: ui: queue %s%s", (int)s_frame, step.arg.c_str(), how );
 		}
-		else if ( step.action == "soundlog" )
+		else
+			taken = FALSE;
+		// Tiberium Project @bugfix MSVC nests each else-if of a chain in the one before and stops past 128 levels (C1061,
+		// the PC's build of this file with two steps more): the steps go on as a second chain, tried only for a step the
+		// first did not take
+		if ( taken )
+			continue;
+		if ( step.action == "soundlog" )
 		{
 			// Tiberium Project @feature (the test, 4/12) "soundlog=1|0": each sound event asked for, logged (or not)
 			s_logSounds = atoi( step.arg.c_str() ) != 0;
