@@ -1268,9 +1268,10 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 10;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	XferVersion currentVersion = 11;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
 	// 5 its squads' refills, 6 its money left unspent, 7 its units' health as last looked over (its fights), 8 what its
-	// construction yards build for its build list, 9 its opening, 10 the factories whose last work was an upgrade
+	// construction yards build for its build list, 9 its opening, 10 the factories whose last work was an upgrade,
+	// 11 its garrisons
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1525,6 +1526,35 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 			xfer->xferObjectID( &id );
 			if( xfer->getXferMode() == XFER_LOAD )
 				m_upgradedLast.insert( id );
+		}
+	}
+	// Tiberium Project (12.02) its garrisons
+	if( version >= 11 )
+	{
+		UnsignedInt count = (UnsignedInt)m_garrisons.size();
+		xfer->xferUnsignedInt( &count );
+		std::map<ObjectID, GarrisonMission>::iterator it = m_garrisons.begin();
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_garrisons.clear();
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			ObjectID building = INVALID_ID;
+			GarrisonMission mission;
+			mission.unit = INVALID_ID;
+			mission.started = 0;
+			mission.inside = FALSE;
+			if( xfer->getXferMode() != XFER_LOAD )
+			{
+				building = it->first;
+				mission = it->second;
+				++it;
+			}
+			xfer->xferObjectID( &building );
+			xfer->xferObjectID( &mission.unit );
+			xfer->xferUnsignedInt( &mission.started );
+			xfer->xferBool( &mission.inside );
+			if( xfer->getXferMode() == XFER_LOAD )
+				m_garrisons[ building ] = mission;
 		}
 	}
 

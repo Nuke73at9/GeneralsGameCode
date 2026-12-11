@@ -5253,6 +5253,27 @@ void TiberiumTest::update()
 		}
 #endif
 #if RTS_ZEROHOUR
+		else if ( step.action == "garrisons" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 12.02) "garrisons": each garrisonable building (a civilian house, a bunker): whose,
+			// where, how many inside of how many (the skirmish AI's garrisons)
+			Int count = 0, held = 0;
+			for ( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+			{
+				ContainModuleInterface *contain = obj->getContain();
+				if ( contain == nullptr || !contain->isGarrisonable() || obj->isEffectivelyDead() )
+					continue;
+				++count;
+				const Player *who = obj->getControllingPlayer();
+				const Int inside = (Int)contain->getContainCount();
+				held += inside > 0 ? 1 : 0;
+				if ( step.arg == "all" || inside > 0 )
+					log( "frame %d: ui: garrison %s #%u at %.0f %.0f, player %d's, %d of %d inside", (int)s_frame,
+						obj->getTemplate()->getName().str(), (unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y,
+						who != nullptr ? (int)who->getPlayerIndex() : -1, inside, (int)contain->getContainMax() );
+			}
+			log( "frame %d: ui: garrisons: %d, %d with someone inside", (int)s_frame, (int)count, (int)held );
+		}
 		else if ( step.action == "docks" && TheGameLogic != nullptr )
 		{
 			// every object of a kind with a dock (supply centers, crystals): who is docking there, and

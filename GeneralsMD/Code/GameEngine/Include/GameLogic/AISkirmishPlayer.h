@@ -151,6 +151,17 @@ protected:
 	UnsignedInt m_baseBusySince;		///< when its base was last being built or waiting on a request of its scripts
 	void takeNodes( const Coord3D &base, std::vector<Object *> &freeHome, std::vector<Object *> &freeAfield,
 		std::vector<Object *> &idleHome, UnsignedInt now );
+	// Tiberium Project @feature (12.02) its garrisons (Kane's Wrath's AI's Garrison state): the building each of its units is
+	// sent into or holds, since when, and whether it is inside yet
+	struct GarrisonMission
+	{
+		ObjectID unit;
+		UnsignedInt started;
+		Bool inside;
+	};
+	std::map<ObjectID, GarrisonMission> m_garrisons;
+	void garrisonBuildings( const Coord3D &base, std::vector<Object *> &freeHome, std::vector<Object *> &freeAfield,
+		std::vector<Object *> &idleHome, UnsignedInt now );
 	// Tiberium Project @feature (12.16) its squads short of soldiers (Kane's Wrath's), sent to a structure of its own that
 	// brings their dead back (SquadReinforceUpdate); such a structure built for them when it has none
 	struct RefillMission

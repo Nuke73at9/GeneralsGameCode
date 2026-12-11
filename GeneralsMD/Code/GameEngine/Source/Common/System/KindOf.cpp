@@ -171,6 +171,7 @@ const char* const KindOfMaskType::s_bitNameList[] =
 	"NOT_SELLABLE",										// Tiberium Project
 	"COVER",													// Tiberium Project
 	"NO_COVER",												// Tiberium Project
+	"SKIRMISH_AI_DONT_GARRISON",			// Tiberium Project
 
 	nullptr
 };

@@ -69,6 +69,7 @@
 #include "GameLogic/Module/SquadUpdate.h"
 #include "GameLogic/Module/TiberiumZoneNodeUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
+#include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/ReplaceSelfUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -105,6 +106,11 @@ namespace
 	const Int NODE_RETAKERS = 4;		///< sent to an enemy's (it is held, and likely guarded)
 	const Int NODE_MOST_TAKERS = 8;	///< the most sent to one node (more each time its takers die there)
 	const UnsignedInt NODE_RETRY = 60 * LOGICFRAMES_PER_SECOND;	///< after its takers die at a node, it waits this long (more each time)
+	// Tiberium Project (12.02) its garrisons (Kane's Wrath's AI's Garrison state)
+	const Int GARRISONS_HELD = 2;			///< buildings it holds at once (Kane's Wrath's Optimal personalities' Garrison targets; easy: 1)
+	const Real GARRISON_RANGE = 1600.0f;	///< a building this near its base (custom: Kane's Wrath's NeutralGarrison heuristic is in its engine)
+	const Real GARRISON_SAFE = 600.0f;	///< with no enemy this near it (its CaptureTech state's EnemyNearby)
+	const UnsignedInt GARRISON_GIVE_UP = 60 * LOGICFRAMES_PER_SECOND;	///< a unit not inside by now goes back to its duties
 	// Tiberium Project (12.16) its base, where its scripts stop building it
 	const UnsignedInt BASE_PERIOD = 5 * LOGICFRAMES_PER_SECOND;	///< how often it looks over its base
 	const UnsignedInt BASE_STALL = 20 * LOGICFRAMES_PER_SECOND;	///< nothing begun for this long: its scripts have stalled
@@ -1098,6 +1104,10 @@ void AISkirmishPlayer::commandArmy()
 
 	// the control nodes: its takers kept at their nodes, and new takers sent (they are no longer free for the rest)
 	takeNodes( base, freeHome, freeAfield, idleHome, now );
+
+	// Tiberium Project (12.02) its garrisons (a side with a Tiberium start): those holding one are no longer free either
+	if( sideTemplate != nullptr && sideTemplate->getStartArrivalCount() > 0 )
+		garrisonBuildings( base, freeHome, freeAfield, idleHome, now );
 
 	// defend: an enemy that is a danger at one of its buildings
 	// (enemies only: rejecting allies, the neutral and its own, as isLocationSafe does; the filter matches its own
@@ -2153,6 +2163,146 @@ void AISkirmishPlayer::takeNodes( const Coord3D &base, std::vector<Object *> &fr
 				(Int)candidates.size(), (UnsignedInt)node->getID(), node->getTemplate()->getName().str(), at.x, at.y,
 				wanted[w].enemy ? "an enemy's" : "nobody's" );
 	}
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) its garrisons, as Kane's Wrath's AI's Garrison state has them (its Defensive, Guerilla
+	and Optimal personalities; C&C4's Defense ones, DefenseGarrisonRelaxed): a free infantry unit that can attack (a squad: its
+	soldiers) sent into an empty building nobody holds that takes a garrison (a civilian house, a tower), up to
+	GARRISONS_HELD at once (easy: one, as its Optimal and Guerilla ones garrison only late in an easy game). Not one its own
+	game's data keeps out of garrisons (SKIRMISH_AI_DONT_GARRISON: commandos, engineers, Kane's Wrath's Black Hand, cyborg,
+	Shadow, grenadier and Zone Trooper squads), nor a harvester or one left out of select-all, as both games' teams leave them.
+	Which building is the project's own rule (Kane's Wrath's NeutralGarrison heuristic is in its engine): the nearest to its
+	base within GARRISON_RANGE, with no enemy within GARRISON_SAFE of it. Those inside keep it (its team's AlwaysRelease is
+	false): they are no longer free for its waves, pushes or defence. */
+//----------------------------------------------------------------------------------------------------------
+void AISkirmishPlayer::garrisonBuildings( const Coord3D &base, std::vector<Object *> &freeHome, std::vector<Object *> &freeAfield,
+	std::vector<Object *> &idleHome, UnsignedInt now )
+{
+	// whether a building takes a garrison, and holds nobody's (a civilian's, the neutral player's) or its own
+	struct Garrisons
+	{
+		static ContainModuleInterface *contain( Object *b )
+		{
+			ContainModuleInterface *c = b != nullptr && !b->isEffectivelyDead() ? b->getContain() : nullptr;
+			return c != nullptr && c->isGarrisonable() ? c : nullptr;
+		}
+		static Bool nobodys( const Object *b )
+		{
+			const Player *holder = b->getControllingPlayer();
+			return holder == nullptr || holder == ThePlayerList->getNeutralPlayer() || !holder->isPlayableSide();
+		}
+	};
+	// the garrisons under way and held: the unit alive and its, the building standing and not another's, in time
+	std::set<ObjectID> busy;
+	for( std::map<ObjectID, GarrisonMission>::iterator it = m_garrisons.begin(); it != m_garrisons.end(); )
+	{
+		Object *building = TheGameLogic->findObjectByID( it->first );
+		Object *unit = TheGameLogic->findObjectByID( it->second.unit );
+		ContainModuleInterface *c = Garrisons::contain( building );
+		const Bool alive = unit != nullptr && !unit->isEffectivelyDead() && unit->getControllingPlayer() == m_player;
+		// (inside: it holds the building, which is its player's now; a squad's soldiers inside, the squad keeps with them)
+		const Bool held = c != nullptr && c->getContainCount() > 0 && building->getControllingPlayer() == m_player;
+		const Bool lost = c == nullptr || ( !held && !Garrisons::nobodys( building ) ) || !alive;
+		const Bool late = !held && now - it->second.started >= GARRISON_GIVE_UP;
+		if( lost || late )
+		{
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d's garrison of %u: %s", now, (Int)m_player->getPlayerIndex(), (UnsignedInt)it->first,
+					c == nullptr ? "the building is gone" : !alive ? "its unit is lost" : late ? "out of time" : "another holds it" );
+			if( alive && !held && unit->getAI() != nullptr )
+				unit->getAI()->aiIdle( CMD_FROM_AI );
+			m_garrisons.erase( it++ );
+			continue;
+		}
+		if( held && !it->second.inside )
+		{
+			it->second.inside = TRUE;
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI player %d garrisons its %s at %.0f %.0f with its %s", now, (Int)m_player->getPlayerIndex(),
+					building->getTemplate()->getName().str(), building->getPosition()->x, building->getPosition()->y,
+					unit->getTemplate()->getName().str() );
+		}
+		// (one stopped short, its order lost: in again)
+		if( !held && unit->getAI() != nullptr && unit->getAI()->isIdle() && !isSquadFighting( unit ) )
+			unit->getAI()->aiEnter( building, CMD_FROM_AI );
+		busy.insert( unit->getID() );
+		++it;
+	}
+	std::vector<Object *> *pools[] = { &freeHome, &freeAfield, &idleHome };
+	for( Int p = 0; p < 3; ++p )
+		pools[p]->erase( std::remove_if( pools[p]->begin(), pools[p]->end(), [&busy]( Object *o )
+			{ return busy.count( o->getID() ) > 0; } ), pools[p]->end() );
+
+	// a new one, one a look
+	if( (Int)m_garrisons.size() >= ( getAIDifficulty() == DIFFICULTY_EASY ? 1 : GARRISONS_HELD ) )
+		return;
+	PartitionFilterPlayerAffiliation filterEnemy( m_player, ALLOW_ALLIES | ALLOW_NEUTRAL, false );
+	PartitionFilterAlive filterAlive;
+	PartitionFilterRejectByObjectStatus filterStealth( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_STEALTHED ),
+		MAKE_OBJECT_STATUS_MASK2( OBJECT_STATUS_DETECTED, OBJECT_STATUS_DISGUISED ) );
+	PartitionFilter *filters[] = { &filterEnemy, &filterAlive, &filterStealth, nullptr };
+	Object *best = nullptr;
+	Real bestDist = GARRISON_RANGE * GARRISON_RANGE;
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+	{
+		ContainModuleInterface *c = Garrisons::contain( obj );
+		if( c == nullptr || c->getContainCount() > 0 || !Garrisons::nobodys( obj ) || m_garrisons.count( obj->getID() ) > 0 )
+			continue;
+		const Real d = distanceSquared( base, obj->getPosition() );
+		if( d > bestDist || ( d == bestDist && best != nullptr && obj->getID() > best->getID() ) )
+			continue;
+		if( ThePartitionManager->getClosestObject( obj, GARRISON_SAFE, FROM_BOUNDINGSPHERE_2D, filters ) != nullptr )
+			continue;
+		best = obj;
+		bestDist = d;
+	}
+	if( best == nullptr )
+		return;
+	// its free infantry that can go in (a squad: one of its soldiers, and room for all of them), the nearest first, ties by id
+	ContainModuleInterface *c = best->getContain();
+	const Coord3D at = *best->getPosition();
+	std::vector<Object *> candidates = freeHome;
+	candidates.insert( candidates.end(), freeAfield.begin(), freeAfield.end() );
+	std::sort( candidates.begin(), candidates.end(), [&at]( Object *a, Object *b )
+		{
+			const Real da = distanceSquared( at, a->getPosition() ), db = distanceSquared( at, b->getPosition() );
+			return da != db ? da < db : a->getID() < b->getID();
+		} );
+	Object *unit = nullptr;
+	for( size_t i = 0; i < candidates.size() && unit == nullptr; ++i )
+	{
+		Object *one = candidates[i];
+		if( !one->isKindOf( KINDOF_INFANTRY ) || !one->isKindOf( KINDOF_CAN_ATTACK ) || one->isKindOf( KINDOF_SKIRMISH_AI_DONT_GARRISON )
+			|| one->isKindOf( KINDOF_IGNORES_SELECT_ALL ) || one->isKindOf( KINDOF_HARVESTER ) || isSquadFighting( one ) )
+			continue;
+		std::vector<Object *> soldiers;
+		const SquadUpdate *squad = SquadUpdate::getSquadUpdate( one );
+		if( squad != nullptr )
+			squad->getSoldiers( soldiers );
+		else
+			soldiers.push_back( one );
+		if( soldiers.empty() || (Int)soldiers.size() > c->getContainMax() - (Int)c->getContainCount()
+			|| soldiers.front()->isKindOf( KINDOF_SKIRMISH_AI_DONT_GARRISON ) )
+			continue;
+		if( c->isValidContainerFor( soldiers.front(), TRUE ) )
+			unit = one;
+	}
+	if( unit == nullptr )
+		return;
+	GarrisonMission mission;
+	mission.unit = unit->getID();
+	mission.started = now;
+	mission.inside = FALSE;
+	m_garrisons[ best->getID() ] = mission;
+	m_idleSince.erase( unit->getID() );
+	unit->getAI()->aiEnter( best, CMD_FROM_AI );
+	for( Int p = 0; p < 3; ++p )
+		pools[p]->erase( std::remove( pools[p]->begin(), pools[p]->end(), unit ), pools[p]->end() );
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI player %d sends its %s to garrison its %s at %.0f %.0f, %.0f from its base", now,
+			(Int)m_player->getPlayerIndex(), unit->getTemplate()->getName().str(), best->getTemplate()->getName().str(), at.x, at.y,
+			WWMath::Sqrt( bestDist ) );
 }
 
 //----------------------------------------------------------------------------------------------------------
