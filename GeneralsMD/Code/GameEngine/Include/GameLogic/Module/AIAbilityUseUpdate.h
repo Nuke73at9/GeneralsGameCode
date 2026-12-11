@@ -66,7 +66,11 @@
 // own over for its weapon, its SPECIAL_POWER_BASIC_SELF_BUFF): out of a fight, the nearest of its own vehicles within its
 // sight that the ability takes (TargetUpgrade: one whose upgrade it lacks), not one in a fight. DECOY (Kane's Wrath's Venom's
 // signature generator, no hint in its data: RadarHackSpecialPower's false returns on its enemies' radar): as it attacks, not
-// again while they last.
+// again while they last. GLIDE (Kane's Wrath's Shadows' gliders, on the take-off's toggle; the project's own rule: Kane's
+// Wrath's AI names only the landing, SPECIAL_POWER_MOVEMENT at the squad's goal from any distance, and how its engine gets
+// a squad up is not in its data): its whole squad up together, out of a fight with no enemy in sight, for a trip farther
+// than MinimumCutoff (where the glide's speed pays for its take-off and landing); up, down at its goal (it flies there and
+// lands, the landing's own approach), or at once where it is when it has stopped or an enemy comes into sight.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -87,6 +91,7 @@
 //     Power = KWSP_SpecialPower_ChargeDefensesTrigger CHARGE
 //     Power = KWSP_SpecialPower_AvatarCommandeerGetInRange COMMANDEER
 //     Power = KWSP_NODSignatureGenerator DECOY
+//     Power = KWSP_SpecialPower_GliderLiftOffDispatch GLIDE MinimumCutoff:769
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -116,6 +121,7 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_CHARGE,			///< Tiberium Project @feature (12.02) a defence of its own in a fight charged (the Beam Cannon's)
 	AI_ABILITY_COMMANDEER,	///< Tiberium Project @feature (12.02) a vehicle of its own taken over for its weapon (the Avatar's)
 	AI_ABILITY_DECOY,				///< Tiberium Project @feature (12.02) false returns on the enemy's radar as it attacks (the Venom's)
+	AI_ABILITY_GLIDE,				///< Tiberium Project @feature (12.02) up for a long trip, down at its goal (Kane's Wrath's Shadows' gliders)
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -138,7 +144,7 @@ public:
 		Bool allies;				///< Tiberium Project (12.02): AREA: for its allies in a fight, else its enemies
 		Bool structures;		///< ... for an enemy's structures
 		Int minTargets;			///< ... at least this many within the power's radius
-		Real minDistance;		///< Tiberium Project (12.02): MOVEMENT: only on the way somewhere farther than this
+		Real minDistance;		///< Tiberium Project (12.02): MOVEMENT, GLIDE: only on the way somewhere farther than this
 		Real range;					///< ... the spot at most this far toward it (0: there)
 		Real radius;				///< Tiberium Project (12.02): SPOTTER: an enemy this near a spotter (0: the ability's reach)
 	};
@@ -177,6 +183,8 @@ public:
 	void noteDugIn( UnsignedInt frame ) { m_dugFrame = frame; m_dugInto = INVALID_ID; }
 	/// Tiberium Project @feature (12.02) DIG_IN: those that dug into the building out again once calm (the skirmish AI's)
 	static void checkFoxhole( Object *hole );
+	/// Tiberium Project @feature (12.02) GLIDE: its squad took off for a trip to there (its own goal then)
+	void noteGlideGoal( const Coord3D &goal ) { m_glideGoal = goal; m_hasGlideGoal = TRUE; }
 
 private:
 
@@ -190,5 +198,7 @@ private:
 	UnsignedInt m_dugFrame;			///< Tiberium Project (12.02): DIG_IN: when it dug in (0: not since it came out)
 	ObjectID m_dugInto;					///< ... what it got into then (INVALID_ID: not yet seen)
 	UnsignedInt m_chargeFightFrame;	///< Tiberium Project (12.02): CHARGE: when the defence it charges last fought
+	Coord3D m_glideGoal;				///< Tiberium Project (12.02): GLIDE: where it took off for (its take-off ends its move)
+	Bool m_hasGlideGoal;
 
 };

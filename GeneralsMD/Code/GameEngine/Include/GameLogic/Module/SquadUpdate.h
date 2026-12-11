@@ -210,4 +210,7 @@ private:
 	/// Tiberium Project @bugfix (4/12) the frame (+1) its soldiers began to come out of a transport or a building: it stands
 	/// among them once they are all out and stand, or 3 s on (0: none)
 	UnsignedInt m_regroupSince;
+	/// Tiberium Project @bugfix (12.02) the formation's facing at m_lastGoal (a soldier stopped on the way sent on to his place)
+	Real m_goalCos;
+	Real m_goalSin;
 };

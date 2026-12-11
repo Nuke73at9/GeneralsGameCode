@@ -26,6 +26,8 @@
 #include "GameLogic/Module/FireWeaponUpdate.h"	// Tiberium Project
 
 #include "Common/Xfer.h"
+#include "GameLogic/AI.h"
+#include "GameLogic/AIPathfind.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
@@ -189,6 +191,10 @@ void ToggleAbilityUpdate::applyState( Bool toggled )
 		// Tiberium Project @bugfix its new locomotor at work at once (an idle unit's AI sleeps: Kane's Wrath's Shadow,
 		// on its glider, rose only a second later)
 		me->getAI()->friend_wakeUp();
+		// Tiberium Project @bugfix (12.02) and the pathfinder's cells it holds as it is now: up, none; down, where it landed
+		// (a Shadow coming down where it was took none until it walked, so others walked through it)
+		if( TheAI != nullptr && TheAI->pathfinder() != nullptr )
+			TheAI->pathfinder()->updatePos( me, me->getPosition() );
 	}
 	if( data->m_toggledStatus.any() )
 		me->setStatus( data->m_toggledStatus, toggled );

@@ -183,6 +183,10 @@ public:
 	/// is in or on its way to), and whether it is switching
 	Bool isToggledOrGoing() const { return m_switching ? !m_toggled : m_toggled; }
 	Bool isSwitching() const { return m_switching; }
+	/// Tiberium Project @feature (12.02) the power that switches it back at a spot (OffSpecialPowerTemplate: Kane's Wrath's
+	/// Shadows' landing), and the spot it is on its way to for it (null: none)
+	const SpecialPowerTemplate *friend_getOffSpecialPowerTemplate() const { return getToggleAbilityUpdateModuleData()->m_offSpecialPowerTemplate; }
+	const Coord3D *getApproachTarget() const { return m_approaching ? &m_offTarget : nullptr; }
 
 private:
 

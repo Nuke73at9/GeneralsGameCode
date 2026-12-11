@@ -2676,7 +2676,7 @@ void AIGroup::groupCreateFormation( CommandSourceType cmdSource )				///< Create
 
 // Tiberium Project @feature who uses a power given to a group's member: a C&C3 squad's soldiers (SquadUpdate), each that has
 // the power; anything else, itself
-static void squadDoers( Object *object, std::vector<Object *> &out )
+static void squadDoers( Object *object, const SpecialPowerTemplate *power, std::vector<Object *> &out )
 {
 	out.clear();
 	const SquadUpdate *squad = object->isKindOf( KINDOF_SPAWNS_ARE_THE_WEAPONS ) ? SquadUpdate::getSquadUpdate( object ) : nullptr;
@@ -2684,6 +2684,14 @@ static void squadDoers( Object *object, std::vector<Object *> &out )
 		squad->getSoldiers( out );
 	if( out.empty() )
 		out.push_back( object );
+	// Tiberium Project @bugfix (12.02) and the squad's own move ends: the power is its new order, as a unit's is (Kane's Wrath's
+	// Shadows told to land while on their way flew down to the spot, then walked after the squad, which had flown on)
+	AIUpdateInterface *ai = out[0] != object ? object->getAI() : nullptr;
+	Bool theirs = FALSE;
+	for( size_t k = 0; k < out.size() && ai != nullptr && !theirs; ++k )
+		theirs = out[k]->getSpecialPowerModule( power ) != nullptr;
+	if( theirs && ai->isMoving() )
+		ai->aiIdle( CMD_FROM_PLAYER );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2713,7 +2721,7 @@ void AIGroup::groupDoSpecialPower( UnsignedInt specialPowerID, UnsignedInt comma
 
 			// Tiberium Project @feature a C&C3 squad's abilities are its soldiers': each that has it uses it
 			std::vector<Object *> doers;
-			squadDoers( member, doers );
+			squadDoers( member, spTemplate, doers );
 			for( size_t k = 0; k < doers.size(); ++k )
 			{
 				Object *object = doers[k];
@@ -2723,6 +2731,9 @@ void AIGroup::groupDoSpecialPower( UnsignedInt specialPowerID, UnsignedInt comma
 					if( TheActionManager->canDoSpecialPower( object, spTemplate, CMD_FROM_PLAYER, commandOptions ) )
 					{
 						mod->doSpecialPower( commandOptions );
+						// Tiberium Project @bugfix (12.02) its player's order: a guarding unit keeps no post from before it
+						if( object->getAI() != nullptr )
+							object->getAI()->endStanceLeash();
 
 						object->friend_setUndetectedDefector( FALSE );// My secret is out
 					}
@@ -2768,7 +2779,7 @@ void AIGroup::groupDoSpecialPowerAtLocation( UnsignedInt specialPowerID, const C
 
 			// Tiberium Project @feature a C&C3 squad's abilities are its soldiers': each that has it uses it
 			std::vector<Object *> doers;
-			squadDoers( member, doers );
+			squadDoers( member, spTemplate, doers );
 			for( size_t k = 0; k < doers.size(); ++k )
 			{
 				Object *object = doers[k];
@@ -2778,6 +2789,9 @@ void AIGroup::groupDoSpecialPowerAtLocation( UnsignedInt specialPowerID, const C
 					if( TheActionManager->canDoSpecialPowerAtLocation( object, location, CMD_FROM_PLAYER, spTemplate, objectInWay, commandOptions ) )
 					{
 						mod->doSpecialPowerAtLocation( location, angle, commandOptions );
+						// Tiberium Project @bugfix (12.02) its player's order: a guarding unit keeps no post from before it
+						if( object->getAI() != nullptr )
+							object->getAI()->endStanceLeash();
 
 						object->friend_setUndetectedDefector( FALSE );// My secret is out
 					}
@@ -2815,7 +2829,7 @@ void AIGroup::groupDoSpecialPowerAtObject( UnsignedInt specialPowerID, Object *t
 
 			// Tiberium Project @feature a C&C3 squad's abilities are its soldiers': each that has it uses it
 			std::vector<Object *> doers;
-			squadDoers( member, doers );
+			squadDoers( member, spTemplate, doers );
 			for( size_t k = 0; k < doers.size(); ++k )
 			{
 				Object *object = doers[k];
@@ -2825,6 +2839,9 @@ void AIGroup::groupDoSpecialPowerAtObject( UnsignedInt specialPowerID, Object *t
 					if( TheActionManager->canDoSpecialPowerAtObject( object, target, CMD_FROM_PLAYER, spTemplate, commandOptions ) )
 					{
 						mod->doSpecialPowerAtObject( target, commandOptions );
+						// Tiberium Project @bugfix (12.02) its player's order: a guarding unit keeps no post from before it
+						if( object->getAI() != nullptr )
+							object->getAI()->endStanceLeash();
 
 						object->friend_setUndetectedDefector( FALSE );// My secret is out
 					}

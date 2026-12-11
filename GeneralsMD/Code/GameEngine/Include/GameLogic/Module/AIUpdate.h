@@ -590,6 +590,12 @@ public:
 	const Coord3D *getCurrentVictimPos() const;
 
 	void setLocomotorUpgrade(Bool set);
+	/// Tiberium Project @feature (12.02) on its upgraded locomotors (a C&C3 squad follows its soldiers': Kane's Wrath's Shadows
+	/// on their gliders)
+	Bool isLocomotorUpgraded() const { return m_upgradedLocomotors; }
+	/// Tiberium Project @bugfix (12.02) an ability its player ordered it to use is an order of its player's: a guarding unit
+	/// keeps no post from before it (Kane's Wrath's Shadows walked back from where they landed to where they had flown from)
+	void endStanceLeash() { m_stanceHomeValid = FALSE; }
 
 	// This function is used to notify the unit that it may have a target of opportunity to attack.
 	void wakeUpAndAttemptToTarget();

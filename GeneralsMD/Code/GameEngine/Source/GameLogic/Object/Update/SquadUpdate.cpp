@@ -117,6 +117,8 @@ SquadUpdate::SquadUpdate( Thing *thing, const ModuleData* moduleData ) : UpdateM
 	m_rfStatusFrame = 0;
 	m_rfBegun = FALSE;
 	m_regroupSince = 0;
+	m_goalCos = 1.0f;
+	m_goalSin = 0.0f;
 	// (the squads spread their looks over the frames by their IDs)
 	setWakeFrame( getObject(), UPDATE_SLEEP( 1 + ( (UnsignedInt)getObject()->getID() % LOOK_EVERY ) ) );
 }
@@ -487,6 +489,28 @@ UpdateSleepTime SquadUpdate::update()
 				mai->setStance( ai->getStance() );
 		}
 
+	// Tiberium Project @feature (12.02) its locomotors its soldiers': most of them on their upgraded set (Kane's Wrath's Shadows on
+	// their gliders, whose horde switches with them: its own SwitchLocomotorsSpecialAbilityUpdate), it on its own, if it has
+	// one (it walked on while they flew, their places about it); come down, it stands among them once they stand (it stood
+	// where it was when they landed elsewhere, so they walked back to it)
+	{
+		Int up = 0;
+		for( size_t k = 0; k < members.size(); ++k )
+			if( members[k] != nullptr && members[k]->getAIUpdateInterface()->isLocomotorUpgraded() )
+				++up;
+		const Bool upgraded = up * 2 > alive;
+		if( upgraded != ai->isLocomotorUpgraded() )
+		{
+			ai->setLocomotorUpgrade( upgraded );
+			if( !upgraded )
+				m_regroupSince = TheGameLogic->getFrame() + 1;
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: squad %s #%u: %s, %d of its %d soldiers on their upgraded locomotors", TheGameLogic->getFrame(),
+					me->getTemplate()->getName().str(), (unsigned)me->getID(), upgraded ? "on its upgraded locomotors" : "on its own locomotors again",
+					(int)up, (int)alive );
+		}
+	}
+
 	const AIStateType state = ai->getAIStateType();
 	// (its soldiers take its orders as given to it: a player's order is theirs too, and so not undone by their own
 	// retaliation; its own moves after them are the AI's)
@@ -516,6 +540,8 @@ UpdateSleepTime SquadUpdate::update()
 				c = ( goal.x - pos.x ) / len;
 				s = ( goal.y - pos.y ) / len;
 			}
+			m_goalCos = c;
+			m_goalSin = s;
 			for( size_t k = 0; k < members.size(); ++k )
 			{
 				AIUpdateInterface *mai = members[k] != nullptr ? members[k]->getAIUpdateInterface() : nullptr;
@@ -530,6 +556,29 @@ UpdateSleepTime SquadUpdate::update()
 			if( TiberiumTest::isActive() && !follow )
 				TiberiumTest::log( "frame %u: squad %s #%u: %d soldiers sent %s to %.0f %.0f", TheGameLogic->getFrame(),
 					me->getTemplate()->getName().str(), (unsigned)me->getID(), (int)alive, attackMove ? "(attack-move)" : "", goal.x, goal.y );
+		}
+		else if( !m_selfMove )
+		{
+			// Tiberium Project @bugfix (12.02) a soldier stopped on the way (a take-off or a landing holds him and ends his
+			// move: Kane's Wrath's Shadows coming down as an enemy comes into sight) goes on to his place at the goal; he stood
+			// where he had come down while it went on without him. Only one left behind it (farther from his place than it is
+			// from the goal, by more than FollowRadius: one settling at the goal is left to its own look once it stands); not
+			// one held, in cover, or on other locomotors than the squad's (one still up while it has come down)
+			const Real behind = dist2D( m_lastGoal, pos ) + d->m_followRadius;
+			for( size_t k = 0; k < members.size(); ++k )
+			{
+				AIUpdateInterface *mai = members[k] != nullptr ? members[k]->getAIUpdateInterface() : nullptr;
+				if( mai == nullptr || !mai->isIdle() || members[k]->isDisabledByType( DISABLED_HELD )
+						|| FindCoverBehavior::isTakingCover( members[k] ) || mai->isLocomotorUpgraded() != ai->isLocomotorUpgraded() )
+					continue;
+				Coord3D at = placeAt( (Int)k, m_lastGoal, m_goalCos, m_goalSin );
+				if( dist2D( at, *members[k]->getPosition() ) <= behind || !isWorthSending( members[k], at ) )
+					continue;
+				if( attackMove )
+					mai->aiAttackMoveToPosition( &at, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI );
+				else
+					mai->aiMoveToPosition( &at, CMD_FROM_AI );
+			}
 		}
 		return UPDATE_SLEEP( LOOK_EVERY );
 	}
@@ -668,15 +717,23 @@ UpdateSleepTime SquadUpdate::update()
 				TiberiumTest::log( "frame %u: squad %s #%u: out again, stands among its %d soldiers at %.0f %.0f", TheGameLogic->getFrame(),
 					me->getTemplate()->getName().str(), (unsigned)me->getID(), (int)alive, middle.x, middle.y );
 		}
+		else
+			return UPDATE_SLEEP( LOOK_EVERY );	// (Tiberium Project @bugfix (12.02) until they stand, none sent to a place about where it stood)
 	}
 	const Real c = WWMath::CosTrig( me->getOrientation() ), s = WWMath::SinTrig( me->getOrientation() );
+	// (Tiberium Project @bugfix (12.02) about where it stands now: it may have just moved among its soldiers, above; their
+	// places were taken about where it had stood, so they walked back there)
+	const Coord3D here = *me->getPosition();
 	for( size_t k = 0; k < members.size(); ++k )
 	{
 		AIUpdateInterface *mai = members[k] != nullptr ? members[k]->getAIUpdateInterface() : nullptr;
-		// (Tiberium Project @feature (4/12) a soldier in cover, or on his way to it, stays where he is: FindCoverBehavior)
-		if( mai == nullptr || !mai->isIdle() || FindCoverBehavior::isTakingCover( members[k] ) )
+		// (Tiberium Project @feature (4/12) a soldier in cover, or on his way to it, stays where he is: FindCoverBehavior;
+		// Tiberium Project @bugfix (12.02) nor is one sent who is held, switching (a glider coming down), or still on other
+		// locomotors than the squad's: up while it has come down, or down while it is up)
+		if( mai == nullptr || !mai->isIdle() || FindCoverBehavior::isTakingCover( members[k] )
+				|| members[k]->isDisabledByType( DISABLED_HELD ) || mai->isLocomotorUpgraded() != ai->isLocomotorUpgraded() )
 			continue;
-		Coord3D at = placeAt( (Int)k, pos, c, s );
+		Coord3D at = placeAt( (Int)k, here, c, s );
 		if( dist2D( at, *members[k]->getPosition() ) > d->m_slotTolerance && isWorthSending( members[k], at ) )
 			mai->aiMoveToPosition( &at, CMD_FROM_AI );
 	}
@@ -734,10 +791,11 @@ void SquadUpdate::crc( Xfer *xfer )
 // 1: Initial version
 // 2: Tiberium Project @feature reinforcement: the structure reinforcing it, its progress and status
 // 3: Tiberium Project @bugfix (4/12) when its soldiers came out of a transport or a building, to stand among them
+// 4: Tiberium Project @bugfix (12.02) the formation's facing at the goal its soldiers were sent to
 //-------------------------------------------------------------------------------------------------
 void SquadUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
@@ -767,6 +825,11 @@ void SquadUpdate::xfer( Xfer *xfer )
 	}
 	if( version >= 3 )
 		xfer->xferUnsignedInt( &m_regroupSince );
+	if( version >= 4 )
+	{
+		xfer->xferReal( &m_goalCos );
+		xfer->xferReal( &m_goalSin );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

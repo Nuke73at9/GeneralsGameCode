@@ -67,6 +67,7 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"CHARGE",
 	"COMMANDEER",
 	"DECOY",
+	"GLIDE",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -605,7 +606,7 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 			power.atCaster = INI::scanBool( value );
 		else if( stricmp( key, "Reach" ) == 0 )		// Tiberium Project (12.02) TOGGLE's
 			power.reach = INI::scanReal( value );
-		else if( stricmp( key, "MinimumCutoff" ) == 0 )		// Tiberium Project (12.02) MOVEMENT's
+		else if( stricmp( key, "MinimumCutoff" ) == 0 )		// Tiberium Project (12.02) MOVEMENT's, GLIDE's
 			power.minDistance = INI::scanReal( value );
 		else if( stricmp( key, "Range" ) == 0 )
 			power.range = INI::scanReal( value );
@@ -656,6 +657,8 @@ AIAbilityUseUpdate::AIAbilityUseUpdate( Thing *thing, const ModuleData* moduleDa
 	m_dugFrame = 0;
 	m_dugInto = INVALID_ID;
 	m_chargeFightFrame = 0;
+	m_glideGoal.zero();
+	m_hasGlideGoal = FALSE;
 	setWakeFrame( getObject(), UPDATE_SLEEP( getAIAbilityUseUpdateModuleData()->m_scanDelay ) );
 }
 
@@ -1070,6 +1073,99 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				module->doSpecialPower( 0 );
 				break;
 			}
+			case AI_ABILITY_GLIDE:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's Shadows' gliders (custom: Kane's Wrath's AI names only the landing,
+				// SPECIAL_POWER_MOVEMENT at its goal from any distance; how its engine gets a squad up is not in its data)
+				ToggleAbilityUpdate *toggle = findToggle( me, power.power );
+				if( toggle == nullptr || toggle->isSwitching() || me->getContainedBy() != nullptr )
+					break;
+				const Real sight = me->getVisionRange();
+				const Coord3D *at = me->getPosition();
+				if( !toggle->isToggledOrGoing() )
+				{
+					// on the ground: up, its whole squad together, for a trip farther than MinimumCutoff, out of a fight with no
+					// enemy in sight
+					m_hasGlideGoal = FALSE;
+					const Coord3D *goal = ai->isMoving() ? ai->getGoalPosition() : nullptr;
+					if( goal == nullptr || !calm )
+						break;
+					const Real gx = goal->x - at->x, gy = goal->y - at->y;
+					const Real dist = WWMath::Sqrt( gx * gx + gy * gy );
+					if( dist <= power.minDistance || enemyWithin( me, sight, 0 ) )
+						break;
+					std::vector<Object *> mates;
+					Object *squadObj = SquadUpdate::getSquadOf( me );
+					SquadUpdate *squad = squadObj != nullptr ? SquadUpdate::getSquadUpdate( squadObj ) : nullptr;
+					if( squad != nullptr )
+						squad->getSoldiers( mates );
+					if( std::find( mates.begin(), mates.end(), me ) == mates.end() )
+						mates.push_back( me );
+					static const NameKeyType abilityKey = NAMEKEY( "AIAbilityUseUpdate" );
+					Int told = 0;
+					for( size_t m = 0; m < mates.size(); ++m )
+					{
+						SpecialPowerModuleInterface *mateModule = mates[m]->getSpecialPowerModule( power.power );
+						const ToggleAbilityUpdate *mateToggle = findToggle( mates[m], power.power );
+						AIUpdateInterface *mateAI = mates[m]->getAI();
+						if( mateModule == nullptr || !mateModule->isReady() || mateToggle == nullptr || mateToggle->isToggledOrGoing()
+								|| mateAI == nullptr )
+							continue;
+						// (each to its own goal, its place at the squad's: the take-off ends its move)
+						AIAbilityUseUpdate *mateAbilities = (AIAbilityUseUpdate *)mates[m]->findUpdateModule( abilityKey );
+						const Coord3D *mateGoal = mateAI->isMoving() && mateAI->getGoalPosition() != nullptr ? mateAI->getGoalPosition() : goal;
+						if( mateAbilities != nullptr )
+							mateAbilities->noteGlideGoal( *mateGoal );
+						mateModule->doSpecialPower( 0 );
+						++told;
+					}
+					if( TiberiumTest::isActive() )
+						TiberiumTest::log( "frame %u: AI ability: player %d's %s takes off with %d of its squad, %.0f to go", now,
+							(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), told, dist );
+					break;
+				}
+				// up: down at its goal (it flies there and lands); at once where it is when an enemy comes into sight (a fight:
+				// no take-off again until it has been over for CalmTime) or when it and its squad have stopped
+				const SpecialPowerTemplate *land = toggle->friend_getOffSpecialPowerTemplate();
+				SpecialPowerModuleInterface *landModule = land != nullptr ? me->getSpecialPowerModule( land ) : nullptr;
+				if( landModule == nullptr || !landModule->isReady() )
+					break;
+				const Coord3D *heading = toggle->getApproachTarget();
+				Coord3D spot = *at;
+				const char *why = nullptr;
+				if( enemyWithin( me, sight, 0 ) )
+				{
+					m_lastFightFrame = now;
+					const Real hx = heading != nullptr ? heading->x - at->x : 0.0f, hy = heading != nullptr ? heading->y - at->y : 0.0f;
+					if( heading == nullptr || hx * hx + hy * hy > sight * sight * 0.0625f )
+						why = "an enemy in sight";
+				}
+				else if( heading == nullptr && ai->isMoving() && ai->getGoalPosition() != nullptr )
+				{
+					spot = *ai->getGoalPosition();
+					why = "at its goal";
+				}
+				else if( heading == nullptr && m_hasGlideGoal )
+				{
+					spot = m_glideGoal;
+					why = "where it took off for";
+				}
+				else if( heading == nullptr && ai->isIdle() )
+				{
+					const Object *squadObj = SquadUpdate::getSquadOf( me );
+					const AIUpdateInterface *squadAI = squadObj != nullptr ? squadObj->getAI() : nullptr;
+					if( squadAI == nullptr || !squadAI->isMoving() )
+						why = "stopped";
+				}
+				if( why == nullptr )
+					break;
+				m_hasGlideGoal = FALSE;
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s lands at %.0f %.0f, %s", now, (Int)owner->getPlayerIndex(),
+						me->getTemplate()->getName().str(), spot.x, spot.y, why );
+				landModule->doSpecialPowerAtLocation( &spot, INVALID_ANGLE, 0 );
+				break;
+			}
 			case AI_ABILITY_AREA:
 			{
 				// Tiberium Project @feature (12.02) a unit with no weapons: where most of those it is for are
@@ -1216,10 +1312,11 @@ void AIAbilityUseUpdate::crc( Xfer *xfer )
 // 2: Tiberium Project (12.02) TOGGLE's SelfDefense: the 2 s of its health measured
 // 3: Tiberium Project (12.02) DIG_IN: when it dug in, and into what
 // 4: Tiberium Project (12.02) CHARGE: when the defence it charges last fought
+// 5: Tiberium Project (12.02) GLIDE: where it took off for
 //-------------------------------------------------------------------------------------------------
 void AIAbilityUseUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1240,6 +1337,11 @@ void AIAbilityUseUpdate::xfer( Xfer *xfer )
 	}
 	if( version >= 4 )
 		xfer->xferUnsignedInt( &m_chargeFightFrame );
+	if( version >= 5 )
+	{
+		xfer->xferCoord3D( &m_glideGoal );
+		xfer->xferBool( &m_hasGlideGoal );
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
