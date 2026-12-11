@@ -41,6 +41,14 @@
 // within BeamReflectorReach of one of the unit's side's of those (Kane's Wrath's Venom): BeamReflectorWeapon is fired
 // at the reflector and BeamWeapon from it at the target (the Beam Cannon's reflector attack).
 //
+// Tiberium Project @feature (12.02) a spotted shot (SAGE's FIND_REACHABLE_TARGETS on a spot: Kane's Wrath's Juggernaut firing
+// at what a sniper team spots, its mobile artillery at a Shadow team's beacon): with Spotter (any number), it is aimed only
+// within SpotterReach of one of those of its side's, or of a transport or building of its side's with one inside (SAGE's
+// CAN_SPOT_FOR_BOMBARD), and fires nothing if none is near the spot any more as it fires. A reflected beam is aimed only at
+// what stands within BeamReflectorReach of a reflector. With AllowedTarget (any number) it is aimed only at those objects
+// (SAGE's ObjectFilter IncludeThing: the Beam Cannon charges its side's Obelisks of Light alone). Refused elsewhere before it
+// is paid for, and the player's cursor shows it (ActionManager).
+//
 // Tiberium Project @feature a shot may end with FX:<FXList>, played at the unit as the shot is fired (SAGE's FXListSelf: C&C4's
 // Nod aircraft spraying its purification); ActiveConditions are shown from the unpacking to the end (SAGE's
 // ActiveModelCondition).
@@ -163,6 +171,9 @@ public:
 	std::vector<AsciiString> m_reflectorNames;
 	Real m_reflectorReach;
 	AsciiString m_reflectorWeaponName;
+	std::vector<AsciiString> m_spotterNames;			///< Tiberium Project (12.02): aimed only near one of these (Spotter)
+	Real m_spotterReach;													///< ... this near
+	std::vector<AsciiString> m_allowedTargetNames;	///< Tiberium Project (12.02): aimed only at one of these (AllowedTarget)
 
 	FireWeaponAbilityUpdateModuleData()
 	{
@@ -174,6 +185,7 @@ public:
 		m_beamInterval = LOGICFRAMES_PER_SECOND / 4;
 		m_abortRange = 0.0f;
 		m_reflectorReach = 0.0f;
+		m_spotterReach = 0.0f;
 		m_specialPowerTemplate = nullptr;
 		m_startAbilityRange = 0.0f;
 		m_objectStartAbilityRange = 0.0f;
@@ -228,6 +240,9 @@ public:
 			{ "BeamReflector",			INI::parseAsciiStringVectorAppend,	nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_reflectorNames ) },
 			{ "BeamReflectorReach",		INI::parseReal,					nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_reflectorReach ) },
 			{ "BeamReflectorWeapon",		INI::parseAsciiString,			nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_reflectorWeaponName ) },
+			{ "Spotter",					INI::parseAsciiStringVectorAppend,	nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_spotterNames ) },	// Tiberium Project (12.02)
+			{ "SpotterReach",			INI::parseReal,					nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_spotterReach ) },
+			{ "AllowedTarget",			INI::parseAsciiStringVectorAppend,	nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_allowedTargetNames ) },
 			{ "TargetUpgrade",			parseTargetUpgrade,				nullptr, 0 },	// Tiberium Project
 			{ "ActiveConditions",		ModelConditionFlags::parseFromINI,	nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_activeConditions ) },
 			{ "TeleportHeight",			INI::parseReal,					nullptr, offsetof( FireWeaponAbilityUpdateModuleData, m_teleportHeight ) },
@@ -275,6 +290,16 @@ public:
 	UpdateSleepTime updateStages();	///< Tiberium Project: the ability under way (update: and the approach's look while idle)
 	void tryApproach();						///< Tiberium Project: ApproachVictimKindOf, the power used on the way to what the unit attacks
 	Object *findReflector( const Object *target ) const;	///< Tiberium Project: the beam's reflector nearest the target
+	// Tiberium Project @feature (12.02) its spotters and targets, for the skirmish AI too (AIAbilityUseUpdate's SPOTTER and CHARGE)
+	static FireWeaponAbilityUpdate *findFor( Object *obj, const SpecialPowerTemplate *power );	///< the unit's for the power, or nullptr
+	Bool hasSpotters() const;							///< a spotted shot (Spotter) or a reflected beam (BeamReflector)
+	Bool isSpotter( const Object *obj ) const;		///< one of those (or a transport or building holding a Spotter)
+	Real getSpotterReach() const;					///< SpotterReach, else BeamReflectorReach
+	Bool isSpotted( const Coord3D *pos ) const;		///< within reach of a spotter of its side's
+	Bool allowsTarget( const Object *obj ) const;	///< one of AllowedTarget (any, without them)
+	ObjectID getCurrentTargetID() const { return m_stage != STAGE_IDLE ? m_targetID : INVALID_ID; }
+	Real getStartAbilityRange() const { return getFireWeaponAbilityUpdateModuleData()->m_startAbilityRange; }
+	void cancel();										///< the ability under way given up (a beam packs up)
 	const FireWeaponAbilityTargetUpgrade *targetUpgradeFor( const Object *target ) const;	///< Tiberium Project: or nullptr
 	// Tiberium Project: in the air the unit is held (and may be disabled on the way), and still flies on
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return m_stage == STAGE_LEAP || m_stage == STAGE_TELEPORT || isTeleportClimb() ? DISABLEDMASK_ALL : DISABLEDMASK_NONE; }

@@ -1576,6 +1576,17 @@ Bool ActionManager::canDoSpecialPowerAtLocation( const Object *obj, const Coord3
 			case SPECIAL_CLEANUP_AREA:
 			case SPECIAL_BATTLESHIP_BOMBARDMENT:
 			case SPECIAL_ABILITY_AT_LOCATION:	// Tiberium Project @feature converted C&C4 abilities
+				// Tiberium Project @feature (12.02) ... unless the ability's own module refuses the spot (Kane's Wrath's spotted
+				// bombards: only within reach of a spotter of its side's)
+				if( spTemplate->getSpecialPowerType() == SPECIAL_ABILITY_AT_LOCATION )
+				{
+					for( BehaviorModule **u = obj->getBehaviorModules(); *u; ++u )
+					{
+						const SpecialPowerUpdateInterface *spu = (*u)->getSpecialPowerUpdateInterface();
+						if( spu != nullptr && spu->refusesSpecialPower( spTemplate, nullptr, loc ) )
+							return FALSE;
+					}
+				}
 				// Tiberium Project @feature ... into the shroud as well when the ability may be (SAGE's
 				// FOGGED_SHROUDED_CELLS_OK: Kane's Wrath's Firehawk Stratofighter goes anywhere on the map)
 				if( spTemplate->getSpecialPowerType() == SPECIAL_ABILITY_AT_LOCATION && spTemplate->isShroudedTargetOK() )

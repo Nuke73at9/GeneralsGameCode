@@ -76,6 +76,7 @@
 #include "GameLogic/Module/ActiveBody.h"
 #include "GameLogic/Module/AutoHealBehavior.h"
 #include "GameLogic/Module/AIAbilityUseUpdate.h"
+#include "GameLogic/Module/FireWeaponAbilityUpdate.h"
 #include "GameLogic/Module/BaseConstructionUpdate.h"
 #include "GameLogic/Armor.h"
 #include "GameLogic/ArmorSet.h"
@@ -210,6 +211,19 @@ namespace
 			if( ai != nullptr && ai->isAttacking() )
 				return TRUE;
 		}
+		return FALSE;
+	}
+
+	/// Tiberium Project @bugfix (12.02) a unit busy with an ability of its own (a Beam Cannon charging an Obelisk, a bombard
+	/// setting up): idle to its AI, but not free for a wave, a push or a defence, which would end the ability
+	Bool usingAbility( Object *unit )
+	{
+		if( unit->testStatus( OBJECT_STATUS_IS_USING_ABILITY ) )
+			return TRUE;
+		static const NameKeyType fire = NAMEKEY( "FireWeaponAbilityUpdate" );
+		for( BehaviorModule **m = unit->getBehaviorModules(); *m != nullptr; ++m )
+			if( (*m)->getModuleNameKey() == fire && static_cast<FireWeaponAbilityUpdate *>( *m )->isActive() )
+				return TRUE;
 		return FALSE;
 	}
 
@@ -1039,12 +1053,12 @@ void AISkirmishPlayer::commandArmy()
 		// idle, or standing guard at home (where its scripts' teams wait between their orders): its to command
 		const StateID state = ai->getCurrentStateID();
 		const Bool guarding = home && ( state == AI_GUARD || state == AI_GUARD_RETALIATE ) && !ai->isAttacking();
-		if( !( ai->isIdle() || guarding ) || isSquadFighting( unit ) || gathering.count( unit->getTeam() ) > 0 )
+		if( !( ai->isIdle() || guarding ) || isSquadFighting( unit ) || gathering.count( unit->getTeam() ) > 0 || usingAbility( unit ) )
 		{
 			// Tiberium Project @feature (12.16) its scripts' units waiting near home for their team to fill: theirs, but
 			// they meet a danger at its base too (measured: dangers went unanswered while such units stood idle at home);
 			// their team is not changed, and starts once they are idle again, or after its minute
-			if( gathering.count( unit->getTeam() ) > 0 && ( ai->isIdle() || guarding ) && !isSquadFighting( unit )
+			if( gathering.count( unit->getTeam() ) > 0 && ( ai->isIdle() || guarding ) && !isSquadFighting( unit ) && !usingAbility( unit )
 					&& distanceSquared( base, unit->getPosition() ) <= DEFENDERS * DEFENDERS )
 				waitingHome.push_back( unit );
 			m_idleSince.erase( unit->getID() );

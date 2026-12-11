@@ -40,6 +40,7 @@
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
+#include "GameLogic/Module/FireWeaponAbilityUpdate.h"
 #include "GameLogic/Module/ReloadAmmoSpecialPower.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SquadUpdate.h"
@@ -61,6 +62,8 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"MOVEMENT",
 	"DIG_IN",
 	"ANTI_MISSILE",
+	"SPOTTER",
+	"CHARGE",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -408,6 +411,119 @@ static Int findAreaSpot( const Object *me, const AIAbilityUseUpdateModuleData::P
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) an object of the AI's in a fight: attacking, or hurt within that many frames */
+static Bool inFight( const Object *obj, UnsignedInt now, UnsignedInt within )
+{
+	const AIUpdateInterface *ai = obj->getAI();
+	if( ai != nullptr && ai->isAttacking() )
+		return TRUE;
+	const BodyModuleInterface *body = obj->getBodyModule();
+	const UnsignedInt *hurt = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
+	return hurt != nullptr && *hurt > 0 && now - *hurt < within;
+}
+
+struct SpotterSearch
+{
+	const FireWeaponAbilityUpdate *fire;
+	std::vector<Object *> found;
+};
+
+static void collectSpotter( Object *obj, void *data )
+{
+	SpotterSearch *search = (SpotterSearch *)data;
+	if( search->found.size() < 16 && !obj->isEffectivelyDead() && search->fire->isSpotter( obj ) )
+		search->found.push_back( obj );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) SPOTTER: the enemy worth most within Radius of a spotter of the unit's own that the unit
+	does not see itself (what it sees is for its own weapons), one the ability takes there (its spotter's or reflector's
+	reach); a spot is worth what stands within the power's radius of it, an object what it costs */
+static Object *findSpottedTarget( Object *me, const AIAbilityUseUpdateModuleData::Power &power, const FireWeaponAbilityUpdate *fire, Coord3D *spot )
+{
+	Player *owner = me->getControllingPlayer();
+	if( owner == nullptr )
+		return nullptr;
+	SpotterSearch search;
+	search.fire = fire;
+	owner->iterateObjects( collectSpotter, &search );
+	const Real radius = power.radius > 0.0f ? min( power.radius, fire->getSpotterReach() ) : fire->getSpotterReach();
+	const SpecialPowerType type = power.power->getSpecialPowerType();
+	Real area = power.power->getRadiusCursorRadius();
+	if( area < 50.0f )
+		area = 50.0f;
+	const Real sight = me->getVisionRange();
+	Object *best = nullptr;
+	Int bestWorth = 0;
+	for( size_t s = 0; s < search.found.size(); ++s )
+	{
+		PartitionFilterRelationship enemies( me, PartitionFilterRelationship::ALLOW_ENEMIES );
+		PartitionFilterAlive alive;
+		PartitionFilterSameMapStatus sameMap( me );
+		PartitionFilterStealthedAndUndetected seen( me, FALSE );
+		PartitionFilter *filters[] = { &enemies, &alive, &sameMap, &seen, nullptr };
+		ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( search.found[s], radius, FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+		MemoryPoolObjectHolder hold( iter );
+		for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+		{
+			if( !( o->isKindOf( KINDOF_INFANTRY ) || o->isKindOf( KINDOF_VEHICLE ) || o->isKindOf( KINDOF_STRUCTURE ) )
+					|| o->isKindOf( KINDOF_UNATTACKABLE ) || o->isAirborneTarget() || o->isContained() || o->isEffectivelyDead() )
+				continue;
+			if( ThePartitionManager->getDistanceSquared( me, o, FROM_CENTER_2D ) <= sight * sight )
+				continue;
+			Int worth = o->getTemplate()->calcCostToBuild( o->getControllingPlayer() );
+			if( type == SPECIAL_ABILITY_AT_LOCATION )
+			{
+				// (what the shot's blast would take in about it, itself too: about its position, not about it)
+				PartitionFilterRelationship enemies2( me, PartitionFilterRelationship::ALLOW_ENEMIES );
+				PartitionFilterAlive alive2;
+				PartitionFilter *filters2[] = { &enemies2, &alive2, nullptr };
+				ObjectIterator *around = ThePartitionManager->iterateObjectsInRange( o->getPosition(), area, FROM_CENTER_2D, filters2 );
+				MemoryPoolObjectHolder holdAround( around );
+				worth = 0;
+				for( Object *n = around->first(); n != nullptr; n = around->next() )
+					if( ( n->isKindOf( KINDOF_INFANTRY ) || n->isKindOf( KINDOF_VEHICLE ) || n->isKindOf( KINDOF_STRUCTURE ) ) && !n->isAirborneTarget() )
+						worth += n->getTemplate()->calcCostToBuild( n->getControllingPlayer() );
+			}
+			if( worth <= bestWorth )
+				continue;
+			if( fire->refusesSpecialPower( power.power, type == SPECIAL_ABILITY_AT_OBJECT ? o : nullptr,
+					type == SPECIAL_ABILITY_AT_LOCATION ? o->getPosition() : nullptr ) )
+				continue;
+			best = o;
+			bestWorth = worth;
+		}
+	}
+	if( best != nullptr )
+		*spot = *best->getPosition();
+	return best;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) CHARGE: a defence of the unit's own the ability may be aimed at (AllowedTarget), in a
+	fight, within reach (from the unit's edge to its): the nearest */
+static Object *findChargeTarget( Object *me, const AIAbilityUseUpdateModuleData::Power &power, const FireWeaponAbilityUpdate *fire, UnsignedInt now,
+	Real reach )
+{
+	PartitionFilterRelationship allies( me, PartitionFilterRelationship::ALLOW_ALLIES );
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &allies, &alive, nullptr };
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_BOUNDINGSPHERE_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( o == me || o->getControllingPlayer() != me->getControllingPlayer() || o->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+			continue;
+		if( !fire->allowsTarget( o ) || !inFight( o, now, 3 * LOGICFRAMES_PER_SECOND ) )
+			continue;
+		if( fire->refusesSpecialPower( power.power, o, nullptr ) )
+			continue;
+		return o;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Power = SpecialPowerTemplate Heuristic [MinCharge:<percent>] [MinValue:<cost>]
 	(Tiberium Project, 12.16: MINEFIELD's [Inner:<distance>] [Outer:<distance>] [AtCaster:<yes|no>]) */
 void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * /*store*/, const void * /*userData*/ )
@@ -428,6 +544,7 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 	power.minTargets = 1;
 	power.minDistance = 0.0f;
 	power.range = 0.0f;
+	power.radius = 0.0f;
 	INI::parseSpecialPowerTemplate( ini, nullptr, &power.power, nullptr );
 	power.heuristic = (AIAbilityHeuristic)INI::scanIndexList( ini->getNextToken(), TheAIAbilityHeuristicNames );
 	// Tiberium Project @feature its charge and worth
@@ -461,6 +578,8 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 			power.structures = INI::scanBool( value );
 		else if( stricmp( key, "MinTargets" ) == 0 )
 			power.minTargets = INI::scanInt( value );
+		else if( stricmp( key, "Radius" ) == 0 )		// Tiberium Project (12.02) SPOTTER's
+			power.radius = INI::scanReal( value );
 		else
 		{
 			DEBUG_CRASH(( "AIAbilityUseUpdate: unknown Power field %s", key ));
@@ -495,6 +614,7 @@ AIAbilityUseUpdate::AIAbilityUseUpdate( Thing *thing, const ModuleData* moduleDa
 	m_hurtLost = 0.0f;
 	m_dugFrame = 0;
 	m_dugInto = INVALID_ID;
+	m_chargeFightFrame = 0;
 	setWakeFrame( getObject(), UPDATE_SLEEP( getAIAbilityUseUpdateModuleData()->m_scanDelay ) );
 }
 
@@ -576,6 +696,29 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 		{
 			m_dugFrame = 0;
 			m_dugInto = INVALID_ID;
+		}
+		// Tiberium Project @feature (12.02) CHARGE: a charge under way given up once the defence's fight has been over for
+		// CalmTime (its power is recharging meanwhile)
+		if( power.heuristic == AI_ABILITY_CHARGE )
+		{
+			FireWeaponAbilityUpdate *fire = FireWeaponAbilityUpdate::findFor( me, power.power );
+			Object *charged = fire != nullptr ? TheGameLogic->findObjectByID( fire->getCurrentTargetID() ) : nullptr;
+			if( charged != nullptr )
+			{
+				if( inFight( charged, now, 3 * LOGICFRAMES_PER_SECOND ) || m_chargeFightFrame == 0 )
+					m_chargeFightFrame = now;
+				else if( now - m_chargeFightFrame > data->m_calmTime )
+				{
+					if( TiberiumTest::isActive() )
+						TiberiumTest::log( "frame %u: AI ability: player %d's %s stops charging its %s, its fight over %u s", now,
+							(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), charged->getTemplate()->getName().str(),
+							( now - m_chargeFightFrame ) / LOGICFRAMES_PER_SECOND );
+					fire->cancel();
+					m_chargeFightFrame = 0;
+				}
+				continue;
+			}
+			m_chargeFightFrame = 0;
 		}
 		if( module == nullptr || !module->isReady() )
 			continue;
@@ -812,6 +955,50 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 						victim->getTemplate()->getName().str() );
 				break;
 			}
+			case AI_ABILITY_SPOTTER:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's SPECIFIC_UNIT: at an enemy a spotter of its own sees (a sniper
+				// team for the Juggernaut, a Shadow team's beacon for the mobile artillery, a Venom for the Beam Cannon's beam),
+				// not while it fights
+				FireWeaponAbilityUpdate *fire = FireWeaponAbilityUpdate::findFor( me, power.power );
+				if( victim != nullptr || fire == nullptr || !fire->hasSpotters() || fire->isActive() )
+					break;
+				Coord3D spot;
+				Object *target = findSpottedTarget( me, power, fire, &spot );
+				if( target == nullptr )
+					break;
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s uses %s at its enemy's %s at %.0f %.0f, %.0f off, through a spotter",
+						now, (Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), power.power->getName().str(),
+						target->getTemplate()->getName().str(), spot.x, spot.y,
+						WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, target, FROM_CENTER_2D ) ) );
+				if( power.power->getSpecialPowerType() == SPECIAL_ABILITY_AT_LOCATION )
+					module->doSpecialPowerAtLocation( &spot, INVALID_ANGLE, 0 );
+				else
+					module->doSpecialPowerAtObject( target, 0 );
+				break;
+			}
+			case AI_ABILITY_CHARGE:
+			{
+				// Tiberium Project @feature (12.02) the Beam Cannon's charge: a defence of its own in a fight within the ability's
+				// reach, rather than fight itself (an Obelisk of Light's shot does 3000: a tenth more of them, each Beam Cannon,
+				// up to four); one farther, within its sight, only while it neither fights nor goes anywhere
+				FireWeaponAbilityUpdate *fire = FireWeaponAbilityUpdate::findFor( me, power.power );
+				if( fire == nullptr || fire->isActive() )
+					break;
+				Object *defence = findChargeTarget( me, power, fire, now, fire->getStartAbilityRange() );
+				if( defence == nullptr && victim == nullptr && !ai->isMoving() )
+					defence = findChargeTarget( me, power, fire, now, me->getVisionRange() );
+				if( defence == nullptr )
+					break;
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s charges its %s, in a fight %.0f off", now,
+						(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), defence->getTemplate()->getName().str(),
+						WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, defence, FROM_CENTER_2D ) ) );
+				m_chargeFightFrame = now;
+				module->doSpecialPowerAtObject( defence, 0 );
+				break;
+			}
 			case AI_ABILITY_AREA:
 			{
 				// Tiberium Project @feature (12.02) a unit with no weapons: where most of those it is for are
@@ -957,10 +1144,11 @@ void AIAbilityUseUpdate::crc( Xfer *xfer )
 // 1: Initial version
 // 2: Tiberium Project (12.02) TOGGLE's SelfDefense: the 2 s of its health measured
 // 3: Tiberium Project (12.02) DIG_IN: when it dug in, and into what
+// 4: Tiberium Project (12.02) CHARGE: when the defence it charges last fought
 //-------------------------------------------------------------------------------------------------
 void AIAbilityUseUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -979,6 +1167,8 @@ void AIAbilityUseUpdate::xfer( Xfer *xfer )
 		xfer->xferUnsignedInt( &m_dugFrame );
 		xfer->xferObjectID( &m_dugInto );
 	}
+	if( version >= 4 )
+		xfer->xferUnsignedInt( &m_chargeFightFrame );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -56,6 +56,13 @@
 // updated), as the AI cannot order a squad out of it. ANTI_MISSILE (C&C4's TOGGLE_WEAPON on a toggle whose state
 // shoots missiles down: the Paladin's anti-rocket mode, its point defence) toggles on while an enemy missile flies
 // within Reach, back off once none has for CalmTime.
+// Tiberium Project @feature (12.02) SPOTTER (Kane's Wrath's SPECIAL_POWER_SPECIFIC_UNIT, its SpecialPowerRadius as Radius: the
+// Juggernaut's bombard through a sniper team, the mobile artillery's through a Shadow team's beacon, the Beam Cannon's beam
+// reflected off a Venom): at an enemy within Radius of a spotter of its own (the ability's Spotter, or its beam's reflectors)
+// that the unit does not see itself, while it does not fight; a spot's worth what stands within the power's radius, an
+// object what it costs. CHARGE (the Beam Cannon charging an Obelisk of Light: no hint in Kane's Wrath's data): a defence of
+// its own the ability may be aimed at (AllowedTarget), in a fight within the unit's sight, while the unit does not fight;
+// given up once that defence's fight has been over for CalmTime.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -72,6 +79,8 @@
 //     Power = KWSP_SpecialPower_GDICommandoJumpJet_Dispatch MOVEMENT MinimumCutoff:272 Range:408
 //     Power = KWSP_SpecialPowerInfantryDigInTrigger DIG_IN
 //     Power = C4SP_SpecialPower_AntiRocketMode ANTI_MISSILE Reach:544
+//     Power = KWSP_SpecialPower_SpotTargetBombard SPOTTER Radius:510
+//     Power = KWSP_SpecialPower_ChargeDefensesTrigger CHARGE
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -97,6 +106,8 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_MOVEMENT,		///< Tiberium Project @feature (12.02) on its way, toward where it goes (Kane's Wrath's MOVEMENT)
 	AI_ABILITY_DIG_IN,			///< Tiberium Project @feature (12.02) dug in for a fight it holds, out once calm (Kane's Wrath's dig-in)
 	AI_ABILITY_ANTI_MISSILE,	///< Tiberium Project @feature (12.02) on while enemy missiles fly near (C&C4's anti-rocket mode)
+	AI_ABILITY_SPOTTER,			///< Tiberium Project @feature (12.02) at an enemy a spotter of its own sees (Kane's Wrath's SPECIFIC_UNIT)
+	AI_ABILITY_CHARGE,			///< Tiberium Project @feature (12.02) a defence of its own in a fight charged (the Beam Cannon's)
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -121,6 +132,7 @@ public:
 		Int minTargets;			///< ... at least this many within the power's radius
 		Real minDistance;		///< Tiberium Project (12.02): MOVEMENT: only on the way somewhere farther than this
 		Real range;					///< ... the spot at most this far toward it (0: there)
+		Real radius;				///< Tiberium Project (12.02): SPOTTER: an enemy this near a spotter (0: the ability's reach)
 	};
 	std::vector<Power> m_powers;
 	UnsignedInt m_scanDelay;		///< frames between looks
@@ -169,5 +181,6 @@ private:
 	Real m_hurtLost;						///< ... the share of its health it lost over the last 2 s measured
 	UnsignedInt m_dugFrame;			///< Tiberium Project (12.02): DIG_IN: when it dug in (0: not since it came out)
 	ObjectID m_dugInto;					///< ... what it got into then (INVALID_ID: not yet seen)
+	UnsignedInt m_chargeFightFrame;	///< Tiberium Project (12.02): CHARGE: when the defence it charges last fought
 
 };

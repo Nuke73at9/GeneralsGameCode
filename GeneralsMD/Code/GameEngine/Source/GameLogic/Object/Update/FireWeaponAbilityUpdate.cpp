@@ -40,6 +40,7 @@
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/ContainModule.h"	// Tiberium Project
+#include "GameLogic/Module/SquadUpdate.h"	// Tiberium Project (12.02)
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SpecialPowerModule.h"	// Tiberium Project
 
@@ -812,6 +813,18 @@ UpdateSleepTime FireWeaponAbilityUpdate::updateStages()
 				}
 				return UPDATE_SLEEP_NONE;
 			}
+			// Tiberium Project @feature (12.02) a spotted shot fires only while a spotter is still near the spot (SAGE's
+			// CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE): gone, nothing is fired
+			if( m_nextShot == 0 && !data->m_spotterNames.empty() && ( !targetPosition( &pos ) || !isSpotted( &pos ) ) )
+			{
+				if( data->m_packTime > 0 )
+				{
+					enterStage( STAGE_PACK );
+					return UPDATE_SLEEP_NONE;
+				}
+				finish();
+				return UPDATE_SLEEP_FOREVER;
+			}
 			while( m_nextShot < (Int)currentShots().size() && since >= currentShots()[m_nextShot].m_delay )
 			{
 				const FireWeaponAbilityShot &shot = currentShots()[m_nextShot++];
@@ -923,7 +936,7 @@ const FireWeaponAbilityTargetUpgrade *FireWeaponAbilityUpdate::targetUpgradeFor(
 // upgrade it has already (Kane's Wrath's Avatar takes a Beam Cannon's laser once); refused before it is paid for, and
 // the player's cursor shows it (ActionManager)
 //-------------------------------------------------------------------------------------------------
-Bool FireWeaponAbilityUpdate::refusesSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj, const Coord3D * /*targetPos*/ ) const
+Bool FireWeaponAbilityUpdate::refusesSpecialPower( const SpecialPowerTemplate *specialPowerTemplate, const Object *targetObj, const Coord3D *targetPos ) const
 {
 	const FireWeaponAbilityUpdateModuleData *data = getFireWeaponAbilityUpdateModuleData();
 	if( specialPowerTemplate != data->m_specialPowerTemplate )
@@ -941,6 +954,19 @@ Bool FireWeaponAbilityUpdate::refusesSpecialPower( const SpecialPowerTemplate *s
 		if( filtered && !taken )
 			return TRUE;
 	}
+	// Tiberium Project @feature (12.02) aimed only at AllowedTarget's (the Beam Cannon's charge: its side's Obelisks); a reflected
+	// beam only at what stands near a reflector of its side's (the Beam Cannon's reflector attack: a Venom by the target), a
+	// spotted shot only near a spotter of its side's (the Juggernaut's: a sniper team)
+	if( targetObj != nullptr && !allowsTarget( targetObj ) )
+		return TRUE;
+	if( targetObj != nullptr && !data->m_reflectorNames.empty() && findReflector( targetObj ) == nullptr )
+		return TRUE;
+	if( !data->m_spotterNames.empty() )
+	{
+		const Coord3D *spot = targetPos != nullptr ? targetPos : targetObj != nullptr ? targetObj->getPosition() : nullptr;
+		if( spot == nullptr || !isSpotted( spot ) )
+			return TRUE;
+	}
 	if( data->m_targetUpgrades.empty() )
 		return FALSE;
 	const Object *me = getObject();
@@ -951,6 +977,125 @@ Bool FireWeaponAbilityUpdate::refusesSpecialPower( const SpecialPowerTemplate *s
 		return TRUE;
 	const UpgradeTemplate *up = TheUpgradeCenter->findUpgrade( entry->m_upgradeName );
 	return up == nullptr || me->hasUpgrade( up );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) whether a name is among these (SAGE's ids match without case)
+//-------------------------------------------------------------------------------------------------
+static Bool nameAmong( const AsciiString &name, const std::vector<AsciiString> &names )
+{
+	for( size_t i = 0; i < names.size(); ++i )
+		if( name.compareNoCase( names[i] ) == 0 )
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) the unit's FireWeaponAbilityUpdate for that power, if it has one
+//-------------------------------------------------------------------------------------------------
+FireWeaponAbilityUpdate *FireWeaponAbilityUpdate::findFor( Object *obj, const SpecialPowerTemplate *power )
+{
+	static const NameKeyType key = NAMEKEY( "FireWeaponAbilityUpdate" );
+	if( obj == nullptr || power == nullptr )
+		return nullptr;
+	for( BehaviorModule **m = obj->getBehaviorModules(); *m != nullptr; ++m )
+	{
+		if( (*m)->getModuleNameKey() != key )
+			continue;
+		FireWeaponAbilityUpdate *update = static_cast<FireWeaponAbilityUpdate *>( *m );
+		if( update->getFireWeaponAbilityUpdateModuleData()->m_specialPowerTemplate == power )
+			return update;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) a spotted shot or a reflected beam
+//-------------------------------------------------------------------------------------------------
+Bool FireWeaponAbilityUpdate::hasSpotters() const
+{
+	const FireWeaponAbilityUpdateModuleData *data = getFireWeaponAbilityUpdateModuleData();
+	return getSpotterReach() > 0.0f && ( !data->m_spotterNames.empty() || !data->m_reflectorNames.empty() );
+}
+
+Real FireWeaponAbilityUpdate::getSpotterReach() const
+{
+	const FireWeaponAbilityUpdateModuleData *data = getFireWeaponAbilityUpdateModuleData();
+	return !data->m_spotterNames.empty() ? data->m_spotterReach : data->m_reflectorReach;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) one of Spotter (else of BeamReflector); for Spotter, also a transport or a building with
+// one inside (SAGE's containers take CAN_SPOT_FOR_BOMBARD from a sniper team inside: an APC, a foxhole, a garrison), a squad
+// inside being its soldiers
+//-------------------------------------------------------------------------------------------------
+Bool FireWeaponAbilityUpdate::isSpotter( const Object *obj ) const
+{
+	const FireWeaponAbilityUpdateModuleData *data = getFireWeaponAbilityUpdateModuleData();
+	if( obj == nullptr || obj->isEffectivelyDead() )
+		return FALSE;
+	const Bool spotted = !data->m_spotterNames.empty();
+	if( nameAmong( obj->getTemplate()->getName(), spotted ? data->m_spotterNames : data->m_reflectorNames ) )
+		return TRUE;
+	const ContainModuleInterface *contain = spotted ? obj->getContain() : nullptr;
+	if( contain == nullptr || contain->getContainCount() == 0 )
+		return FALSE;
+	const ContainedItemsList *items = contain->getContainedItemsList();
+	for( ContainedItemsList::const_iterator it = items->begin(); it != items->end(); ++it )
+	{
+		const Object *rider = *it;
+		if( rider == nullptr )
+			continue;
+		if( nameAmong( rider->getTemplate()->getName(), data->m_spotterNames ) )
+			return TRUE;
+		const Object *squad = SquadUpdate::getSquadOf( rider );
+		if( squad != nullptr && nameAmong( squad->getTemplate()->getName(), data->m_spotterNames ) )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) a spot within reach of a spotter of the unit's side's (the unit's or an ally's)
+//-------------------------------------------------------------------------------------------------
+Bool FireWeaponAbilityUpdate::isSpotted( const Coord3D *pos ) const
+{
+	const Real reach = getSpotterReach();
+	if( pos == nullptr || reach <= 0.0f )
+		return FALSE;
+	PartitionFilterRelationship allies( getObject(), PartitionFilterRelationship::ALLOW_ALLIES );
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &allies, &alive, nullptr };
+	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( pos, reach, FROM_CENTER_2D, filters );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *other = iter->first(); other != nullptr; other = iter->next() )
+		if( other != getObject() && isSpotter( other ) )
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) one of AllowedTarget (any object, without them)
+//-------------------------------------------------------------------------------------------------
+Bool FireWeaponAbilityUpdate::allowsTarget( const Object *obj ) const
+{
+	const FireWeaponAbilityUpdateModuleData *data = getFireWeaponAbilityUpdateModuleData();
+	return data->m_allowedTargetNames.empty() || ( obj != nullptr && nameAmong( obj->getTemplate()->getName(), data->m_allowedTargetNames ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) the ability under way given up: a beam packs up (the skirmish AI's charge of a defence
+// whose fight is over)
+//-------------------------------------------------------------------------------------------------
+void FireWeaponAbilityUpdate::cancel()
+{
+	if( m_stage == STAGE_IDLE || m_stage == STAGE_PACK || m_stage == STAGE_LEAP || m_stage == STAGE_TELEPORT )
+		return;
+	if( getFireWeaponAbilityUpdateModuleData()->m_packTime > 0 && ( m_stage == STAGE_FIRE || m_stage == STAGE_PREPARE ) )
+		enterStage( STAGE_PACK );
+	else
+		finish();
+	setWakeFrame( getObject(), UPDATE_SLEEP_NONE );
 }
 
 //-------------------------------------------------------------------------------------------------
