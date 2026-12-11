@@ -309,6 +309,7 @@ namespace
 	{
 		std::vector<Object *> soldiers;
 		std::vector<Object *> structures;
+		std::vector<Object *> base;				///< Tiberium Project (12.02) its structures that are part of its base (partOfBase)
 		std::vector<Object *> producers;	///< its factories (and deployed Crawlers)
 		std::vector<Object *> deployers;	///< what deploys into a factory (C&C4's Crawlers, packed up)
 		Int dozers = 0;										///< its builders
@@ -347,13 +348,26 @@ namespace
 		return nullptr;
 	}
 
+	/// Tiberium Project @bugfix (12.02) whether a structure is part of a base: not one of Zero Hour's conservative buildings,
+	/// which its own AI leaves out of a base's bounds (its captured tech buildings out in the field; the converter's Kane's
+	/// Wrath foxholes, which a rifle squad digs where it fights and anyone may use after). Measured: four in ten of the
+	/// defences in the AI games on Golden Oasis went to foxholes, some as far as 1500 from the base
+	Bool partOfBase( const Object *obj )
+	{
+		return obj->isKindOf( KINDOF_STRUCTURE ) && !obj->isKindOf( KINDOF_CONSERVATIVE_BUILDING );
+	}
+
 	void musterOne( Object *obj, void *data )
 	{
 		Muster *muster = (Muster *)data;
 		if( obj->isEffectivelyDead() || obj->isKindOf( KINDOF_PROJECTILE ) )
 			return;
 		if( obj->isKindOf( KINDOF_STRUCTURE ) && !obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		{
 			muster->structures.push_back( obj );
+			if( partOfBase( obj ) )
+				muster->base.push_back( obj );
+		}
 		// (a vehicle that deploys into a factory is a deployer first, even with production of its own: an MCV that
 		// buys its upgrades itself)
 		if( !obj->isKindOf( KINDOF_STRUCTURE ) && !obj->isContained() && deploysIntoFactory( obj ) != nullptr )
@@ -847,6 +861,7 @@ namespace
 		Real best;
 		Coord3D at;
 		Bool found;
+		const Object *what;		///< Tiberium Project (12.02) what is there (the test's log)
 	};
 
 	void nearestOne( Object *obj, void *data )
@@ -854,7 +869,9 @@ namespace
 		Nearest *n = (Nearest *)data;
 		if( obj->isEffectivelyDead() || obj->isKindOf( KINDOF_PROJECTILE ) || obj->isContained() || !obj->isSelectable() )
 			return;
-		if( n->structuresOnly ? !obj->isKindOf( KINDOF_STRUCTURE ) : obj->isKindOf( KINDOF_STRUCTURE ) )
+		// (Tiberium Project @bugfix (12.02) a building that is part of the enemy's base: its waves and pushes went for its empty
+		// foxholes out in the field)
+		if( n->structuresOnly ? !partOfBase( obj ) : obj->isKindOf( KINDOF_STRUCTURE ) )
 			return;
 		if( obj->testStatus( OBJECT_STATUS_STEALTHED ) && !obj->testStatus( OBJECT_STATUS_DETECTED ) )
 			return;
@@ -865,10 +882,11 @@ namespace
 			n->best = d;
 			n->at = *pos;
 			n->found = TRUE;
+			n->what = obj;
 		}
 	}
 
-	Bool nearestEnemy( const Player *player, const Player *enemy, const Coord3D &from, Coord3D *at )
+	Bool nearestEnemy( const Player *player, const Player *enemy, const Coord3D &from, Coord3D *at, const Object **what = nullptr )
 	{
 		for( Int pass = 0; pass < 3; ++pass )
 		{
@@ -879,6 +897,7 @@ namespace
 			n.structuresOnly = pass < 2;
 			n.best = HUGE_DIST * HUGE_DIST;
 			n.found = FALSE;
+			n.what = nullptr;
 			if( pass == 0 && enemy == nullptr )
 				continue;
 			for( Int i = 0; i < ThePlayerList->getPlayerCount(); ++i )
@@ -893,6 +912,8 @@ namespace
 			if( n.found )
 			{
 				*at = n.at;
+				if( what != nullptr )
+					*what = n.what;
 				return TRUE;
 			}
 		}
@@ -962,24 +983,25 @@ void AISkirmishPlayer::commandArmy()
 	Muster muster;
 	m_player->iterateObjects( musterOne, &muster );
 
+	// (Tiberium Project @bugfix (12.02) its base's buildings: partOfBase)
 	Coord3D base;
 	if( !getCommandBase( &base ) )
 	{
-		if( muster.structures.empty() && muster.soldiers.empty() )
+		if( muster.base.empty() && muster.soldiers.empty() )
 			return;
-		base = muster.structures.empty() ? *muster.soldiers.front()->getPosition() : *muster.structures.front()->getPosition();
+		base = muster.base.empty() ? *muster.soldiers.front()->getPosition() : *muster.base.front()->getPosition();
 	}
 	// (a base the build list placed, but whose buildings are gone or were never built: its buildings', if any)
-	if( !muster.structures.empty() && !m_baseCenterSet )
+	if( !muster.base.empty() && !m_baseCenterSet )
 	{
 		Real sx = 0, sy = 0;
-		for( size_t i = 0; i < muster.structures.size(); ++i )
+		for( size_t i = 0; i < muster.base.size(); ++i )
 		{
-			sx += muster.structures[i]->getPosition()->x;
-			sy += muster.structures[i]->getPosition()->y;
+			sx += muster.base[i]->getPosition()->x;
+			sy += muster.base[i]->getPosition()->y;
 		}
-		base.x = sx / muster.structures.size();
-		base.y = sy / muster.structures.size();
+		base.x = sx / muster.base.size();
+		base.y = sy / muster.base.size();
 	}
 
 	// the teams its scripts are still gathering: their members are theirs
@@ -1076,11 +1098,14 @@ void AISkirmishPlayer::commandArmy()
 	PartitionFilterFightable filterFightable( guards );
 	PartitionFilter *filters[] = { &filterEnemy, &filterAlive, &filterStealth, &filterDangerous, &filterFightable, nullptr };
 	Object *threat = nullptr;
-	for( size_t i = 0; i < muster.structures.size() && i < 48 && threat == nullptr && !guards.empty(); ++i )
+	const Object *threatened = nullptr;
+	// (Tiberium Project @bugfix (12.02) at a building of its base: partOfBase)
+	for( size_t i = 0; i < muster.base.size() && i < 48 && threat == nullptr && !guards.empty(); ++i )
 	{
-		Object *building = muster.structures[i];
+		Object *building = muster.base[i];
 		threat = ThePartitionManager->getClosestObject( building, GUARD + building->getGeometryInfo().getBoundingCircleRadius(),
 			FROM_BOUNDINGSPHERE_2D, filters );
+		threatened = building;
 	}
 	std::set<ObjectID> defending;
 	if( threat != nullptr )
@@ -1108,12 +1133,13 @@ void AISkirmishPlayer::commandArmy()
 				defenders.push_back( byDistance[i] );
 		}
 		if( TiberiumTest::isActive() && !defenders.empty() )
-			TiberiumTest::log( "frame %u: AI player %d defends with %d units (%d waiting for its scripts) against %s at %.0f %.0f (player %d's, team %s, relationship %d)", now, (Int)m_player->getPlayerIndex(),
+			TiberiumTest::log( "frame %u: AI player %d defends with %d units (%d waiting for its scripts) against %s at %.0f %.0f (player %d's, team %s, relationship %d), by its %s %.0f from its base", now, (Int)m_player->getPlayerIndex(),
 				(Int)defenders.size(), (Int)std::count_if( defenders.begin(), defenders.end(), [&waitingHome]( Object *o )
 					{ return std::find( waitingHome.begin(), waitingHome.end(), o ) != waitingHome.end(); } ),
 				threat->getTemplate()->getName().str(), at.x, at.y,
 				threat->getControllingPlayer() != nullptr ? (Int)threat->getControllingPlayer()->getPlayerIndex() : -1,
-				threat->getTeam() != nullptr ? threat->getTeam()->getName().str() : "none", (Int)m_player->getRelationship( threat->getTeam() ) );
+				threat->getTeam() != nullptr ? threat->getTeam()->getName().str() : "none", (Int)m_player->getRelationship( threat->getTeam() ),
+				threatened->getTemplate()->getName().str(), WWMath::Sqrt( distanceSquared( base, threatened->getPosition() ) ) );
 		attackMove( defenders, at, STANCE_GUARD );
 		for( size_t i = 0; i < defenders.size(); ++i )
 		{
@@ -1137,11 +1163,12 @@ void AISkirmishPlayer::commandArmy()
 		middle.x /= freeAfield.size();
 		middle.y /= freeAfield.size();
 		Coord3D to;
-		if( nearestEnemy( m_player, enemy, middle, &to ) )
+		const Object *goal = nullptr;
+		if( nearestEnemy( m_player, enemy, middle, &to, &goal ) )
 		{
 			if( TiberiumTest::isActive() )
-				TiberiumTest::log( "frame %u: AI player %d pushes on with %d units to %.0f %.0f", now, (Int)m_player->getPlayerIndex(),
-					(Int)freeAfield.size(), to.x, to.y );
+				TiberiumTest::log( "frame %u: AI player %d pushes on with %d units to %.0f %.0f (%s)", now, (Int)m_player->getPlayerIndex(),
+					(Int)freeAfield.size(), to.x, to.y, goal != nullptr ? goal->getTemplate()->getName().str() : "?" );
 			attackMove( freeAfield, to, STANCE_AGGRESSIVE );
 			for( size_t i = 0; i < freeAfield.size(); ++i )
 				m_idleSince.erase( freeAfield[i]->getID() );
@@ -1193,7 +1220,8 @@ void AISkirmishPlayer::commandArmy()
 	if( freeHome.size() < 3 && strength < wanted * 1.5f )
 		return;
 	Coord3D to;
-	if( !nearestEnemy( m_player, enemy, base, &to ) )
+	const Object *goal = nullptr;
+	if( !nearestEnemy( m_player, enemy, base, &to, &goal ) )
 		return;
 	attackMove( freeHome, to, STANCE_AGGRESSIVE );
 	for( size_t i = 0; i < freeHome.size(); ++i )
@@ -1204,8 +1232,9 @@ void AISkirmishPlayer::commandArmy()
 	msg.format( "%s sends wave %d: %d units", TheNameKeyGenerator->keyToName( m_player->getPlayerNameKey() ).str(), m_wavesSent, (Int)freeHome.size() );
 	TheScriptEngine->AppendDebugMessage( msg, false );
 	if( TiberiumTest::isActive() )
-		TiberiumTest::log( "frame %u: AI player %d sends wave %d: %d units, strength %.0f of %.0f, at %.0f %.0f", now,
-			(Int)m_player->getPlayerIndex(), m_wavesSent, (Int)freeHome.size(), strength, wanted, to.x, to.y );
+		TiberiumTest::log( "frame %u: AI player %d sends wave %d: %d units, strength %.0f of %.0f, at %.0f %.0f (%s)", now,
+			(Int)m_player->getPlayerIndex(), m_wavesSent, (Int)freeHome.size(), strength, wanted, to.x, to.y,
+			goal != nullptr ? goal->getTemplate()->getName().str() : "?" );
 }
 
 //----------------------------------------------------------------------------------------------------------
