@@ -63,6 +63,7 @@ public:
 	virtual void doSpecialPower( UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
+	Bool isHacking() const;		///< Tiberium Project (12.02): its false returns still on the radar (the skirmish AI's DECOY)
 
 private:
 

@@ -41,6 +41,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/FireWeaponAbilityUpdate.h"
+#include "GameLogic/Module/RadarHackSpecialPower.h"
 #include "GameLogic/Module/ReloadAmmoSpecialPower.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/Module/SquadUpdate.h"
@@ -64,6 +65,8 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"ANTI_MISSILE",
 	"SPOTTER",
 	"CHARGE",
+	"COMMANDEER",
+	"DECOY",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -272,6 +275,22 @@ static Object *enemyMissileWithin( const Object *me, Real reach )
 		const ThingTemplate *shot = weapon != nullptr ? weapon->getTemplate()->getProjectileTemplate() : nullptr;
 		if( shot != nullptr && shot->isKindOf( KINDOF_SMALL_MISSILE ) )
 			return o;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) the unit's RadarHackSpecialPower for that power, if it has one */
+static const RadarHackSpecialPower *findRadarHack( const Object *me, const SpecialPowerTemplate *power )
+{
+	static const NameKeyType key = NAMEKEY( "RadarHackSpecialPower" );
+	for( BehaviorModule **m = me->getBehaviorModules(); *m != nullptr; ++m )
+	{
+		if( (*m)->getModuleNameKey() != key )
+			continue;
+		const RadarHackSpecialPower *hack = static_cast<const RadarHackSpecialPower *>( *m );
+		if( hack->getSpecialPowerTemplate() == power )
+			return hack;
 	}
 	return nullptr;
 }
@@ -515,6 +534,28 @@ static Object *findChargeTarget( Object *me, const AIAbilityUseUpdateModuleData:
 		if( o == me || o->getControllingPlayer() != me->getControllingPlayer() || o->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
 			continue;
 		if( !fire->allowsTarget( o ) || !inFight( o, now, 3 * LOGICFRAMES_PER_SECOND ) )
+			continue;
+		if( fire->refusesSpecialPower( power.power, o, nullptr ) )
+			continue;
+		return o;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) COMMANDEER: the nearest of the unit's own vehicles within its sight that the ability
+	takes over (its TargetUpgrade: one whose upgrade the unit lacks), not one in a fight */
+static Object *findCommandeerTarget( Object *me, const AIAbilityUseUpdateModuleData::Power &power, const FireWeaponAbilityUpdate *fire, UnsignedInt now )
+{
+	PartitionFilterRelationship allies( me, PartitionFilterRelationship::ALLOW_ALLIES );
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &allies, &alive, nullptr };
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, me->getVisionRange(), FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( o == me || o->getControllingPlayer() != me->getControllingPlayer() || o->isContained() || o->isEffectivelyDead()
+				|| o->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || inFight( o, now, 3 * LOGICFRAMES_PER_SECOND ) )
 			continue;
 		if( fire->refusesSpecialPower( power.power, o, nullptr ) )
 			continue;
@@ -997,6 +1038,36 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 						WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, defence, FROM_CENTER_2D ) ) );
 				m_chargeFightFrame = now;
 				module->doSpecialPowerAtObject( defence, 0 );
+				break;
+			}
+			case AI_ABILITY_COMMANDEER:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's Avatar takes a vehicle of its own over for its weapon (a Beam
+				// Cannon's laser, a Flame Tank's flamer, a Stealth Tank's stealth, an Attack Bike's detector), out of a fight
+				FireWeaponAbilityUpdate *fire = FireWeaponAbilityUpdate::findFor( me, power.power );
+				if( victim != nullptr || fire == nullptr || fire->isActive() )
+					break;
+				Object *taken = findCommandeerTarget( me, power, fire, now );
+				if( taken == nullptr )
+					break;
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s takes over its %s, %.0f off", now, (Int)owner->getPlayerIndex(),
+						me->getTemplate()->getName().str(), taken->getTemplate()->getName().str(),
+						WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, taken, FROM_CENTER_2D ) ) );
+				module->doSpecialPowerAtObject( taken, 0 );
+				break;
+			}
+			case AI_ABILITY_DECOY:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's Venom's signature generator: false returns on its enemies' radar
+				// about it as it attacks (custom: Kane's Wrath's data gives it no hint), not again while they last
+				const RadarHackSpecialPower *hack = findRadarHack( me, power.power );
+				if( hack == nullptr || hack->isHacking() || !ai->isAttacking() )
+					break;
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s puts false returns on the radar as it attacks", now,
+						(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str() );
+				module->doSpecialPower( 0 );
 				break;
 			}
 			case AI_ABILITY_AREA:

@@ -62,7 +62,11 @@
 // that the unit does not see itself, while it does not fight; a spot's worth what stands within the power's radius, an
 // object what it costs. CHARGE (the Beam Cannon charging an Obelisk of Light: no hint in Kane's Wrath's data): a defence of
 // its own the ability may be aimed at (AllowedTarget), in a fight within the unit's sight, while the unit does not fight;
-// given up once that defence's fight has been over for CalmTime.
+// given up once that defence's fight has been over for CalmTime. COMMANDEER (Kane's Wrath's Avatar taking a vehicle of its
+// own over for its weapon, its SPECIAL_POWER_BASIC_SELF_BUFF): out of a fight, the nearest of its own vehicles within its
+// sight that the ability takes (TargetUpgrade: one whose upgrade it lacks), not one in a fight. DECOY (Kane's Wrath's Venom's
+// signature generator, no hint in its data: RadarHackSpecialPower's false returns on its enemies' radar): as it attacks, not
+// again while they last.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -81,6 +85,8 @@
 //     Power = C4SP_SpecialPower_AntiRocketMode ANTI_MISSILE Reach:544
 //     Power = KWSP_SpecialPower_SpotTargetBombard SPOTTER Radius:510
 //     Power = KWSP_SpecialPower_ChargeDefensesTrigger CHARGE
+//     Power = KWSP_SpecialPower_AvatarCommandeerGetInRange COMMANDEER
+//     Power = KWSP_NODSignatureGenerator DECOY
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -108,6 +114,8 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_ANTI_MISSILE,	///< Tiberium Project @feature (12.02) on while enemy missiles fly near (C&C4's anti-rocket mode)
 	AI_ABILITY_SPOTTER,			///< Tiberium Project @feature (12.02) at an enemy a spotter of its own sees (Kane's Wrath's SPECIFIC_UNIT)
 	AI_ABILITY_CHARGE,			///< Tiberium Project @feature (12.02) a defence of its own in a fight charged (the Beam Cannon's)
+	AI_ABILITY_COMMANDEER,	///< Tiberium Project @feature (12.02) a vehicle of its own taken over for its weapon (the Avatar's)
+	AI_ABILITY_DECOY,				///< Tiberium Project @feature (12.02) false returns on the enemy's radar as it attacks (the Venom's)
 	AI_ABILITY_HEURISTIC_COUNT
 };
 

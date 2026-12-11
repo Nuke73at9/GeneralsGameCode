@@ -94,6 +94,14 @@ void RadarHackSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc, Real a
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (12.02) its false returns still on the radar
+//-------------------------------------------------------------------------------------------------
+Bool RadarHackSpecialPower::isHacking() const
+{
+	return m_hackEndFrame > TheGameLogic->getFrame();
+}
+
+//-------------------------------------------------------------------------------------------------
 void RadarHackSpecialPower::startHack()
 {
 	m_hackEndFrame = TheGameLogic->getFrame() + getRadarHackSpecialPowerModuleData()->m_hackDuration;
