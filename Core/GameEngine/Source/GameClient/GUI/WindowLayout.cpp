@@ -33,6 +33,8 @@
 #include "GameClient/WindowLayout.h"
 #include "GameClient/Shell.h"
 #include "GameClient/GameWindowManager.h"
+#include "GameClient/Gadget.h"
+#include "GameClient/GameFont.h"
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 //-------------------------------------------------------------------------------------------------
@@ -186,6 +188,54 @@ void WindowLayout::destroyWindows()
 /** Create the windows using the .wnd file script and load all windows into
 	* this layout */
 //-------------------------------------------------------------------------------------------------
+WindowLayoutTextScaleFunc TheWindowLayoutTextScale = nullptr;	///< Tiberium Project (11.32)
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (11.32) the menu text scale on a window and, where it is no gadget (a container), on its
+	children */
+//-------------------------------------------------------------------------------------------------
+static void setTextScaleOf( GameWindow *window, Real scale )
+{
+	if( window == nullptr )
+		return;
+	window->winSetTextScale( scale );
+	// (a tab control's panes hold windows of their own)
+	if( ( window->winGetStyle() & ( GWS_GADGET_WINDOW & ~GWS_TAB_CONTROL ) ) != 0 )
+		return;
+	for( GameWindow *child = window->winGetChild(); child != nullptr; child = child->winGetNext() )
+		setTextScaleOf( child, scale );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (11.32) the lists, combo boxes and entry fields a window holds, of a kind and font, at one
+	size under the text scale: the least any of them took (a row of slots a pixel taller would take a size more) */
+//-------------------------------------------------------------------------------------------------
+static void evenFieldsOf( GameWindow *window )
+{
+	if( window == nullptr )
+		return;
+	static const UnsignedInt kinds[3] = { GWS_SCROLL_LISTBOX, GWS_COMBO_BOX, GWS_ENTRY_FIELD };
+	for( Int k = 0; k < 3; ++k )
+	{
+		for( GameWindow *first = window->winGetChild(); first != nullptr; first = first->winGetNext() )
+		{
+			if( !BitIsSet( first->winGetStyle(), kinds[k] ) || first->winGetBaseFont() == nullptr || first->winGetFont() == nullptr )
+				continue;
+			Int least = first->winGetFont()->pointSize;
+			for( GameWindow *other = window->winGetChild(); other != nullptr; other = other->winGetNext() )
+				if( BitIsSet( other->winGetStyle(), kinds[k] ) && other->winGetBaseFont() == first->winGetBaseFont() && other->winGetFont() != nullptr )
+					least = min( least, other->winGetFont()->pointSize );
+			for( GameWindow *other = window->winGetChild(); other != nullptr; other = other->winGetNext() )
+				if( BitIsSet( other->winGetStyle(), kinds[k] ) && other->winGetBaseFont() == first->winGetBaseFont() )
+					other->winSetTextFontSize( least );
+		}
+	}
+	if( ( window->winGetStyle() & ( GWS_GADGET_WINDOW & ~GWS_TAB_CONTROL ) ) != 0 )
+		return;
+	for( GameWindow *child = window->winGetChild(); child != nullptr; child = child->winGetNext() )
+		evenFieldsOf( child );
+}
+
 Bool WindowLayout::load( AsciiString filename )
 {
 
@@ -238,6 +288,21 @@ Bool WindowLayout::load( AsciiString filename )
 
 	}
 	*/
+
+	// Tiberium Project @feature (11.32) the menu text scale, where one is set for this layout: on each window that has
+	// text of its own and the containers holding them (a gadget's own parts take its font), before the screen's init
+	// fills its lists
+	if( TheWindowLayoutTextScale != nullptr )
+	{
+		const Real scale = TheWindowLayoutTextScale( filename );
+		if( scale > 1.0f )
+		{
+			for( it = info.windows.begin(); it != info.windows.end(); ++it )
+				setTextScaleOf( *it, scale );
+			for( it = info.windows.begin(); it != info.windows.end(); ++it )
+				evenFieldsOf( *it );
+		}
+	}
 
 	// copy filename
 	m_filenameString = filename;

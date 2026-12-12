@@ -1221,6 +1221,10 @@ Int GameWindowManager::drawWindow( GameWindow *window )
 	if( BitIsSet( window->m_status, WIN_STATUS_HIDDEN ) == FALSE )
 	{
 
+		// Tiberium Project @feature (11.32) a window with the menu text scale: its font fitted to its text now
+		if( window->m_textScale > 1.0f )
+			window->winFitText();
+
 		if( !BitIsSet( window->m_status, WIN_STATUS_SEE_THRU ) && window->m_draw )
 			window->m_draw( window, &window->m_instData );
 

@@ -310,6 +310,18 @@ public:
 	Int winGetTextLength(); ///< get number of chars in text string
 	GameFont *winGetFont();  ///< get the font being used by this window
 	virtual void winSetFont( GameFont *font );  ///< set font for window
+	/// Tiberium Project @feature (11.32) the enhanced interface's menu text scale for this window (1, the default: none,
+	/// as always). A window whose text is laid out as it is drawn (a button, a static text, a check box, a radio button)
+	/// takes its font as large as the scale asks and its text fits in it, found again as its text, size or font changes;
+	/// a list, combo box or entry field takes its font once, while it holds no entries, no taller than its lines allow
+	void winSetTextScale( Real scale );
+	Real winGetTextScale() const { return m_textScale; }
+	void winFitText();  ///< the font for the text now, where the window has a text scale (the window manager, as it draws)
+	GameFont *winGetBaseFont() const { return m_baseFont; }	///< its own font, where it has a text scale (else nullptr)
+	void winSetTextFontSize( Int pointSize );  ///< its own font's face at a size, as the text scale's (a layout evening its fields)
+	/// Tiberium Project @feature (11.32, the test) whether the window's text fits its room in its font now, as its draw lays
+	/// it out (TRUE for a window with no text or of a kind whose text is not laid out by the window)
+	Bool winTextFits();
 	void winSetEnabledTextColors( Color color, Color borderColor );
 	void winSetDisabledTextColors( Color color, Color borderColor );
 	void winSetIMECompositeTextColors( Color color, Color borderColor );
@@ -429,6 +441,14 @@ protected:
 
 	// game window edit data for the GUIEditor only
 	GameWindowEditData *m_editData;
+
+	// Tiberium Project @feature (11.32) the menu text scale
+	Real m_textScale;							///< 1: none
+	GameFont *m_baseFont;					///< the window's own font, the scaled one fitted from it
+	UnicodeString m_fitText;			///< the text the font was fitted for
+	ICoord2D m_fitSize;						///< the size it was fitted for (-1: to fit again)
+	Int m_ownFit;									///< the size its own text fits at (0: not found yet); its kind's beside it share the least
+	Bool m_fitting;								///< a fitted font being set (not the window's own)
 
 	// vector of window transitions that have a relation to the current GameWindow
 	std::vector<TransitionWindow*> m_transitionWindows;

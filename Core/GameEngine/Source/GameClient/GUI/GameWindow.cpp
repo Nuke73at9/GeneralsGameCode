@@ -55,6 +55,7 @@
 #include "GameClient/GameWindowManager.h"
 #include "GameClient/Gadget.h"
 #include "GameClient/DisplayStringManager.h"
+#include "GameClient/GameFont.h"
 #include "GameClient/GadgetListBox.h"
 #include "GameClient/GadgetComboBox.h"
 #include "GameClient/GadgetTextEntry.h"
@@ -116,6 +117,14 @@ GameWindow::GameWindow()
 	m_layout = nullptr;
 
 	m_editData = nullptr;
+
+	// Tiberium Project (11.32)
+	m_textScale = 1.0f;
+	m_baseFont = nullptr;
+	m_fitSize.x = -1;
+	m_fitSize.y = -1;
+	m_ownFit = 0;
+	m_fitting = FALSE;
 
 }
 
@@ -871,6 +880,13 @@ GameFont *GameWindow::winGetFont()
 void GameWindow::winSetFont( GameFont *font )
 {
 
+	// Tiberium Project @feature (11.32) a font set from outside is the window's own: the scaled one is fitted from it
+	if( !m_fitting && m_textScale > 1.0f )
+	{
+		m_baseFont = font;
+		m_fitSize.x = -1;
+	}
+
 	// set font in window member
 	m_instData.m_font = font;
 
@@ -897,6 +913,235 @@ void GameWindow::winSetFont( GameFont *font )
 
 	}
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (11.32) the enhanced interface's menu text scale
+//-------------------------------------------------------------------------------------------------
+
+/** the font of the base's face at a size, or nullptr */
+static GameFont *fontAtSize( const GameFont *base, Int size )
+{
+	return TheFontLibrary != nullptr ? TheFontLibrary->getFont( base->nameString, size, base->bold ) : nullptr;
+}
+
+/** the largest point size the scale asks for */
+static Int scaledTop( const GameFont *base, Real scale )
+{
+	return max( base->pointSize, (Int)REAL_TO_INT_FLOOR( base->pointSize * scale + 0.5f ) );
+}
+
+/** the room a window lays its text out in as it draws it: the width it wraps at (0: one line), the width and height it
+	has; FALSE for a window whose text is not laid out by it */
+static Bool textRoomOf( GameWindow *window, const ICoord2D &size, Int *wrap, Int *roomW, Int *roomH )
+{
+	const UnsignedInt style = window->winGetStyle();
+	*wrap = 0;
+	*roomW = size.x;
+	*roomH = size.y - 2;	// (a pixel kept clear above and below, off the window's edges)
+	if( BitIsSet( style, GWS_PUSH_BUTTON ) )
+	{
+		*wrap = size.x;	// (W3DPushButton: wrapped at its width, centred)
+		return TRUE;
+	}
+	if( BitIsSet( style, GWS_STATIC_TEXT ) )
+	{
+		// (W3DStaticText: wrapped at its width less 10, from its margins or centred, clipped to the window)
+		*wrap = max( 1, size.x - 10 );
+		*roomW = *wrap;
+		const TextData *data = (const TextData *)window->winGetUserData();
+		if( data != nullptr && !data->centeredVertically )
+			*roomH = size.y - 2 - data->topMargin;
+		return TRUE;
+	}
+	if( BitIsSet( style, GWS_CHECK_BOX ) )
+	{
+		*roomW = size.x - size.y;	// (W3DCheckBox: one line after a box as wide as the window is high)
+		// (and no farther than a window beside it over its room: a mod's button set over the end of a check box's)
+		Int x = 0, y = 0;
+		window->winGetPosition( &x, &y );
+		const Int textLeft = x + size.y;
+		GameWindow *parent = window->winGetParent();
+		for( GameWindow *other = parent != nullptr ? parent->winGetChild() : nullptr; other != nullptr; other = other->winGetNext() )
+		{
+			if( other == window || other->winIsHidden() )
+				continue;
+			Int ox = 0, oy = 0, ow = 0, oh = 0;
+			other->winGetPosition( &ox, &oy );
+			other->winGetSize( &ow, &oh );
+			if( ox > textLeft && ox < x + size.x && oy < y + size.y && oy + oh > y )
+				*roomW = min( *roomW, ox - textLeft - 4 );
+		}
+		return TRUE;
+	}
+	if( BitIsSet( style, GWS_RADIO_BUTTON ) )
+		return TRUE;	// (W3DRadioButton: one line, centred)
+	return FALSE;
+}
+
+/** the kind of text window it is, for its kind's beside it (0: none) */
+static UnsignedInt textKindOf( GameWindow *window )
+{
+	return window->winGetStyle() & ( GWS_PUSH_BUTTON | GWS_STATIC_TEXT | GWS_CHECK_BOX | GWS_RADIO_BUTTON );
+}
+
+/** the window's text as its draw shows it */
+static UnicodeString textOf( GameWindow *window )
+{
+	if( BitIsSet( window->winGetStyle(), GWS_STATIC_TEXT ) )
+		return window->winGetUserData() != nullptr ? GadgetStaticTextGetText( window ) : UnicodeString::TheEmptyString;
+	return window->winGetText();
+}
+
+/** does the text fit the room in the font */
+static Bool fitsIn( DisplayString *probe, GameFont *font, Int wrap, Int roomW, Int roomH )
+{
+	Int w = 0, h = 0;
+	probe->setFont( font );
+	probe->setWordWrap( wrap );
+	probe->getSize( &w, &h );
+	return w <= roomW && h <= roomH;
+}
+
+void GameWindow::winSetTextScale( Real scale )
+{
+	if( scale <= 1.0f || m_textScale > 1.0f )
+		return;	// (none asked, or the window already has its scale)
+	GameFont *base = winGetFont();
+	if( base == nullptr || TheFontLibrary == nullptr )
+		return;
+	m_textScale = scale;
+	m_baseFont = base;
+	m_fitSize.x = -1;
+	const UnsignedInt style = m_instData.getStyle();
+	if( !BitIsSet( style, GWS_SCROLL_LISTBOX ) && !BitIsSet( style, GWS_COMBO_BOX ) && !BitIsSet( style, GWS_ENTRY_FIELD ) )
+		return;	// (laid out as it is drawn: fitted then)
+	// a list, combo box or entry field: once, while it holds no entries; a list's line no taller than a quarter of it (a
+	// list with no scroll bar keeps its font: its rows would run past its end), a field's within the 5 pixels the field
+	// keeps above its text (W3DTextEntry) and as many below
+	Int limit = m_size.y - 10;
+	if( BitIsSet( style, GWS_SCROLL_LISTBOX ) )
+	{
+		const ListboxData *data = (const ListboxData *)m_userData;
+		if( data == nullptr || !data->scrollBar )
+			return;
+		limit = m_size.y / 4;
+	}
+	GameFont *best = base;
+	for( Int size = base->pointSize + 1; size <= scaledTop( base, scale ); ++size )
+	{
+		GameFont *font = fontAtSize( base, size );
+		if( font == nullptr || font->height > limit )
+			break;
+		best = font;
+	}
+	if( best != base )
+	{
+		m_fitting = TRUE;
+		winSetFont( best );
+		m_fitting = FALSE;
+	}
+}
+
+void GameWindow::winFitText()
+{
+	if( m_textScale <= 1.0f || m_baseFont == nullptr || m_fitting || TheDisplayStringManager == nullptr )
+		return;
+	Int wrap = 0, roomW = 0, roomH = 0;
+	if( !textRoomOf( this, m_size, &wrap, &roomW, &roomH ) )
+		return;
+	const UnicodeString text = textOf( this );
+	if( m_fitSize.x == m_size.x && m_fitSize.y == m_size.y && text.compare( m_fitText ) == 0 )
+		return;
+	m_fitText = text;
+	m_fitSize = m_size;
+	// the largest size between the window's own and the scale's that its text fits in, as its draw lays it out; never
+	// under its own (a text that does not fit at its own size stays as it always was)
+	GameFont *best = m_baseFont;
+	if( text.isEmpty() )
+		best = fontAtSize( m_baseFont, scaledTop( m_baseFont, m_textScale ) );	// (no text: holds its kind's to nothing)
+	else
+	{
+		DisplayString *probe = TheDisplayStringManager->newDisplayString();
+		if( probe != nullptr )
+		{
+			probe->setText( text );
+			Int lo = m_baseFont->pointSize + 1, hi = scaledTop( m_baseFont, m_textScale );
+			while( lo <= hi )
+			{
+				const Int mid = ( lo + hi ) / 2;
+				GameFont *font = fontAtSize( m_baseFont, mid );
+				if( font != nullptr && fitsIn( probe, font, wrap, roomW, roomH ) )
+				{
+					best = font;
+					lo = mid + 1;
+				}
+				else
+					hi = mid - 1;
+			}
+			TheDisplayStringManager->freeDisplayString( probe );
+		}
+	}
+	if( best == nullptr )
+		best = m_baseFont;
+	// the windows of its kind beside it (the same parent, kind and own font: a row of buttons, a column of labels) at one
+	// size, the least their own texts fit at; a change of its own has them look again
+	const Int own = best->pointSize;
+	const UnsignedInt kind = textKindOf( this );
+	GameWindow *first = m_parent != nullptr ? m_parent->winGetChild() : nullptr;
+	if( own != m_ownFit )
+	{
+		m_ownFit = own;
+		for( GameWindow *other = first; other != nullptr; other = other->winGetNext() )
+			if( other != this && other->m_textScale > 1.0f && other->m_baseFont == m_baseFont && textKindOf( other ) == kind )
+				other->m_fitSize.x = -1;
+	}
+	Int shared = own;
+	for( GameWindow *other = first; other != nullptr; other = other->winGetNext() )
+		if( other != this && other->m_textScale > 1.0f && other->m_baseFont == m_baseFont && textKindOf( other ) == kind
+			&& other->m_ownFit > 0 && !other->winIsHidden() )
+			shared = min( shared, other->m_ownFit );
+	if( shared != own )
+	{
+		GameFont *font = fontAtSize( m_baseFont, shared );
+		if( font != nullptr )
+			best = font;
+	}
+	if( best != winGetFont() )
+	{
+		m_fitting = TRUE;
+		winSetFont( best );
+		m_fitting = FALSE;
+	}
+}
+
+void GameWindow::winSetTextFontSize( Int pointSize )
+{
+	if( m_baseFont == nullptr )
+		return;
+	GameFont *font = fontAtSize( m_baseFont, max( m_baseFont->pointSize, pointSize ) );
+	if( font == nullptr || font == winGetFont() )
+		return;
+	m_fitting = TRUE;
+	winSetFont( font );
+	m_fitting = FALSE;
+}
+
+Bool GameWindow::winTextFits()
+{
+	Int wrap = 0, roomW = 0, roomH = 0;
+	if( !textRoomOf( this, m_size, &wrap, &roomW, &roomH ) || winGetFont() == nullptr || TheDisplayStringManager == nullptr )
+		return TRUE;
+	const UnicodeString text = textOf( this );
+	if( text.isEmpty() )
+		return TRUE;
+	DisplayString *probe = TheDisplayStringManager->newDisplayString();
+	if( probe == nullptr )
+		return TRUE;
+	probe->setText( text );
+	const Bool fits = fitsIn( probe, winGetFont(), wrap, roomW, roomH );
+	TheDisplayStringManager->freeDisplayString( probe );
+	return fits;
 }
 
 // GameWindow::winSetEnabledTextColors ========================================

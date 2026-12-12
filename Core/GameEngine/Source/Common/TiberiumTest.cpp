@@ -645,6 +645,44 @@ void TiberiumTest::exitStage( const char *stage )
 static std::set<std::string> s_flyTemplates;
 static std::map<UnsignedInt, Coord3D> s_drawnTilt;
 
+#if RTS_ZEROHOUR
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (11.32, the test) the windows shown with text of their own: how many, how many with the menu
+	text scale, any whose text does not fit its room in its font, any off the screen */
+static void auditWindows( GameWindow *window, Int sw, Int sh, Int *texts, Int *scaled, Int *notFitting, Int *off, std::string *found )
+{
+	for( ; window != nullptr; window = window->winGetNext() )
+	{
+		if( window->winIsHidden() )
+			continue;
+		const Bool hasText = window->winGetTextLength() > 0 || ( BitIsSet( window->winGetStyle(), GWS_STATIC_TEXT )
+			&& window->winGetUserData() != nullptr && GadgetStaticTextGetText( window ).getLength() > 0 );
+		if( hasText )
+		{
+			++*texts;
+			if( window->winGetTextScale() > 1.0f )
+				++*scaled;
+			if( !window->winTextFits() )
+			{
+				++*notFitting;
+				if( *notFitting <= 12 )
+					*found += std::string( " '" ) + window->winGetInstanceData()->m_decoratedNameString.str() + "' not fitting;";
+			}
+			Int x = 0, y = 0, w = 0, h = 0;
+			window->winGetScreenPosition( &x, &y );
+			window->winGetSize( &w, &h );
+			if( x < 0 || y < 0 || x + w > sw || y + h > sh )
+			{
+				++*off;
+				if( *off <= 12 )
+					*found += std::string( " '" ) + window->winGetInstanceData()->m_decoratedNameString.str() + "' off the screen;";
+			}
+		}
+		auditWindows( window->winGetChild(), sw, sh, texts, scaled, notFitting, off, found );
+	}
+}
+#endif
+
 static std::string upperName( const char *name )
 {
 	std::string out( name != nullptr ? name : "" );
@@ -3421,6 +3459,16 @@ void TiberiumTest::update()
 			char what[4000];
 			TiberiumHUD::auditLayout( what, sizeof( what ) );
 			log( "frame %d: ui: hud audit: %s", (int)s_frame, what );
+		}
+		else if ( step.action == "wndaudit" && TheWindowManager != nullptr && TheDisplay != nullptr )
+		{
+			// Tiberium Project @feature (11.32) Zero Hour's own windows shown: their texts in their rooms, at the menu text scale
+			Int texts = 0, scaled = 0, notFitting = 0, off = 0;
+			std::string found;
+			auditWindows( TheWindowManager->winGetWindowList(), TheDisplay->getWidth(), TheDisplay->getHeight(), &texts, &scaled, &notFitting, &off, &found );
+			WindowLayout *top = TheShell != nullptr ? TheShell->top() : nullptr;
+			log( "frame %d: ui: wnd audit: %d windows with text, %d with the text scale, %d not fitting, %d off the screen; the shell's screen %s%s",
+				(int)s_frame, (int)texts, (int)scaled, (int)notFitting, (int)off, top != nullptr ? top->getFilename().str() : "none", found.c_str() );
 		}
 		else if ( step.action == "menuaudit" )
 		{

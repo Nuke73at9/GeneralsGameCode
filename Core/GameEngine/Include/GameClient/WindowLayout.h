@@ -106,6 +106,11 @@ protected:
 
 };
 
+/// Tiberium Project @feature (11.32) the enhanced interface's menu text scale for a layout's windows as it loads (1: none),
+/// where a game sets one (Zero Hour's Tiberium menus; nothing else does)
+typedef Real (*WindowLayoutTextScaleFunc)( const AsciiString &filename );
+extern WindowLayoutTextScaleFunc TheWindowLayoutTextScale;
+
 // INLINING ///////////////////////////////////////////////////////////////////////////////////////
 inline AsciiString WindowLayout::getFilename() const { return m_filenameString; }
 inline GameWindow *WindowLayout::getFirstWindow() const { return m_windowList; }

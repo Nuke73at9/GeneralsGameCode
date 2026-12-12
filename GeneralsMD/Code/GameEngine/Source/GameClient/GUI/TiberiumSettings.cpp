@@ -444,6 +444,38 @@ namespace
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (11.32) the menu text scale on Zero Hour's own screens, with the enhanced interface only: its
+// options, the network lobby and game setup with its map list, save and load, replays, the score screen and diplomacy
+// (their windows' text held to their rooms, layouts kept: GameWindow::winSetTextScale)
+namespace
+{
+	Real layoutTextScale( const AsciiString &filename )
+	{
+		if( !TiberiumSettings::wanted() )
+			return 1.0f;
+		static const char *const layouts[] = { "OptionsMenu.wnd", "LanLobbyMenu.wnd", "LanGameOptionsMenu.wnd", "LanMapSelectMenu.wnd",
+			"SaveLoad.wnd", "PopupSaveLoad.wnd", "ReplayMenu.wnd", "PopupReplay.wnd", "ScoreScreen.wnd", "Diplomacy.wnd" };
+		const char *name = filename.str();
+		const char *slash = strrchr( name, '\\' );
+		const char *slash2 = strrchr( name, '/' );
+		if( slash2 != nullptr && ( slash == nullptr || slash2 > slash ) )
+			slash = slash2;
+		const char *base = slash != nullptr ? slash + 1 : name;
+		for( size_t i = 0; i < ARRAY_SIZE( layouts ); ++i )
+			if( stricmp( base, layouts[i] ) == 0 )
+				return TiberiumSettings::getMenuTextScale();
+		return 1.0f;
+	}
+
+	/// (set as the game's code is loaded: the layouts ask it as they load)
+	struct LayoutTextScaleSet
+	{
+		LayoutTextScaleSet() { TheWindowLayoutTextScale = layoutTextScale; }
+	};
+	LayoutTextScaleSet s_layoutTextScaleSet;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool TiberiumSettings::wanted()
 {
 	return TheGlobalData != nullptr && TheGlobalData->m_tiberiumSidebar && TheWindowManager != nullptr && TheDisplay != nullptr
