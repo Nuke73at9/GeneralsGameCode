@@ -4809,7 +4809,9 @@ void PartitionManager::loadPostProcess()
 /** Tiberium Project @feature (15.12) a save's resume block, the partition's part (see PartitionManager.h)
 	* Version Info:
 	* 1: Initial version: each object's last cell (or that it is out of the partition), value and threat; the objects waiting
-	*    to be updated; the threat and value maps */
+	*    to be updated; the threat and value maps
+	* 2: each cell's objects in its list's order (newest first, as they were put in it: a load puts them in afresh in its own
+	*    order, and the collisions and searches over a cell go through it in that order) */
 // ------------------------------------------------------------------------------------------------
 static void xferResumeSighting( Xfer *xfer, Coord3D *where, Real *howFar, PlayerMaskType *forWhom, UnsignedInt *data )
 {
@@ -4821,7 +4823,7 @@ static void xferResumeSighting( Xfer *xfer, Coord3D *where, Real *howFar, Player
 
 void PartitionManager::xferResume( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4861,6 +4863,22 @@ void PartitionManager::xferResume( Xfer *xfer )
 			xfer->xferInt( &v.player );
 			xfer->xferInt( &v.threat );
 			xfer->xferInt( &v.cash );
+		}
+		m_resumeCellOrder.clear();
+		if( version >= 2 )
+		{
+			UnsignedInt cells = 0;
+			xfer->xferUnsignedInt( &cells );
+			m_resumeCellOrder.resize( cells );
+			for( UnsignedInt i = 0; i < cells; ++i )
+			{
+				xfer->xferInt( &m_resumeCellOrder[i].first );
+				UnsignedShort ids = 0;
+				xfer->xferUnsignedShort( &ids );
+				m_resumeCellOrder[i].second.assign( ids, INVALID_ID );
+				for( UnsignedShort k = 0; k < ids; ++k )
+					xfer->xferObjectID( &m_resumeCellOrder[i].second[k] );
+			}
 		}
 		return;
 	}
@@ -4933,6 +4951,36 @@ void PartitionManager::xferResume( Xfer *xfer )
 			xfer->xferInt( &cash );
 		}
 	}
+
+	// 2: each cell's objects in its list's order (a ghost object's entry is the client's, left out)
+	UnsignedInt cells = 0;
+	for( Int i = 0; i < m_totalCellCount; ++i )
+	{
+		for( CellAndObjectIntersection *coi = m_cells[i].friend_getFirstCoi(); coi != nullptr; coi = coi->getNextCoi() )
+		{
+			if( coi->getModule() != nullptr && coi->getModule()->getObject() != nullptr )
+			{
+				++cells;
+				break;
+			}
+		}
+	}
+	xfer->xferUnsignedInt( &cells );
+	for( Int i = 0; i < m_totalCellCount; ++i )
+	{
+		std::vector< ObjectID > ids;
+		for( CellAndObjectIntersection *coi = m_cells[i].friend_getFirstCoi(); coi != nullptr; coi = coi->getNextCoi() )
+			if( coi->getModule() != nullptr && coi->getModule()->getObject() != nullptr )
+				ids.push_back( coi->getModule()->getObject()->getID() );
+		if( ids.empty() )
+			continue;
+		Int cell = i;
+		UnsignedShort count = (UnsignedShort)ids.size();
+		xfer->xferInt( &cell );
+		xfer->xferUnsignedShort( &count );
+		for( UnsignedShort k = 0; k < count; ++k )
+			xfer->xferObjectID( &ids[k] );
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -4949,6 +4997,7 @@ void PartitionManager::resumePostProcess( Bool putBack )
 	if( !putBack )
 	{
 		m_resumeDirty.clear();
+		m_resumeCellOrder.clear();
 		return;
 	}
 	for( size_t i = 0; i < records.size(); ++i )
@@ -5001,6 +5050,47 @@ void PartitionManager::finishResume()
 			continue;
 		pd->friend_setDirtyStatus( waiting[i].second );
 		prependToDirtyModules( pd );
+	}
+
+	// each cell's objects in the saved game's order (2); any the save did not have there (a ghost object's) after them, as they are
+	std::vector< std::pair< Int, std::vector< ObjectID > > > cellOrder;
+	cellOrder.swap( m_resumeCellOrder );
+	std::vector< CellAndObjectIntersection * > current, order;
+	for( size_t c = 0; c < cellOrder.size(); ++c )
+	{
+		const Int index = cellOrder[c].first;
+		if( index < 0 || index >= m_totalCellCount )
+			continue;
+		PartitionCell *cell = &m_cells[ index ];
+		current.clear();
+		for( CellAndObjectIntersection *coi = cell->friend_getFirstCoi(); coi != nullptr; coi = coi->getNextCoi() )
+			current.push_back( coi );
+		std::vector< Bool > used( current.size(), FALSE );
+		order.clear();
+		const std::vector< ObjectID > &ids = cellOrder[c].second;
+		for( size_t k = 0; k < ids.size(); ++k )
+		{
+			for( size_t m = 0; m < current.size(); ++m )
+			{
+				const Object *obj = current[m]->getModule() != nullptr ? current[m]->getModule()->getObject() : nullptr;
+				if( !used[m] && obj != nullptr && obj->getID() == ids[k] )
+				{
+					used[m] = TRUE;
+					order.push_back( current[m] );
+					break;
+				}
+			}
+		}
+		for( size_t m = 0; m < current.size(); ++m )
+			if( !used[m] )
+				order.push_back( current[m] );
+		if( order == current )
+			continue;
+		for( size_t m = 0; m < current.size(); ++m )
+			cell->friend_removeFromCellList( current[m] );
+		// (each put first: from the last to the first)
+		for( size_t m = order.size(); m-- > 0; )
+			cell->friend_addToCellList( order[m] );
 	}
 }
 

@@ -362,6 +362,9 @@ public:
 	// intended only for CellAndObjectIntersection.
 	void friend_addToCellList(CellAndObjectIntersection *coi);
 
+	/// Tiberium Project (15.12) the first of the objects touching this cell (its list, newest first), for a save's resume block
+	CellAndObjectIntersection *friend_getFirstCoi() { return m_firstCoiInCell; }
+
 	// intended only for CellAndObjectIntersection.
 	void friend_removeFromCellList(CellAndObjectIntersection *coi);
 };
@@ -1350,6 +1353,7 @@ protected:
 		Int cash;
 	};
 	std::vector< ResumeCellValue > m_resumeValues;	///< each cell's threat and value for each player, where either is not 0
+	std::vector< std::pair< Int, std::vector< ObjectID > > > m_resumeCellOrder;	///< (2) each cell's objects in its list's order
 	Bool m_resumeUpdate;		///< the load's update: the put-back objects' cell changes and collisions are left to the first frame
 	void finishResume();		///< (the load's update, after its cells) the saved game's waiting objects wait again
 
