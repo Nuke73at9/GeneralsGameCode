@@ -68,6 +68,10 @@ static const char *const TheAIAbilityHeuristicNames[] =
 	"COMMANDEER",
 	"DECOY",
 	"GLIDE",
+	"TRAP",
+	"CAPTURE",
+	"LOAD",
+	"REPAIR",
 	nullptr
 };
 static_assert(ARRAY_SIZE(TheAIAbilityHeuristicNames) == AI_ABILITY_HEURISTIC_COUNT + 1, "Incorrect array size");
@@ -565,6 +569,190 @@ static Object *findCommandeerTarget( Object *me, const AIAbilityUseUpdateModuleD
 	return nullptr;
 }
 
+// Tiberium Project (12.02) TRAP: how far a saboteur looks for a building to trap, without a Range of its own; and how near an
+// enemy may be to it (custom: Kane's Wrath's AI names the trap SPECIAL_POWER_CAPTURE_BUILDING, its choice of building is not in
+// its data)
+static const Real TRAP_RANGE = 1500.0f;
+static const Real TRAP_SAFE = 600.0f;
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) TRAP: the nearest building within reach that no side of its own holds (nobody's or an
+	enemy's), that the trap takes (a tech building, or a building one may garrison) and none has trapped yet, with no enemy
+	within TRAP_SAFE of it, not one it went to before and could not trap (refused); never a bridge or a husk */
+static Object *findTrapTarget( Object *me, const AIAbilityUseUpdateModuleData::Power &power, const FireWeaponAbilityUpdate *fire,
+	const ObjectID *refused, Int refusedCount )
+{
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap( me );
+	PartitionFilter *filters[] = { &alive, &sameMap, nullptr };
+	const Real reach = power.range > 0.0f ? power.range : TRAP_RANGE;
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( !o->isKindOf( KINDOF_STRUCTURE ) || o->isKindOf( KINDOF_BRIDGE ) || o->isKindOf( KINDOF_BRIDGE_TOWER )
+				|| o->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || o->testStatus( OBJECT_STATUS_BOOBY_TRAPPED ) )
+			continue;
+		if( me->getRelationship( o ) == ALLIES )
+			continue;
+		Bool before = FALSE;
+		for( Int i = 0; i < refusedCount && !before; ++i )
+			before = refused[i] == o->getID();
+		if( before )
+			continue;
+		const ContainModuleInterface *contain = o->getContain();
+		if( !o->isKindOf( KINDOF_TECH_BUILDING ) && ( contain == nullptr || !contain->isGarrisonable() ) )
+			continue;
+		if( fire->refusesSpecialPower( power.power, o, nullptr ) )
+			continue;
+		// (an enemy near it: a trap there would be a walk into a fight)
+		PartitionFilterRelationship enemies( me, PartitionFilterRelationship::ALLOW_ENEMIES );
+		PartitionFilterAlive alive2;
+		PartitionFilter *filters2[] = { &enemies, &alive2, nullptr };
+		ObjectIterator *around = ThePartitionManager->iterateObjectsInRange( o, TRAP_SAFE, FROM_CENTER_2D, filters2 );
+		MemoryPoolObjectHolder hold2( around );
+		Bool danger = FALSE;
+		for( Object *e = around->first(); e != nullptr && !danger; e = around->next() )
+			danger = e != o && !e->isKindOf( KINDOF_STRUCTURE ) && e->isAbleToAttack();
+		if( danger )
+			continue;
+		return o;
+	}
+	return nullptr;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) TOGGLE's Passengers (C&C4's CONTAINED_UNIT_RANGE deploy, the Reckoner): whether the unit's
+	riders fight, one of them at a victim or an enemy within percent of their weapons' widest reach of the unit; any: whether
+	it holds any */
+static Bool ridersFight( const Object *me, Int percent, Bool *any )
+{
+	const ContainModuleInterface *contain = me->getContain();
+	const ContainedItemsList *items = contain != nullptr ? contain->getContainedItemsList() : nullptr;
+	*any = items != nullptr && contain->getContainCount() > 0;
+	if( !*any )
+		return FALSE;
+	Real reach = 0.0f;
+	for( ContainedItemsList::const_iterator it = items->begin(); it != items->end(); ++it )
+	{
+		const Object *rider = *it;
+		if( rider == nullptr || rider->isEffectivelyDead() )
+			continue;
+		const AIUpdateInterface *riderAI = rider->getAI();
+		const Object *riderVictim = riderAI != nullptr && riderAI->isAttacking() ? riderAI->getCurrentVictim() : nullptr;
+		if( riderVictim != nullptr && !riderVictim->isEffectivelyDead() )
+			return TRUE;
+		const Weapon *weapon = rider->getCurrentWeapon();
+		if( weapon != nullptr )
+			reach = max( reach, weapon->getAttackRange( rider ) );
+	}
+	return enemyWithin( me, reach * (Real)percent / 100.0f, 0 );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) whether the unit has an errand of its own (an engineer's CAPTURE, a saboteur's TRAP):
+	not one a transport calls in */
+static Bool hasOwnErrand( const Object *obj )
+{
+	static const NameKeyType abilityKey = NAMEKEY( "AIAbilityUseUpdate" );
+	const AIAbilityUseUpdate *abilities = (const AIAbilityUseUpdate *)obj->findUpdateModule( abilityKey );
+	return abilities != nullptr && abilities->hasErrand();
+}
+
+// Tiberium Project (12.02) REPAIR: below this share of its health a vehicle is worth the repair, and the one under repair keeps it
+// until it is back above the second (custom: Kane's Wrath's data gives the repair APC no hint; without the second the drone
+// went back and forth between two vehicles as hurt as each other)
+static const Real REPAIR_BELOW = 0.75f;
+static const Real REPAIR_UNTIL = 0.95f;
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) REPAIR: the vehicle under repair (current) while it is within reach (Range, else its sight)
+	and below REPAIR_UNTIL of its health; else the most hurt of the unit's side's vehicles within reach, below REPAIR_BELOW of its
+	health, the nearest of those as hurt; not the unit itself, not one inside something */
+static Object *findRepairTarget( Object *me, const AIAbilityUseUpdateModuleData::Power &power, ObjectID current )
+{
+	PartitionFilterRelationship allies( me, PartitionFilterRelationship::ALLOW_ALLIES );
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &allies, &alive, nullptr };
+	const Real reach = power.range > 0.0f ? power.range : me->getVisionRange();
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	Object *best = nullptr;
+	Real bestShare = REPAIR_BELOW;
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( o == me || o->getControllingPlayer() != me->getControllingPlayer() || !o->isKindOf( KINDOF_VEHICLE ) || o->isContained()
+				|| o->isAirborneTarget() )
+			continue;
+		const BodyModuleInterface *body = o->getBodyModule();
+		if( body == nullptr || body->getMaxHealth() <= 0.0f )
+			continue;
+		const Real share = body->getHealth() / body->getMaxHealth();
+		if( o->getID() == current && share < REPAIR_UNTIL )
+			return o;
+		if( share < bestShare )
+		{
+			bestShare = share;
+			best = o;
+		}
+	}
+	return best;
+}
+
+// Tiberium Project (12.02) LOAD: how near a transport's riders must be, without a Range of its own (custom: C&C4's AI fills
+// transports for its attacks, its rules are in its binary)
+static const Real LOAD_RANGE = 300.0f;
+
+// Tiberium Project (12.02) CAPTURE: how far an engineer looks, without a Range of its own; how near an armed enemy may be to
+// what it takes (custom: C&C4's and Kane's Wrath's AI name the capture, their choice of what is not in their data)
+static const Real CAPTURE_RANGE = 1500.0f;
+static const Real CAPTURE_SAFE = 450.0f;
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) CAPTURE: the nearest within reach that an engineer's way in (EngineerContain) lets the
+	unit into now: a husk, anyone's (Husks), a building no side of its own holds (Structures), with no armed enemy within
+	CAPTURE_SAFE of it (it among them), not one it went to before and could not reach (refused) */
+static Object *findCaptureTarget( Object *me, const AIAbilityUseUpdateModuleData::Power &power, const ObjectID *refused,
+	Int refusedCount )
+{
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap( me );
+	PartitionFilter *filters[] = { &alive, &sameMap, nullptr };
+	const Real reach = power.range > 0.0f ? power.range : CAPTURE_RANGE;
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( o == me || o->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+			continue;
+		// (a husk anyone's, its side's own raised anew too; a building an enemy's or no one's)
+		const Bool husk = o->isKindOf( KINDOF_HULK );
+		if( husk ? !power.husks : ( !power.structures || !o->isKindOf( KINDOF_STRUCTURE ) || me->getRelationship( o ) == ALLIES ) )
+			continue;
+		ContainModuleInterface *contain = o->getContain();
+		if( contain == nullptr || !contain->isEngineerContain() || !contain->isValidContainerFor( me, TRUE ) )
+			continue;
+		Bool before = FALSE;
+		for( Int i = 0; i < refusedCount && !before; ++i )
+			before = refused[i] == o->getID();
+		if( before )
+			continue;
+		// (an armed enemy near it, it too: the engineer would walk into a fight)
+		PartitionFilterRelationship enemies( me, PartitionFilterRelationship::ALLOW_ENEMIES );
+		PartitionFilterAlive alive2;
+		PartitionFilter *filters2[] = { &enemies, &alive2, nullptr };
+		ObjectIterator *around = ThePartitionManager->iterateObjectsInRange( o, CAPTURE_SAFE, FROM_CENTER_2D, filters2 );
+		MemoryPoolObjectHolder hold2( around );
+		Bool danger = FALSE;
+		for( Object *e = around->first(); e != nullptr && !danger; e = around->next() )
+			danger = !e->isKindOf( KINDOF_HULK ) && e->isAbleToAttack() && !e->isDisabled();
+		if( danger )
+			continue;
+		return o;
+	}
+	return nullptr;
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Power = SpecialPowerTemplate Heuristic [MinCharge:<percent>] [MinValue:<cost>]
 	(Tiberium Project, 12.16: MINEFIELD's [Inner:<distance>] [Outer:<distance>] [AtCaster:<yes|no>]) */
@@ -587,6 +775,8 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 	power.minDistance = 0.0f;
 	power.range = 0.0f;
 	power.radius = 0.0f;
+	power.husks = TRUE;
+	power.passengers = 0;
 	INI::parseSpecialPowerTemplate( ini, nullptr, &power.power, nullptr );
 	power.heuristic = (AIAbilityHeuristic)INI::scanIndexList( ini->getNextToken(), TheAIAbilityHeuristicNames );
 	// Tiberium Project @feature its charge and worth
@@ -622,13 +812,19 @@ void AIAbilityUseUpdateModuleData::parsePower( INI *ini, void *instance, void * 
 			power.minTargets = INI::scanInt( value );
 		else if( stricmp( key, "Radius" ) == 0 )		// Tiberium Project (12.02) SPOTTER's
 			power.radius = INI::scanReal( value );
+		else if( stricmp( key, "Husks" ) == 0 )		// Tiberium Project (12.02) CAPTURE's
+			power.husks = INI::scanBool( value );
+		else if( stricmp( key, "Passengers" ) == 0 )		// Tiberium Project (12.02) TOGGLE's
+			power.passengers = INI::scanInt( value );
 		else
 		{
 			DEBUG_CRASH(( "AIAbilityUseUpdate: unknown Power field %s", key ));
 			throw INI_INVALID_DATA;
 		}
 	}
-	if( power.power != nullptr && self->m_powers.size() < 32 )
+	// (Tiberium Project, 12.02: CAPTURE and LOAD have no power, Power = None: a way in is a container's)
+	if( ( power.power != nullptr || power.heuristic == AI_ABILITY_CAPTURE || power.heuristic == AI_ABILITY_LOAD )
+			&& self->m_powers.size() < 32 )
 		self->m_powers.push_back( power );
 }
 
@@ -659,6 +855,12 @@ AIAbilityUseUpdate::AIAbilityUseUpdate( Thing *thing, const ModuleData* moduleDa
 	m_chargeFightFrame = 0;
 	m_glideGoal.zero();
 	m_hasGlideGoal = FALSE;
+	m_trapTarget = INVALID_ID;
+	m_captureTarget = INVALID_ID;
+	for( Int i = 0; i < (Int)ARRAY_SIZE( m_refused ); ++i )
+		m_refused[i] = INVALID_ID;
+	m_refusedNext = 0;
+	m_repairTarget = INVALID_ID;
 	setWakeFrame( getObject(), UPDATE_SLEEP( getAIAbilityUseUpdateModuleData()->m_scanDelay ) );
 }
 
@@ -705,9 +907,15 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 	for( size_t i = 0; i < data->m_powers.size() && missile == nullptr; ++i )
 		if( data->m_powers[i].heuristic == AI_ABILITY_ANTI_MISSILE )
 			missile = enemyMissileWithin( me, data->m_powers[i].reach );
-	if( victim != nullptr || enemyNear || missile != nullptr )
+	// Tiberium Project @feature (12.02) TOGGLE's Passengers: its riders' fight (the Reckoner's)
+	Bool ridersFighting = FALSE;
+	Bool ridersIn = FALSE;
+	for( size_t i = 0; i < data->m_powers.size() && !ridersFighting; ++i )
+		if( data->m_powers[i].heuristic == AI_ABILITY_TOGGLE && data->m_powers[i].passengers > 0 )
+			ridersFighting = ridersFight( me, data->m_powers[i].passengers, &ridersIn );
+	if( victim != nullptr || enemyNear || missile != nullptr || ridersFighting )
 		m_lastFightFrame = now;
-	const Bool calm = victim == nullptr && !enemyNear && missile == nullptr && now - m_lastFightFrame > data->m_calmTime;
+	const Bool calm = victim == nullptr && !enemyNear && missile == nullptr && !ridersFighting && now - m_lastFightFrame > data->m_calmTime;
 	// Tiberium Project @feature (12.02) TOGGLE's SelfDefense: the share of its health it lost over the last 2 s (C&C4's self-defence
 	// look-behind and look-ahead, both 2 s on the Kodiak)
 	for( size_t i = 0; i < data->m_powers.size(); ++i )
@@ -764,6 +972,36 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 			}
 			m_chargeFightFrame = 0;
 		}
+		// Tiberium Project @feature (12.02) CAPTURE: an engineer's way in, no power of its own (Power = None)
+		if( power.heuristic == AI_ABILITY_CAPTURE )
+		{
+			capture( power, ai, victim != nullptr || now - m_lastFightFrame <= data->m_calmTime, now );
+			continue;
+		}
+		// Tiberium Project @feature (12.02) LOAD: a transport's riders called in, no power of its own (Power = None)
+		if( power.heuristic == AI_ABILITY_LOAD )
+		{
+			load( power, ai, victim != nullptr || ridersFighting || now - m_lastFightFrame <= data->m_calmTime, now );
+			continue;
+		}
+		// Tiberium Project @feature (12.02) TRAP: the building it went to, once its trap is placed or given up on: one it could
+		// not trap (kept off it: walls, a cliff) is not chosen again, else the power would go on it every reload
+		if( power.heuristic == AI_ABILITY_TRAP && m_trapTarget != INVALID_ID )
+		{
+			const Object *went = TheGameLogic->findObjectByID( m_trapTarget );
+			const FireWeaponAbilityUpdate *fire = FireWeaponAbilityUpdate::findFor( me, power.power );
+			if( went == nullptr || went->isEffectivelyDead() || went->testStatus( OBJECT_STATUS_BOOBY_TRAPPED ) )
+				m_trapTarget = INVALID_ID;
+			else if( fire == nullptr || !fire->isActive() )
+			{
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s could not booby-trap the %s at %.0f %.0f; not again", now,
+						(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), went->getTemplate()->getName().str(),
+						went->getPosition()->x, went->getPosition()->y );
+				refuse( m_trapTarget );
+				m_trapTarget = INVALID_ID;
+			}
+		}
 		if( module == nullptr || !module->isReady() )
 			continue;
 		// Tiberium Project @feature not before its charge is at MinCharge percent (SAGE's UseWhenChargeIsAtLeast)
@@ -802,18 +1040,26 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				const Bool on = toggle != nullptr ? toggle->isToggledOrGoing() : ( m_toggledMask & bit ) != 0;
 				// (Tiberium Project @feature (12.02) SelfDefense: by what it loses, not by its fights; Victim:No: an enemy within reach
 				// alone is a fight, the toggled state's guns being off)
+				// (Tiberium Project @feature (12.02) Passengers: by its riders' fight, never empty: the Reckoner deployed for them)
 				const Bool want = power.hurt > 0.0f ? m_hurtLost >= power.hurt
+					: power.passengers > 0 ? ridersFighting
 					: ( ( power.victim && victim != nullptr ) || ( power.reach > 0.0f && enemyNear ) );
-				const Bool done = power.hurt > 0.0f ? m_hurtLost < power.hurt * 0.5f : calm;
+				const Bool done = power.hurt > 0.0f ? m_hurtLost < power.hurt * 0.5f : calm || ( power.passengers > 0 && !ridersIn );
 				if( want && !on )
 				{
 					module->doSpecialPower( 0 );
 					m_toggledMask |= bit;
+					if( TiberiumTest::isActive() && power.passengers > 0 )
+						TiberiumTest::log( "frame %u: AI ability: player %d's %s deploys for its riders' fight", now,
+							(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str() );
 				}
 				else if( done && on )
 				{
 					module->doSpecialPower( 0 );
 					m_toggledMask &= ~bit;
+					if( TiberiumTest::isActive() && power.passengers > 0 )
+						TiberiumTest::log( "frame %u: AI ability: player %d's %s packs up, %s", now, (Int)owner->getPlayerIndex(),
+							me->getTemplate()->getName().str(), ridersIn ? "its riders' fight over" : "no riders" );
 				}
 				break;
 			}
@@ -1073,6 +1319,49 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 				module->doSpecialPower( 0 );
 				break;
 			}
+			case AI_ABILITY_TRAP:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's saboteur's booby trap (its AI's CAPTURE_BUILDING hint; where, the
+				// project's own rule): out of a fight and idle, the nearest building no side of its own holds and no enemy is near
+				FireWeaponAbilityUpdate *fire = FireWeaponAbilityUpdate::findFor( me, power.power );
+				if( victim != nullptr || fire == nullptr || fire->isActive() || !ai->isIdle() || me->getContainedBy() != nullptr )
+					break;
+				if( m_trapTarget != INVALID_ID || m_captureTarget != INVALID_ID )
+					break;	// (one errand at a time: a saboteur both traps and takes)
+				Object *trapped = findTrapTarget( me, power, fire, m_refused, (Int)ARRAY_SIZE( m_refused ) );
+				if( trapped == nullptr )
+					break;
+				if( TiberiumTest::isActive() )
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s booby-traps the %s %s at %.0f %.0f, %.0f off", now,
+						(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(),
+						trapped->getControllingPlayer() == nullptr || me->getRelationship( trapped ) == NEUTRAL ? "nobody's" : "enemy's",
+						trapped->getTemplate()->getName().str(), trapped->getPosition()->x, trapped->getPosition()->y,
+						WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, trapped, FROM_CENTER_2D ) ) );
+				module->doSpecialPowerAtObject( trapped, 0 );
+				m_trapTarget = trapped->getID();
+				break;
+			}
+			case AI_ABILITY_REPAIR:
+			{
+				// Tiberium Project @feature (12.02) Kane's Wrath's Steel Talons repair APC: its drone sent to the most hurt of its side's
+				// vehicles near it, fight or not (custom: Kane's Wrath's data gives it no hint)
+				Object *hurt = findRepairTarget( me, power, m_repairTarget );
+				if( hurt == nullptr )
+				{
+					m_repairTarget = INVALID_ID;
+					break;
+				}
+				if( hurt->getID() != m_repairTarget && TiberiumTest::isActive() )
+				{
+					const BodyModuleInterface *body = hurt->getBodyModule();
+					TiberiumTest::log( "frame %u: AI ability: player %d's %s sends its repair to its %s, at %.0f of %.0f health, %.0f off",
+						now, (Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), hurt->getTemplate()->getName().str(),
+						body->getHealth(), body->getMaxHealth(), WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, hurt, FROM_CENTER_2D ) ) );
+				}
+				m_repairTarget = hurt->getID();
+				module->doSpecialPowerAtObject( hurt, 0 );
+				break;
+			}
 			case AI_ABILITY_GLIDE:
 			{
 				// Tiberium Project @feature (12.02) Kane's Wrath's Shadows' gliders (custom: Kane's Wrath's AI names only the landing,
@@ -1300,6 +1589,113 @@ void AIAbilityUseUpdate::boost()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) TRAP, CAPTURE: what the unit went to and could not reach is not chosen again (the oldest
+	of four forgotten) */
+void AIAbilityUseUpdate::refuse( ObjectID id )
+{
+	m_refused[m_refusedNext] = id;
+	m_refusedNext = ( m_refusedNext + 1 ) % (Int)ARRAY_SIZE( m_refused );
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) CAPTURE: C&C4's and Kane's Wrath's engineers (their AI's CAPTURE hint; what and when, the
+	project's own rule): idle and out of a fight, into the nearest it may take (findCaptureTarget), as a player's right-click
+	sends it; one it went to and is idle short of is not chosen again */
+void AIAbilityUseUpdate::capture( const AIAbilityUseUpdateModuleData::Power &power, AIUpdateInterface *ai, Bool fighting, UnsignedInt now )
+{
+	Object *me = getObject();
+	const Player *owner = me->getControllingPlayer();
+	if( m_captureTarget != INVALID_ID )
+	{
+		const Object *went = TheGameLogic->findObjectByID( m_captureTarget );
+		if( went == nullptr || went->isEffectivelyDead() || ( !went->isKindOf( KINDOF_HULK ) && me->getRelationship( went ) == ALLIES ) )
+			m_captureTarget = INVALID_ID;	// (a husk raised anew, gone, or a building its side's now)
+		else if( ai->isIdle() && me->getContainedBy() == nullptr )
+		{
+			if( TiberiumTest::isActive() )
+				TiberiumTest::log( "frame %u: AI ability: player %d's %s could not get into the %s at %.0f %.0f; not again", now,
+					(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(), went->getTemplate()->getName().str(),
+					went->getPosition()->x, went->getPosition()->y );
+			refuse( m_captureTarget );
+			m_captureTarget = INVALID_ID;
+		}
+		else
+			return;	// (on its way)
+	}
+	if( fighting || !ai->isIdle() || me->getContainedBy() != nullptr || m_trapTarget != INVALID_ID )
+		return;	// (one errand at a time: a saboteur both traps and takes)
+	Object *target = findCaptureTarget( me, power, m_refused, (Int)ARRAY_SIZE( m_refused ) );
+	if( target == nullptr )
+		return;
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: AI ability: player %d's %s goes to take the %s %s at %.0f %.0f, %.0f off", now,
+			(Int)owner->getPlayerIndex(), me->getTemplate()->getName().str(),
+			target->getControllingPlayer() == nullptr || me->getRelationship( target ) == NEUTRAL ? "nobody's"
+				: me->getRelationship( target ) == ALLIES ? "its side's" : "enemy's",
+			target->getTemplate()->getName().str(), target->getPosition()->x, target->getPosition()->y,
+			WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, target, FROM_CENTER_2D ) ) );
+	ai->aiEnter( target, CMD_FROM_AI );
+	m_captureTarget = target->getID();
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool AIAbilityUseUpdate::hasErrand() const
+{
+	const AIAbilityUseUpdateModuleData *d = getAIAbilityUseUpdateModuleData();
+	for( size_t i = 0; i < d->m_powers.size(); ++i )
+		if( d->m_powers[i].heuristic == AI_ABILITY_CAPTURE || d->m_powers[i].heuristic == AI_ABILITY_TRAP )
+			return TRUE;
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (12.02) LOAD: a transport its riders fire from (C&C4's Reckoner; C&C4's AI fills its transports,
+	the project's own rule here): idle, out of a fight, not deployed, its side's idle infantry within Range called in, the
+	nearest first, as many as it has room for (those already on their way counted), not one with an errand of its own */
+void AIAbilityUseUpdate::load( const AIAbilityUseUpdateModuleData::Power &power, AIUpdateInterface *ai, Bool fighting, UnsignedInt now )
+{
+	Object *me = getObject();
+	ContainModuleInterface *contain = me->getContain();
+	if( contain == nullptr || fighting || !ai->isIdle() || me->isContained() || me->testStatus( OBJECT_STATUS_DEPLOYED ) )
+		return;
+	Int room = contain->getContainMax() - (Int)contain->getContainCount();
+	if( room <= 0 )
+		return;
+	const Player *owner = me->getControllingPlayer();
+	const Real reach = power.range > 0.0f ? power.range : LOAD_RANGE;
+	PartitionFilterAlive alive;
+	PartitionFilterSameMapStatus sameMap( me );
+	PartitionFilter *filters[] = { &alive, &sameMap, nullptr };
+	std::vector<Object *> callable;
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( me, reach, FROM_CENTER_2D, filters, ITER_SORTED_NEAR_TO_FAR );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		if( o == me || o->getControllingPlayer() != owner || !o->isKindOf( KINDOF_INFANTRY ) || o->isContained() )
+			continue;
+		AIUpdateInterface *riderAI = o->getAI();
+		if( riderAI == nullptr )
+			continue;
+		if( riderAI->getGoalObject() == me )
+		{
+			--room;	// (on its way in already)
+			continue;
+		}
+		if( !riderAI->isIdle() || hasOwnErrand( o ) || !contain->isValidContainerFor( o, TRUE ) )
+			continue;
+		callable.push_back( o );
+	}
+	for( size_t i = 0; i < callable.size() && room > 0; ++i, --room )
+	{
+		if( TiberiumTest::isActive() )
+			TiberiumTest::log( "frame %u: AI ability: player %d's %s calls its %s in, %.0f off", now, (Int)owner->getPlayerIndex(),
+				me->getTemplate()->getName().str(), callable[i]->getTemplate()->getName().str(),
+				WWMath::Sqrt( ThePartitionManager->getDistanceSquared( me, callable[i], FROM_CENTER_2D ) ) );
+		callable[i]->getAI()->aiEnter( me, CMD_FROM_AI );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 void AIAbilityUseUpdate::crc( Xfer *xfer )
 {
 	UpdateModule::crc( xfer );
@@ -1316,7 +1712,7 @@ void AIAbilityUseUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void AIAbilityUseUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 5;
+	XferVersion currentVersion = 6;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1341,6 +1737,16 @@ void AIAbilityUseUpdate::xfer( Xfer *xfer )
 	{
 		xfer->xferCoord3D( &m_glideGoal );
 		xfer->xferBool( &m_hasGlideGoal );
+	}
+	// Tiberium Project (12.02) TRAP, CAPTURE: what is under way and what it could not reach; REPAIR: what it repairs
+	if( version >= 6 )
+	{
+		xfer->xferObjectID( &m_trapTarget );
+		xfer->xferObjectID( &m_captureTarget );
+		for( Int i = 0; i < (Int)ARRAY_SIZE( m_refused ); ++i )
+			xfer->xferObjectID( &m_refused[i] );
+		xfer->xferInt( &m_refusedNext );
+		xfer->xferObjectID( &m_repairTarget );
 	}
 }
 

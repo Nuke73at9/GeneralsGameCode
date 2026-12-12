@@ -71,6 +71,19 @@
 // a squad up is not in its data): its whole squad up together, out of a fight with no enemy in sight, for a trip farther
 // than MinimumCutoff (where the glide's speed pays for its take-off and landing); up, down at its goal (it flies there and
 // lands, the landing's own approach), or at once where it is when it has stopped or an enemy comes into sight.
+// Tiberium Project @feature (12.02) TRAP (Kane's Wrath's saboteur's booby trap, its hint the capture's: the project's own rule
+// for where): out of a fight and idle, on the nearest building within Range (1500) no side of its own holds that the trap
+// takes (a tech building, an empty one to garrison; not a bridge or a husk), untrapped, with no armed enemy unit within 600.
+// CAPTURE (Power = None: C&C4's and Kane's Wrath's engineers and saboteurs, their right-clicked capture): out of a fight
+// and idle, into the nearest within Range (1500) that an engineer's way in (EngineerContain) lets it into now: a husk,
+// anyone's (Husks), a building no side of its own holds (Structures), with no armed enemy within 450 of it. What TRAP or
+// CAPTURE went to and is idle short of is not chosen again (the last four remembered); one errand at a time. LOAD (Power
+// = None: C&C4's transports whose riders fire from them, the Reckoner): idle, out of a fight and not deployed, its side's
+// idle infantry within Range (300) called in, as many as it has room for, not those with an errand of their own.
+// TOGGLE's Passengers (C&C4's CONTAINED_UNIT_RANGE deploy: the Reckoner, whose fake weapon deals nothing) has its riders'
+// fight count: one at a victim, or an enemy within that percent of their weapons' widest reach; back off once calm or
+// empty. REPAIR (Kane's Wrath's Steel Talons repair APC's drone, no hint in its data): at the most hurt of its side's
+// vehicles within Range (its sight) under 75% of its health, kept on it until it is back above 95%.
 //
 //   Behavior = AIAbilityUseUpdate ModuleTag_AIAbilities
 //     Power = C4SP_SpecialPower_GDIAircraftQBezerkAbility IN_COMBAT
@@ -92,6 +105,11 @@
 //     Power = KWSP_SpecialPower_AvatarCommandeerGetInRange COMMANDEER
 //     Power = KWSP_NODSignatureGenerator DECOY
 //     Power = KWSP_SpecialPower_GliderLiftOffDispatch GLIDE MinimumCutoff:769
+//     Power = None CAPTURE Husks:Yes Structures:Yes
+//     Power = KWSP_SpecialPower_PlaceBoobyTrapDispatch TRAP
+//     Power = None LOAD
+//     Power = C4SP_SpecialPower_NODVehicleMToggleDeploy TOGGLE Passengers:80
+//     Power = KWSP_SpecialPower_TargetedRepairVehicle REPAIR
 //   End
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -122,6 +140,10 @@ enum AIAbilityHeuristic CPP_11(: Int)
 	AI_ABILITY_COMMANDEER,	///< Tiberium Project @feature (12.02) a vehicle of its own taken over for its weapon (the Avatar's)
 	AI_ABILITY_DECOY,				///< Tiberium Project @feature (12.02) false returns on the enemy's radar as it attacks (the Venom's)
 	AI_ABILITY_GLIDE,				///< Tiberium Project @feature (12.02) up for a long trip, down at its goal (Kane's Wrath's Shadows' gliders)
+	AI_ABILITY_TRAP,				///< Tiberium Project @feature (12.02) a building no side of its own holds booby-trapped, out of a fight (Kane's Wrath's saboteur)
+	AI_ABILITY_CAPTURE,			///< Tiberium Project @feature (12.02) an engineer into what it may take (a husk raised anew, a building taken), out of a fight
+	AI_ABILITY_LOAD,				///< Tiberium Project @feature (12.02) a transport its riders fire from: its side's idle infantry near it called in, out of a fight
+	AI_ABILITY_REPAIR,			///< Tiberium Project @feature (12.02) a repair sent to the most hurt of its side's vehicles near it (Kane's Wrath's repair APC's drone)
 	AI_ABILITY_HEURISTIC_COUNT
 };
 
@@ -145,8 +167,11 @@ public:
 		Bool structures;		///< ... for an enemy's structures
 		Int minTargets;			///< ... at least this many within the power's radius
 		Real minDistance;		///< Tiberium Project (12.02): MOVEMENT, GLIDE: only on the way somewhere farther than this
-		Real range;					///< ... the spot at most this far toward it (0: there)
+		Real range;					///< ... the spot at most this far toward it (0: there); TRAP, CAPTURE: how far it looks (0: 1500);
+												///< LOAD: how near its riders must be (0: 300); REPAIR: how far it looks (0: its sight)
 		Real radius;				///< Tiberium Project (12.02): SPOTTER: an enemy this near a spotter (0: the ability's reach)
+		Bool husks;					///< Tiberium Project (12.02): CAPTURE: husks (Structures: buildings too)
+		Int passengers;			///< Tiberium Project (12.02): TOGGLE: a fight is its riders' (one fighting, an enemy within this percent of their reach)
 	};
 	std::vector<Power> m_powers;
 	UnsignedInt m_scanDelay;		///< frames between looks
@@ -183,12 +208,18 @@ public:
 	void noteDugIn( UnsignedInt frame ) { m_dugFrame = frame; m_dugInto = INVALID_ID; }
 	/// Tiberium Project @feature (12.02) DIG_IN: those that dug into the building out again once calm (the skirmish AI's)
 	static void checkFoxhole( Object *hole );
+	/// Tiberium Project @feature (12.02) whether it has an errand of its own (an engineer's CAPTURE, a saboteur's TRAP): not one a
+	/// transport calls in (LOAD)
+	Bool hasErrand() const;
 	/// Tiberium Project @feature (12.02) GLIDE: its squad took off for a trip to there (its own goal then)
 	void noteGlideGoal( const Coord3D &goal ) { m_glideGoal = goal; m_hasGlideGoal = TRUE; }
 
 private:
 
 	void boost();
+	void capture( const AIAbilityUseUpdateModuleData::Power &power, AIUpdateInterface *ai, Bool fighting, UnsignedInt now );
+	void load( const AIAbilityUseUpdateModuleData::Power &power, AIUpdateInterface *ai, Bool fighting, UnsignedInt now );
+	void refuse( ObjectID id );
 
 	UnsignedInt m_lastFightFrame;
 	UnsignedInt m_toggledMask;		///< the TOGGLE powers it has switched on (bit per Power)
@@ -200,5 +231,10 @@ private:
 	UnsignedInt m_chargeFightFrame;	///< Tiberium Project (12.02): CHARGE: when the defence it charges last fought
 	Coord3D m_glideGoal;				///< Tiberium Project (12.02): GLIDE: where it took off for (its take-off ends its move)
 	Bool m_hasGlideGoal;
+	ObjectID m_trapTarget;			///< Tiberium Project (12.02): TRAP: the building it went to trap (INVALID_ID: none under way)
+	ObjectID m_captureTarget;		///< Tiberium Project (12.02): CAPTURE: what it went to get into (INVALID_ID: none under way)
+	ObjectID m_refused[4];			///< ... what it went to and could not reach (TRAP's, CAPTURE's): not chosen again
+	Int m_refusedNext;					///< ... where in that ring the next goes
+	ObjectID m_repairTarget;		///< Tiberium Project (12.02): REPAIR: the vehicle it last sent its repair to
 
 };
