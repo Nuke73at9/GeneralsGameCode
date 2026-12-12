@@ -1049,6 +1049,22 @@ Int parseTestLog(char *[], int)
 	return 1;
 }
 
+// Tiberium Project @feature (15.13) -testRunId ID and -testLogFile PATH: a run's own id and log, so a script never reads
+// another run's results
+Int parseTestRunId(char *args[], int num)
+{
+	if (num > 1)
+		TiberiumTest::setRunId(args[1]);
+	return 2;
+}
+
+Int parseTestLogFile(char *args[], int num)
+{
+	if (num > 1)
+		TiberiumTest::setLogFile(args[1]);
+	return 2;
+}
+
 Int parseNoShaders(char *args[], int)
 {
 	TheWritableGlobalData->m_chipSetType = 1;	//force to a voodoo card which uses least amount of features.
@@ -1466,6 +1482,8 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testCRC", parseTestCRC },
 	{ "-testQuit", parseTestQuit },
 	{ "-testLog", parseTestLog },	// Tiberium Project
+	{ "-testRunId", parseTestRunId },	// Tiberium Project
+	{ "-testLogFile", parseTestLogFile },	// Tiberium Project
 	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.
 	{ "-xres", parseXRes },
 	{ "-yres", parseYRes },

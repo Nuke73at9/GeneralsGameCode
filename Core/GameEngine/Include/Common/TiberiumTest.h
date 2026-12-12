@@ -91,6 +91,8 @@ public:
 	static void setCRCFrame( Int frame );
 	static void setQuitFrame( Int frame );
 	static void setLogOnly();	///< Tiberium Project: -testLog, the log alone in a game played by hand
+	static void setRunId( const char *id );	///< Tiberium Project @feature (15.13) -testRunId ID: written as the run starts, reaches its game and ends, so a log is known to be this run's
+	static void setLogFile( const char *path );	///< Tiberium Project @feature (15.13) -testLogFile PATH: the log written there, not to TiberiumTest.log in the user data folder
 	static void setMenu( const char *layout );	///< a shell screen (a .wnd) pushed at frame 60, before a game
 
 	/// True when any test option was given

@@ -63,6 +63,8 @@
 #include "Common/Upgrade.h"
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
+#include "Common/version.h"	// Tiberium Project (15.13) the build id in the log
+#include "Common/FileSystem.h"	// Tiberium Project (15.13) whether the map loaded is there
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/Team.h"
@@ -149,6 +151,9 @@ namespace
 
 	Bool s_active = FALSE;
 	Bool s_announced = FALSE;
+	Bool s_inGameAnnounced = FALSE;	// Tiberium Project @feature (15.13) the run's game reached, said once
+	std::string s_runId;			// Tiberium Project @feature (15.13) -testRunId
+	std::string s_logPath;			// Tiberium Project @feature (15.13) -testLogFile
 	std::string s_map;
 	std::vector<CameraStep> s_cameras;
 	Int s_shotInterval = 0;
@@ -187,7 +192,8 @@ namespace
 	const Int BASE_BUILD_FRAMES = 600;
 	const Int BASE_KILL_FRAMES = 300;
 	// -testUI: steps on the command bar, the selection and the cursor, each at its frame
-	struct UIStep { Int frame; std::string action, arg; };
+	// Tiberium Project @feature (15.13) state: 0 not reached, 1 run, 2 run and could not act (no window), 3 taken by no step
+	struct UIStep { Int frame; std::string action, arg; Int state = 0; };
 	std::vector<UIStep> s_uiSteps;
 	Bool s_uiMouse = FALSE;
 	Real s_uiMouseX = 0.5f, s_uiMouseY = 0.5f;
@@ -260,7 +266,7 @@ namespace
 		s_logTried = TRUE;
 		std::string path = TheGlobalData->getPath_UserData().str();
 		path += "TiberiumTest.log";
-		s_log = fopen( path.c_str(), "w" );
+		s_log = fopen( s_logPath.empty() ? path.c_str() : s_logPath.c_str(), "w" );
 	}
 
 	// Tiberium Project @feature Crash watch (see TiberiumTest.h). Plain Win32 calls only: it must
@@ -574,6 +580,8 @@ Bool TiberiumTest::isNoDraw() { return s_noDraw; }
 void TiberiumTest::setCRCFrame( Int frame ) { if ( frame >= 0 ) { s_crcFrame = frame; s_active = TRUE; } }
 void TiberiumTest::setQuitFrame( Int frame ) { if ( frame > 0 ) { s_quitFrame = frame; s_active = TRUE; } }
 void TiberiumTest::setLogOnly() { s_active = TRUE; }
+void TiberiumTest::setRunId( const char *id ) { s_runId = id != nullptr ? id : ""; }
+void TiberiumTest::setLogFile( const char *path ) { s_logPath = path != nullptr ? path : ""; }
 void TiberiumTest::setMenu( const char *layout ) { if ( layout != nullptr && *layout != '\0' ) { s_menu = layout; s_active = TRUE; } }
 Bool TiberiumTest::isActive() { return s_active; }
 
@@ -982,9 +990,31 @@ void TiberiumTest::update()
 		installCrashWatch();
 		log( "test run: map '%s', %d camera steps, screenshot every %d frames, scorch at %d, CRC at logic frame %d, quit at %d",
 			s_map.c_str(), (int)s_cameras.size(), (int)s_shotInterval, (int)s_scorchFrame, (int)s_crcFrame, (int)s_quitFrame );
+		// Tiberium Project @feature (15.13) which run and which build wrote this log
+		log( "test run: id %s, build %s of %s, mod '%s', %d steps", s_runId.empty() ? "-" : s_runId.c_str(),
+			TheVersion != nullptr ? TheVersion->getAsciiGitShortHash().str() : "?", TheVersion != nullptr ? TheVersion->getAsciiGitCommitTime().str() : "?",
+			TheGlobalData->m_modDir.isNotEmpty() ? TheGlobalData->m_modDir.str() : TheGlobalData->m_modBIG.str(), (int)s_uiSteps.size() );
 	}
 
 	const Bool inGame = TheGameLogic != nullptr && TheGameLogic->isInGame();
+	if ( inGame && !s_inGameAnnounced && TheGameLogic != nullptr && TheGameLogic->getFrame() > 0 )
+	{
+		// Tiberium Project @feature (15.13) the scenario's game reached, once its map is in and the logic has run a frame
+		s_inGameAnnounced = TRUE;
+		// what was loaded: a map name with no map behind it still starts a game, an empty world (the harness's own test)
+		Region3D extent;
+		extent.zero();
+		if ( TheTerrainLogic != nullptr )
+			TheTerrainLogic->getExtent( &extent );
+		// (a map of the user's own is in the user data folder, the game's in its archives)
+		AsciiString userMap = TheGlobalData->getPath_UserData();
+		userMap.concat( TheGlobalData->m_mapName );
+		const Bool mapFound = TheFileSystem != nullptr && ( TheFileSystem->doesFileExist( TheGlobalData->m_mapName.str() )
+			|| TheFileSystem->doesFileExist( userMap.str() ) );
+		log( "test run: id %s in game at frame %d, logic frame %u, map '%s' (%s), terrain %dx%d, %u objects", s_runId.empty() ? "-" : s_runId.c_str(),
+			(int)s_frame, TheGameLogic != nullptr ? (unsigned)TheGameLogic->getFrame() : 0u, TheGlobalData->m_mapName.str(), mapFound ? "found" : "no such file",
+			(int)extent.width(), (int)extent.height(), TheGameLogic != nullptr ? (unsigned)TheGameLogic->getObjectCount() : 0u );
+	}
 
 	// the map tour: once in game, a grid of stops over the playable map, each seen close up, at the
 	// default height, from afar and from low down, turned a quarter each time; a screenshot of each
@@ -1651,8 +1681,10 @@ void TiberiumTest::update()
 			if ( win == nullptr )
 			{
 				log( "frame %d: no window %s", (int)s_frame, f.empty() ? "" : f[0].c_str() );
+				s_uiSteps[n].state = 2;
 				continue;
 			}
+			s_uiSteps[n].state = 1;
 			if ( step.action == "keys" && f.size() > 1 )
 			{
 				std::string keys;
@@ -1689,15 +1721,22 @@ void TiberiumTest::update()
 		{
 			TheWindowManager->winSendSystemMsg( win->winGetOwner(), GBM_SELECTED, (WindowMsgData)win, win->winGetWindowId() );
 			log( "frame %d: pressed %s", (int)s_frame, step.arg.c_str() );
+			s_uiSteps[n].state = 1;
 		}
 		else
+		{
 			log( "frame %d: no window %s to press", (int)s_frame, step.arg.c_str() );
+			s_uiSteps[n].state = 2;
+		}
 	}
 	for ( size_t n = 0; n < s_uiSteps.size() && inGame; ++n )
 	{
 		const UIStep &step = s_uiSteps[n];
 		if ( step.frame != s_frame )
 			continue;
+		const Bool shellStep = step.action == "press" || step.action == "keys" || step.action == "text";	// Tiberium Project (15.13) the loop above's
+		if ( !shellStep )
+			s_uiSteps[n].state = 1;
 		Bool taken = TRUE;	// Tiberium Project @bugfix (whether the first chain of steps below took it)
 		if ( step.action == "select" && TheInGameUI != nullptr && TheGameLogic != nullptr )
 		{
@@ -5346,6 +5385,12 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: bar%s", (int)s_frame, shown.empty() ? " (empty)" : shown.c_str() );
 		}
+		else if ( !shellStep )
+		{
+			// Tiberium Project @feature (15.13) a step no chain took: a misspelt name, or what it needs is missing
+			s_uiSteps[n].state = 3;
+			log( "frame %d: step '%s' not run: unknown, or what it needs is missing", (int)s_frame, step.action.c_str() );
+		}
 	}
 
 	// Tiberium Project @feature America's core base around the view, in the states its art has: whole,
@@ -5485,6 +5530,23 @@ void TiberiumTest::update()
 	if ( s_quitFrame > 0 && !s_quitIssued && s_frame >= s_quitFrame && !shotPending && TheGameEngine != nullptr )
 	{
 		log( "frame %d: quitting", (int)s_frame );
+		// Tiberium Project @feature (15.13) the run's end marker: no script takes a log without it as a finished run
+		Int count[4] = { 0, 0, 0, 0 };
+		std::string missed;
+		for ( size_t n = 0; n < s_uiSteps.size(); ++n )
+		{
+			const UIStep &step = s_uiSteps[n];
+			++count[step.state >= 0 && step.state < 4 ? step.state : 0];
+			if ( step.state != 1 && missed.size() < 300 )
+			{
+				char one[96];
+				snprintf( one, sizeof( one ), " %d:%s(%s)", (int)step.frame, step.action.c_str(), step.state == 0 ? "not reached" : step.state == 2 ? "could not act" : "unknown" );
+				missed += one;
+			}
+		}
+		log( "test run: id %s complete at frame %d, logic frame %u, in game %d, steps %d run, %d could not act, %d unknown, %d not reached, of %d%s",
+			s_runId.empty() ? "-" : s_runId.c_str(), (int)s_frame, TheGameLogic != nullptr ? (unsigned)TheGameLogic->getFrame() : 0u, s_inGameAnnounced ? 1 : 0,
+			(int)count[1], (int)count[2], (int)count[3], (int)count[0], (int)s_uiSteps.size(), missed.empty() ? "" : ( ";" + missed ).c_str() );
 		TheGameEngine->setQuitting( TRUE );
 		s_quitIssued = TRUE;
 	}
