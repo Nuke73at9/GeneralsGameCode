@@ -65,9 +65,9 @@ namespace
 		{ PAGE_PACE, "GAME SPEED", "Real-time game speed", "The same speed at any frame rate", 2, { "Off", "On" } },
 		{ PAGE_PACE, nullptr, "Skirmish speed", "Logic frames a second in skirmish games", 4, { "Slow 20", "Normal 30", "Fast 45", "Very fast 60" } },
 		{ PAGE_INTERFACE, "LOOK", "Style", "The menus' look", 2, { "GDI", "Nod" } },
-		// Tiberium Project @feature (11.29) the interface's size
-		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size (100%: as in C4)", 6,
-			{ "75%", "90%", "100%", "110%", "125%", "150%" } },
+		// Tiberium Project @feature (11.29) the interface's size; (11.31) 75 to 200% by quarters, as the directive of 11/12 asks
+		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size (100%: as in C4), as far as the screen fits it", 6,
+			{ "75%", "100%", "125%", "150%", "175%", "200%" } },
 		// Tiberium Project @feature (10.22) C&C4's rings on the ground (sensors, detectors, shields, the Rig's)
 		{ PAGE_INTERFACE, "GROUND", "Ground rings", "Sensor, shield and repair rings under units", 3, { "Off", "Selected", "All" } },
 		// Tiberium Project @feature (05.14) C&C4's shroud with the C&C4 look: Zero Hour's, C&C4's, or C&C4's with ground
@@ -77,8 +77,8 @@ namespace
 	const char *const s_tabNames[TAB_COUNT] = { "FRAME RATE AND SPEED", "INTERFACE", "ZERO HOUR'S OPTIONS" };
 	const Int s_fpsValues[7] = { 30, 60, 120, 144, 165, 240, 0 };
 	const Int s_tickValues[4] = { 20, 30, 45, 60 };
-	const Int s_scaleValues[6] = { 75, 90, 100, 110, 125, 150 };
-	const Int SCALE_DEFAULT = 2;				///< 100%
+	const Int s_scaleValues[6] = { 75, 100, 125, 150, 175, 200 };
+	const Int SCALE_DEFAULT = 1;				///< 100%
 
 	// what a click lands on
 	enum HitKind { HIT_NONE, HIT_TAB, HIT_CHOICE, HIT_BACK, HIT_DEFAULTS, HIT_ACCEPT };
@@ -133,7 +133,9 @@ namespace
 			s_choice[ROW_SHROUD] = 1;
 		else if( prefs.getReal( "Sage2ShroudFog", 1.0f ) == 0.0f )
 			s_choice[ROW_SHROUD] = 2;
-		s_choice[ROW_SCALE] = SCALE_DEFAULT;
+		// (Tiberium Project @tweak (11.31) a scale of the player's own, one no choice has, lights none and is kept unless one is
+		// picked)
+		s_choice[ROW_SCALE] = -1;
 		const Int percent = (Int)( TiberiumSettings::getInterfaceScale() * 100.0f + 0.5f );
 		for( Int i = 0; i < 6; ++i )
 			if( s_scaleValues[i] == percent )

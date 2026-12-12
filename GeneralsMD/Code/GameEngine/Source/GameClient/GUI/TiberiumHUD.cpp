@@ -3389,7 +3389,7 @@ void TiberiumHUD::auditLayout( char *buffer, Int size )
 	static const Int SCREENS[][2] = { { 1024, 768 }, { 1280, 720 }, { 1280, 1024 }, { 1366, 768 }, { 1600, 900 }, { 1680, 1050 },
 		{ 1920, 1080 }, { 1920, 1200 }, { 2560, 1080 }, { 2560, 1440 }, { 2560, 1600 }, { 3440, 1440 }, { 3840, 1600 },
 		{ 3840, 2160 }, { 5120, 1440 }, { 5120, 2160 } };
-	static const Real SCALES[] = { 0.75f, 1.0f, 1.5f };
+	static const Real SCALES[] = { 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f };	// Tiberium Project (11.31) the settings' six
 	struct Part { const char *name; Int x, y, w, h; };
 	std::string out;
 	Int cases = 0, problems = 0;
