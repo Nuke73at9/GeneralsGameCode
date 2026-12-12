@@ -64,4 +64,5 @@ public:
 
 private:
 	Bool m_dieCalled;
+	Bool m_dieCalledLoaded;	///< Tiberium Project (15.12) read from a full save (loadPostProcess leaves it be)
 };

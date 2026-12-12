@@ -197,6 +197,7 @@ private:
 	AsciiString		m_state;						///< Name of the current AI state.
 
 	Bool					m_enteredOrExited;  ///< True if a team member entered or exited a trigger area this frame.
+	Bool					m_xferEnteredOrExited;	///< Tiberium Project @bugfix (15.12) the flag as saved, put back after the load
 	Bool					m_active;						///< True if a team is complete.  False while members are being added.
 	Bool					m_created;					///< True when first activated.
 
@@ -738,6 +739,7 @@ private:
 	TeamPrototypeMap m_prototypes;
 	TeamPrototypeID m_uniqueTeamPrototypeID;		///< used to assign unique ids to each team prototype
 	TeamID m_uniqueTeamID;											///< used to assign unique team ids to each team instance
+	TeamID m_xferUniqueTeamID;									///< Tiberium Project @bugfix (15.12) the counter as saved, put back after the load
 
 };
 

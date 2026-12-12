@@ -277,6 +277,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_isRecruitable = TRUE; // Things default to being recruitable.
 	m_executingWaypointQueue = FALSE;
 	m_retryPath = FALSE;
+	m_allowedToChase = FALSE;	// Tiberium Project @bugfix (15.12) was left unset: only an assault transport's riders have it set
 	m_isInUpdate = FALSE;
 	m_fixLocoInPostProcess = FALSE;
 
@@ -4892,9 +4893,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	xfer->xferAsciiString(&attackName);
 	if (xfer->getXferMode() == XFER_LOAD)
 	{
-		if (attackName.isNotEmpty()) {
-			m_attackInfo = TheScriptEngine->getAttackInfo(attackName);
-		}
+		// Tiberium Project @bugfix (15.12) found after the load (loadPostProcess): the script engine that holds the sets is
+		// loaded after the objects, so here the name was never found and a loaded unit fought by the default priorities
+		m_xferAttackInfoName = attackName;
 	}
 
 	xfer->xferInt(&m_waypointCount);
@@ -5075,6 +5076,13 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 void AIUpdateInterface::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+
+	// Tiberium Project @bugfix (15.12) the unit's attack priority set, now that the script engine is loaded
+	if (m_xferAttackInfoName.isNotEmpty())
+	{
+		m_attackInfo = TheScriptEngine->getAttackInfo(m_xferAttackInfoName);
+		m_xferAttackInfoName.clear();
+	}
 
 	if (m_fixLocoInPostProcess && m_curLocomotorSet!=LOCOMOTORSET_INVALID)
 	{

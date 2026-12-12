@@ -31,6 +31,7 @@
 #include "Lib/BaseType.h"
 
 #include "Common/AudioEventRTS.h"
+#include "Common/AudioHandleSpecialValues.h"	// Tiberium Project (15.12) AHSV_Error
 #include "Common/GameMemory.h"
 #include "Common/StateMachine.h"
 
@@ -253,6 +254,10 @@ public:
 		m_blockedRepathTimestamp = 0;
 		m_adjustDestinations = true;
 		m_goalLayer = LAYER_INVALID;
+		// Tiberium Project @bugfix (15.12) set at the start too
+		m_ambientPlayingHandle = AHSV_Error;
+		m_waitingForPath = false;
+		m_tryOneMoreRepath = false;
 	}
 
 	virtual StateReturnType onEnter() override;

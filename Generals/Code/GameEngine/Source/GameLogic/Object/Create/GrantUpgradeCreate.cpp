@@ -31,6 +31,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #define DEFINE_OBJECT_STATUS_NAMES
+#include "Common/GameState.h"	// Tiberium Project (15.12) a save being loaded
 #include "Common/Player.h"
 #include "Common/Upgrade.h"
 #include "Common/Xfer.h"
@@ -81,6 +82,12 @@ GrantUpgradeCreate::~GrantUpgradeCreate()
 //-------------------------------------------------------------------------------------------------
 void GrantUpgradeCreate::onCreate()
 {
+
+	// Tiberium Project @bugfix (15.12) not while a save loads: the object's upgrades and its player's come back from the save,
+	// and a loading object is made on the neutral player's team before its save puts it on its own, so the grant went to the
+	// neutral player (a radar upgrade gave it radar, a player upgrade became the neutral player's)
+	if( TheGameState != nullptr && TheGameState->isInLoadGame() )
+		return;
 
 	ObjectStatusMaskType exemptStatus = getGrantUpgradeCreateModuleData()->m_exemptStatus;
 	ObjectStatusMaskType currentStatus = getObject()->getStatusBits();

@@ -689,6 +689,9 @@ private:
 
 	// Attack Info --------------------------------------------------------------------------------------------
 	const AttackPriorityInfo*	m_attackInfo;
+	/// Tiberium Project @bugfix (15.12) a loaded game's attack priority set by name, found once the script engine that holds the
+	/// sets is loaded (it is saved after the objects)
+	AsciiString								m_xferAttackInfoName;
 
 	// "Planning Mode" -----------------------------------------------------------------------------------------
 	enum { MAX_WAYPOINTS = 16 };

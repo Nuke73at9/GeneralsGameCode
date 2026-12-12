@@ -568,6 +568,7 @@ void AIDockMoveToDockState::onExit( StateExitType status )
 AIDockProcessDockState::AIDockProcessDockState( StateMachine *machine ) : State( machine, "AIDockProcessDockState" )
 {
 	m_nextDockActionFrame = 0;
+	m_droneID = INVALID_ID;	// Tiberium Project @bugfix (15.12) it was left unset till a drone was looked for
 }
 
 //----------------------------------------------------------------------------------------------

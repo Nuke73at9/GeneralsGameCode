@@ -3441,6 +3441,7 @@ AIAttackMoveToState::AIAttackMoveToState( StateMachine *machine ) : AIMoveToStat
 	setName("AIAttackMoveToState");
 #endif	// set up the state
 	m_isMoveTo = false;
+	m_commandSrc = CMD_FROM_AI;	// Tiberium Project @bugfix (15.12) was left unset (a loaded game's attack move read it)
 	m_frameToSleepUntil = 0;
 	m_retryCount = ATTACK_RETRY_COUNT;
 	m_attackMoveMachine = newInstance(AIAttackMoveStateMachine)(getMachineOwner(), "AIAttackMoveMachine");

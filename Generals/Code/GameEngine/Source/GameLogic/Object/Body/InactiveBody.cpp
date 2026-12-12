@@ -38,13 +38,14 @@
 #include "GameLogic/Damage.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Object.h"
+#include "GameLogic/Module/SlowDeathBehavior.h"	// Tiberium Project (15.12)
 
 // PUBLIC FUNCTIONS ///////////////////////////////////////////////////////////////////////////////
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 InactiveBody::InactiveBody( Thing *thing, const ModuleData* moduleData )
-						: BodyModule( thing, moduleData ), m_dieCalled(false)
+						: BodyModule( thing, moduleData ), m_dieCalled(false), m_dieCalledLoaded(false)
 {
 	getObject()->setEffectivelyDead(true);
 }
@@ -199,6 +200,19 @@ void InactiveBody::loadPostProcess()
 
 	// extend base class
 	BodyModule::loadPostProcess();
+
+	// Tiberium Project @bugfix (15.12) a save that does not say whether it has died (Zero Hour's form): it has if a slow death of
+	// its own is under way. A loaded game killed such a resting wreck again: its dying effects and objects came a second time
+	if( !m_dieCalledLoaded )
+	{
+		for( BehaviorModule **b = getObject()->getBehaviorModules(); *b; ++b )
+		{
+			SlowDeathBehaviorInterface *sdi = (*b)->getSlowDeathBehaviorInterface();
+			if( sdi != nullptr && sdi->hasBegunSlowDeath() )
+				m_dieCalled = true;
+		}
+	}
+	m_dieCalledLoaded = FALSE;
 
 }
 
