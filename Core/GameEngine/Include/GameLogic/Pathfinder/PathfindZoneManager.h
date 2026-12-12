@@ -20,12 +20,21 @@
 
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/LocomotorSet.h"
+#include "GameLogic/Pathfinder/ZoneBlock.h"	// Tiberium Project (15.12) PathfindResumeZoneBlock
 
 class PathfindCell;
 class PathfindLayer;
 class ZoneBlock;
 
 typedef UnsignedShort zoneStorageType;
+
+/// Tiberium Project @feature (15.12) the zone tables and blocks as a save's resume block holds them (Pathfinder::xferResume)
+struct PathfindResumeZones
+{
+	UnsignedShort maxZone;
+	std::vector< zoneStorageType > tables[6];	///< ground-cliff, ground-water, ground-rubble, terrain, crusher, hierarchical: maxZone each
+	std::vector< PathfindResumeZoneBlock > blocks;	///< by column
+};
 
 /**
  * This class manages the zones in the map.  A zone is an area in the map that
@@ -69,6 +78,16 @@ public:
 
 	void setBridge(Int cellX, Int cellY, Bool bridge);
 	Bool interactsWithBridge(Int cellX, Int cellY) const;
+
+	/// Tiberium Project @feature (15.12) a save's resume block: when the zones are next to be worked out (Pathfinder::xferResume)
+	UnsignedInt friend_getNextFrameToCalculateZones() const { return m_nextFrameToCalculateZones; }
+	void friend_setNextFrameToCalculateZones( UnsignedInt frame ) { m_nextFrameToCalculateZones = frame; }
+	/// Tiberium Project @feature (15.12, the test) a hash of the zone tables and blocks, and of the blocks' passable marks
+	void friend_testHashes( UnsignedInt *zones, UnsignedInt *passable ) const;
+	/// Tiberium Project @feature (15.12) a save's resume block: the zone tables and blocks as they are, and put back (FALSE: the
+	/// blocks are not the map's, nothing put back)
+	void friend_getResume( PathfindResumeZones &out ) const;
+	Bool friend_setResume( const PathfindResumeZones &in );
 
 private:
 	void allocateZones();

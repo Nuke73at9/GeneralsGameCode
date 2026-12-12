@@ -135,6 +135,15 @@ public:
 	void setObjectIDCounter( ObjectID nextObjID ) { m_nextObjID = nextObjID; }
 	ObjectID getObjectIDCounter() { return m_nextObjID; }
 
+	/// Tiberium Project @feature (15.12) a save's resume block (CHUNK_TiberiumResume): what a loaded game needs to go on as the
+	/// saved game would have and Zero Hour's save never kept (the logic's random numbers, the next object id, the order the
+	/// objects' updates are due in, the client's random numbers and next drawable id, the partition's own:
+	/// PartitionManager::xferResume, the AI's groups: AI::xferResumeGroups, the pathfinder's: Pathfinder::xferResume). Always written (a game that does not know the block skips it); put
+	/// back only with TiberiumGameData ExactSaves, after every other block is loaded
+	static Snapshot *getResumeSnapshot();
+	void xferResume( Xfer *xfer );		///< (the resume block's own)
+	void resumePostProcess();					///< (the resume block's own)
+
 	//-----------------------------------------------------------------------------------------------
 	void setBuildableStatusOverride(const ThingTemplate* tt, BuildableStatus bs);
 	Bool findBuildableStatusOverride(const ThingTemplate* tt, BuildableStatus& bs) const;
@@ -283,6 +292,7 @@ private:
 	Int rebalanceChildSleepyUpdate(Int i);
 	void remakeSleepyUpdate();
 	void validateSleepyUpdate() const;
+	Bool isSleepyUpdateValid() const;	///< Tiberium Project @feature (15.12) the heap's order holds (release builds too)
 
 	bool onNewGame(GameMessage *msg);
 	bool onClearGameData(GameMessage *msg, AIGroupPtr &currentlySelectedGroup);
@@ -433,6 +443,14 @@ public:
 	ObjectPointerList m_objectsToDestroy;										///< List of things that need to be destroyed at end of frame
 
 	ObjectID m_nextObjID;																		///< For allocating object id's
+	// Tiberium Project @feature (15.12) the resume block as loaded, put back in resumePostProcess
+	Bool m_resumeLoaded;
+	UnsignedInt m_resumeSeeds[6];
+	UnsignedInt m_resumeBaseSeed;
+	ObjectID m_resumeNextObjID;
+	std::vector< std::pair< ObjectID, Int > > m_resumeSleepy;		///< each due update: its object and its module's place
+	UnsignedInt m_resumeClientSeeds[6];
+	DrawableID m_resumeNextDrawableID;
 
 	void processDestroyList();												///< Destroy all pending objects on the destroy list
 

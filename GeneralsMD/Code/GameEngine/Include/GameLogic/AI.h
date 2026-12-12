@@ -299,6 +299,12 @@ public:
 
 	UnsignedInt getNextGroupID() { return ++m_nextGroupID; }
 
+	/// Tiberium Project @feature (15.12) a save's resume block (GameLogic::xferResume): the groups (each one's id, members in
+	/// order, speed and ground path) and the next group and formation ids, none of which Zero Hour's save keeps; put back with
+	/// ExactSaves (a loaded game's units moving as a team went at their own speed, and its new groups' ids were others)
+	void xferResumeGroups( Xfer *xfer );
+	void resumeGroupsPostProcess( Bool putBack );
+
 	/// Tiberium Project @feature the unit an AI team builds for name in its slot-th slot (itself when none stands in)
 	AsciiString getUnitStandIn( const AsciiString &name, Int slot ) const;
 
@@ -316,6 +322,20 @@ protected:
 
 	UnsignedInt m_nextGroupID;
 	FormationID m_nextFormationID;
+
+	// Tiberium Project @feature (15.12) a resume block's groups as loaded, put back in resumeGroupsPostProcess
+	struct ResumeGroup
+	{
+		UnsignedInt id;
+		std::vector< ObjectID > members;
+		Real speed;
+		Bool dirty;
+		Path *groundPath;
+	};
+	std::vector< ResumeGroup > m_resumeGroups;
+	UnsignedInt m_resumeNextGroupID;
+	Int m_resumeNextFormationID;
+	Bool m_resumeGroupsLoaded;
 };
 
 extern AI *TheAI;												///< the Artificial Intelligence singleton

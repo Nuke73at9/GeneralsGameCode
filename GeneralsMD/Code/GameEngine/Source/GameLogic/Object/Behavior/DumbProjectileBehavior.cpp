@@ -822,11 +822,8 @@ void DumbProjectileBehavior::xfer( Xfer *xfer )
 {
 
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	XferVersion currentVersion = 1;
-#else
-	XferVersion currentVersion = 4;	// Tiberium Project: 3, the sideways drift; 4, the shot's heights
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	XferVersion currentVersion = xfer->versionFor( 1, 4 );	// Tiberium Project: 3, the sideways drift; 4, the shot's heights
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

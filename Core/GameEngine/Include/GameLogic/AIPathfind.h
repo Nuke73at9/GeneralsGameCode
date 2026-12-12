@@ -140,6 +140,21 @@ private:
 		Path *originalPath, Bool blocked ) override;
 
 public:
+	/// Tiberium Project @feature (15.12) a save's resume block (GameLogic::xferResume): the queue of units waiting for a path,
+	/// when the zones are next to be worked out, the marks units leave in the cells (where each stands and is heading) and each
+	/// unit's own note of them, the cells that hold a search entry for no unit, and the zones, none of which Zero Hour's save
+	/// keeps; put back with ExactSaves (a loaded game lost the queue, marked each unit again where it stood, had the entries
+	/// obstacle cells kept for its searches (a search that ran out of entries went further), and worked its zones out from the
+	/// map and mended them for each structure, where the saved game had worked them out when its structures last changed and
+	/// mended them since)
+	void xferResume( Xfer *xfer );
+	void resumePostProcess( Bool putBack );
+	/// Tiberium Project @feature (15.12, the test) hashes of the cells' unit marks, of the zones (the cells' and the tables), of
+	/// when the zones are next worked out, of the zone blocks' passable marks and of the cells as the map and its structures
+	/// make them (type, obstacle, pinched, layers); with dump, each cell that is not plain clear ground, a line each
+	void friend_testHashes( UnsignedInt *marks, UnsignedInt *zones, UnsignedInt *schedule, UnsignedInt *passable, UnsignedInt *cells,
+		std::string *dump = nullptr );
+
 	Pathfinder();
 	~Pathfinder() ;
 
@@ -396,6 +411,39 @@ private:
 	Int						m_queuePRHead;
 	Int						m_queuePRTail;
 	Int						m_cumulativeCellsAllocated;
+
+	// Tiberium Project @feature (15.12) a resume block as loaded (xferResume), put back in resumePostProcess
+	struct ResumeMark
+	{
+		Int layer;
+		ICoord2D cell;
+		Int flags;					///< the cell's flags, and 16 when an aircraft heads there
+		ObjectID goalUnit;
+		ObjectID posUnit;
+		ObjectID goalAircraft;
+	};
+	struct ResumeUnit
+	{
+		ObjectID id;
+		ICoord2D goalCell;
+		ICoord2D curCell;
+		Int destinationLayer;
+	};
+	Bool m_resumeLoaded;
+	std::vector< ObjectID > m_resumeQueue;
+	Int m_resumeQueueHead;
+	Int m_resumeQueueTail;
+	UnsignedInt m_resumeZoneFrame;
+	std::vector< ResumeMark > m_resumeMarks;
+	std::vector< ResumeUnit > m_resumeUnits;
+	std::vector< std::pair< Int, ICoord2D > > m_resumeHeld;	///< (layer, cell) each cell that holds a search entry for no unit
+	Bool m_resumeHasZones;
+	PathfindResumeZones m_resumeZones;
+	std::vector< std::pair< UnsignedInt, zoneStorageType > > m_resumeGroundZones;	///< the ground cells' zones by column, as runs
+	std::vector< Int > m_resumeLayerZones;			///< each layer's zone after the ground's (-1: not in use)
+	PathfindCell *resumeCell( Int layer, Int x, Int y );	///< a cell of the ground or a layer in use, or null
+	void xferResumeZones( Xfer *xfer, PathfindResumeZones &zones, std::vector< std::pair< UnsignedInt, zoneStorageType > > &groundZones,
+		std::vector< Int > &layerZones );
 
 #if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC
 public:

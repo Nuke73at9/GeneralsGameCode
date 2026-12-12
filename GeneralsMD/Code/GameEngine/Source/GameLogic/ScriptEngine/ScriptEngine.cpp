@@ -8852,8 +8852,8 @@ void ScriptEngine::xfer( Xfer *xfer )
 {
 	Int i;
 
-	// version
-	const XferVersion currentVersion = 5;
+	// version (Tiberium Project @feature (15.12) 6, in a full save (Xfer::versionFor): the frame the object count last changed)
+	const XferVersion currentVersion = xfer->versionFor( 5, 6 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -9310,6 +9310,13 @@ void ScriptEngine::xfer( Xfer *xfer )
 	else
 	{
 		m_ChooseVictimAlwaysUsesNormal = false;
+	}
+
+	// Tiberium Project @feature (15.12) the frame the object count last changed: conditions keep their answers till it moves on
+	// (Script::xfer keeps those answers in a full save); a loaded game's was the load's
+	if (version >= 6)
+	{
+		xfer->xferUnsignedInt(&m_frameObjectCountChanged);
 	}
 
 	if( xfer->getXferMode() == XFER_LOAD ) {

@@ -568,6 +568,7 @@ void AIDockMoveToDockState::onExit( StateExitType status )
 AIDockProcessDockState::AIDockProcessDockState( StateMachine *machine ) : State( machine, "AIDockProcessDockState" )
 {
 	m_nextDockActionFrame = 0;
+	m_droneID = INVALID_ID;	// Tiberium Project @bugfix (15.12) it was left unset till a drone was looked for (and is saved now)
 }
 
 //----------------------------------------------------------------------------------------------
@@ -695,6 +696,24 @@ void AIDockProcessDockState::onExit( StateExitType status )
 {
 	// unlock the machine
 	getMachine()->unlock();
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Xfer Method
+	* Version Info:
+	* 1: Initial version: nothing
+	* 2: Tiberium Project @bugfix (15.12) the next dock action's frame and the drone (a full save only: Xfer::versionFor) */
+// ------------------------------------------------------------------------------------------------
+void AIDockProcessDockState::xfer( Xfer *xfer )
+{
+	const XferVersion currentVersion = xfer->versionFor( 1, 2 );
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+	if( version >= 2 )
+	{
+		xfer->xferUnsignedInt( &m_nextDockActionFrame );
+		xfer->xferObjectID( &m_droneID );
+	}
 }
 
 //----------------------------------------------------------------------------------------------

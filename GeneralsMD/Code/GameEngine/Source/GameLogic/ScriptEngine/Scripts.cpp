@@ -958,13 +958,17 @@ void Script::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: Tiberium Project @feature (15.12) in a full save (Xfer::versionFor): the frame the conditions are next evaluated at (a
+	*    script evaluated every so many seconds) and each condition's cached answer (its custom data and frame), which a
+	*    loaded game lost: it evaluated each such script at once and on another beat from then, and answered a condition
+	*    that holds its answer for a while (the skirmish AI's supply source check) afresh */
 // ------------------------------------------------------------------------------------------------
 void Script::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = xfer->versionFor( 1, 2 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -972,6 +976,34 @@ void Script::xfer( Xfer *xfer )
 	Bool active = isActive();
 	xfer->xferBool( &active );
 	setActive( active );
+
+	if( version >= 2 )
+	{
+		xfer->xferUnsignedInt( &m_frameToEvaluateAt );
+
+		// the conditions' cached answers, in the script's order (the map's: the same in the saved and the loaded game)
+		UnsignedShort count = 0;
+		for( OrCondition *orCondition = m_condition; orCondition != nullptr; orCondition = orCondition->getNextOrCondition() )
+			for( Condition *condition = orCondition->getFirstAndCondition(); condition != nullptr; condition = condition->getNext() )
+				++count;
+		UnsignedShort savedCount = count;
+		xfer->xferUnsignedShort( &savedCount );
+		if( savedCount != count )
+		{
+			DEBUG_CRASH(( "Script::xfer - script '%s' has %d conditions, the save %d", m_scriptName.str(), count, savedCount ));
+			throw SC_INVALID_DATA;
+		}
+		for( OrCondition *orCondition = m_condition; orCondition != nullptr; orCondition = orCondition->getNextOrCondition() )
+			for( Condition *condition = orCondition->getFirstAndCondition(); condition != nullptr; condition = condition->getNext() )
+			{
+				Int data = condition->getCustomData();
+				Int frame = condition->getCustomFrame();
+				xfer->xferInt( &data );
+				xfer->xferInt( &frame );
+				condition->setCustomData( data );
+				condition->setCustomFrame( frame );
+			}
+	}
 
 }
 

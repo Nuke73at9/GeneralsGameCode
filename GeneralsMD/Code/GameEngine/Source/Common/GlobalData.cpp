@@ -51,6 +51,7 @@
 #include "Common/INI.h"
 #include "Common/Registry.h"
 #include "Common/OptionPreferences.h"
+#include "Common/Xfer.h"	// Tiberium Project (15.12) the saves' form (ExactSaves)
 #include "Common/version.h"
 
 #include "GameLogic/AI.h"
@@ -934,6 +935,7 @@ GlobalData::GlobalData()
 	m_minimapShroudAlpha = 255;
 	m_tooltips = FALSE;	// Tiberium Project @feature (11.25) off until a mod's TiberiumGameData asks: Zero Hour's tooltips as they were
 	m_lowEnergyPenaltyNeedsUse = FALSE;	// Tiberium Project @feature (09.16) Zero Hour's rule until a mod's TiberiumGameData asks
+	m_exactSaves = FALSE;	// Tiberium Project @feature (15.12) Zero Hour's saves until a mod's TiberiumGameData asks
 	m_zoneHomeRadius = 700.0f;
 	m_zoneExpansionRadius = 420.0f;
 	m_zoneLinkDistance = 1500.0f;
@@ -1370,6 +1372,15 @@ Int GlobalData::getDefaultTeamCommandPoints( Int playersOnTeam ) const
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) TiberiumGameData ExactSaves: the flag, and the saves' form with it (Xfer::setFullSaves) */
+//-------------------------------------------------------------------------------------------------
+void GlobalData::parseExactSaves( INI *ini, void *instance, void *store, const void *userData )
+{
+	INI::parseBool( ini, instance, store, userData );
+	Xfer::setFullSaves( *(Bool *)store );
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Tiberium Project @feature an order line's "texture width tile" (C&C4's OrdersManagerSettings Line: its Texture, Width,
 	* TextureTileSize); the width and tile may be left out */
 //-------------------------------------------------------------------------------------------------
@@ -1434,6 +1445,7 @@ void GlobalData::parseTiberiumGameData( INI* ini )
 		{ "MinimapShroudAlpha",	INI::parseInt,		nullptr,	offsetof( GlobalData, m_minimapShroudAlpha ) },
 		{ "Tooltips",						INI::parseBool,		nullptr,	offsetof( GlobalData, m_tooltips ) },
 		{ "LowEnergyPenaltyNeedsUse",	INI::parseBool,		nullptr,	offsetof( GlobalData, m_lowEnergyPenaltyNeedsUse ) },
+		{ "ExactSaves",					GlobalData::parseExactSaves,	nullptr,	offsetof( GlobalData, m_exactSaves ) },	// Tiberium Project @feature 15.12
 		{ "BuildAreaCursor",		TiberiumSidebar::parseBuildAreaCursor,	nullptr,	0 },
 		{ "ZoneHomeRadius",			INI::parseReal,		nullptr,	offsetof( GlobalData, m_zoneHomeRadius ) },
 		{ "ZoneExpansionRadius",	INI::parseReal,		nullptr,	offsetof( GlobalData, m_zoneExpansionRadius ) },

@@ -5285,15 +5285,18 @@ void AIUpdateInterface::crc( Xfer *x )
 	* 3: Removed lastFrameMoved and repulsorCountdown; removed surrender and demoralize variables
 	* 4: Read m_curLocomotorSet from ini
 	* 5: TheSuperHackers @fix Fixed out-of-bounds xfer of m_guardTargetType
+	* 6: Tiberium Project @bugfix (15.12) the unit's blocking (frames, speed, blocked, stuck), its last path's frame, whether
+	*    it is moving, its guard mode and its speed limit after a bump
 	*/
 // ------------------------------------------------------------------------------------------------
 void AIUpdateInterface::xfer( Xfer *xfer )
 {
   // version
 #if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 4;
+	// Tiberium Project @feature (15.12) a full save (Xfer::versionFor) writes the newest
+	const XferVersion currentVersion = xfer->versionFor( 4, 6 );
 #else
-	const XferVersion currentVersion = 5;
+	const XferVersion currentVersion = 6;
 #endif
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
@@ -5346,9 +5349,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 	xfer->xferAsciiString(&attackName);
 	if (xfer->getXferMode() == XFER_LOAD)
 	{
-		if (attackName.isNotEmpty()) {
-			m_attackInfo = TheScriptEngine->getAttackInfo(attackName);
-		}
+		// Tiberium Project @bugfix (15.12) found after the load (loadPostProcess): the script engine that holds the sets is
+		// loaded after the objects, so here the name was never found and a loaded unit fought by the default priorities
+		m_xferAttackInfoName = attackName;
 	}
 
 	xfer->xferInt(&m_waypointCount);
@@ -5530,6 +5533,22 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferCoord3D(&m_stanceHome);
 	}
 
+	// Tiberium Project @bugfix (15.12) 6: the unit's blocking and its last path's frame ("not needed", they were left out):
+	// a loaded unit counted its blocking anew, was found stuck at another frame and worked out another path. Whether it is
+	// moving (a move state's own entry sets it, and a loaded state is not entered again: a loaded unit on its way stood
+	// still to others, which found themselves stuck behind it), its guard mode (a loaded unit guarding without pursuit
+	// pursued) and its speed limit after a bump
+	if (version >= 6)
+	{
+		xfer->xferInt(&m_blockedFrames);
+		xfer->xferReal(&m_curMaxBlockedSpeed);
+		xfer->xferBool(&m_isBlocked);
+		xfer->xferBool(&m_isBlockedAndStuck);
+		xfer->xferUnsignedInt(&m_pathTimestamp);
+		xfer->xferBool(&m_isMoving);
+		xfer->xferUser(&m_guardMode, sizeof(m_guardMode));
+		xfer->xferReal(&m_bumpSpeedLimit);
+	}
 
 }
 
@@ -5539,6 +5558,13 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 void AIUpdateInterface::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
+
+	// Tiberium Project @bugfix (15.12) the unit's attack priority set, now that the script engine is loaded
+	if (m_xferAttackInfoName.isNotEmpty())
+	{
+		m_attackInfo = TheScriptEngine->getAttackInfo(m_xferAttackInfoName);
+		m_xferAttackInfoName.clear();
+	}
 
 	if (m_fixLocoInPostProcess && m_curLocomotorSet!=LOCOMOTORSET_INVALID)
 	{

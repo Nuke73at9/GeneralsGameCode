@@ -158,6 +158,15 @@ public:
 	inline ObjectID getGoalAircraft() const {ObjectID id = m_info?m_info->m_goalAircraftID:INVALID_ID; return id;}
 	inline ObjectID getPosUnit() const {ObjectID id = m_info?m_info->m_posUnitID:INVALID_ID; return id;}
 
+	/// Tiberium Project @feature (15.12) a save's resume block (Pathfinder::xferResume): the units' marks, taken off and put
+	/// back as saved (flags: the cell's flags, and 16 when an aircraft heads there)
+	void friend_clearUnitMarks();
+	Bool friend_setUnitMarks( Int flags, ObjectID goalUnit, ObjectID posUnit, ObjectID goalAircraft, const ICoord2D &pos );
+	/// Tiberium Project @feature (15.12) the same: a search entry the cell holds for no unit (an obstacle cell that a search
+	/// went through keeps the one it was given: releaseInfo leaves it), given back whatever holds it, and taken again
+	void friend_dropInfo();
+	Bool friend_holdInfo( const ICoord2D &pos ) { return allocateInfo( pos ); }
+
 	inline ObjectID getObstacleID() const;
 
 	void setLayer( PathfindLayerEnum layer ) { m_layer = layer; }	///< set the cell layer

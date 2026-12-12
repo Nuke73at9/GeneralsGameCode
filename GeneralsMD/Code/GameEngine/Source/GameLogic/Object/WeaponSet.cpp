@@ -279,11 +279,8 @@ void WeaponSet::crc( Xfer *xfer )
 void WeaponSet::xfer( Xfer *xfer )
 {
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 1;
-#else
-	const XferVersion currentVersion = 4;
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	const XferVersion currentVersion = xfer->versionFor( 1, 4 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -336,6 +333,13 @@ void WeaponSet::xfer( Xfer *xfer )
 	{
 		Bool hasWeaponInSlot = (m_weapons[i] != nullptr);
 		xfer->xferBool(&hasWeaponInSlot);
+		// Tiberium Project @bugfix (15.12) a slot the save has empty is empty: the loaded object had made the weapons of its
+		// first set, and one its saved set has not stayed in the slot
+		if (!hasWeaponInSlot && xfer->getXferMode() == XFER_LOAD && m_weapons[i] != nullptr)
+		{
+			deleteInstance(m_weapons[i]);
+			m_weapons[i] = nullptr;
+		}
 		if (hasWeaponInSlot)
 		{
 			if (xfer->getXferMode() == XFER_LOAD && m_weapons[i] == nullptr)

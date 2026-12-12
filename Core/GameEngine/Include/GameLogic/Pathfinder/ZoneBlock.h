@@ -25,6 +25,16 @@ class PathfindLayer;
 
 typedef UnsignedShort zoneStorageType;
 
+/// Tiberium Project @feature (15.12) a zone block as a save's resume block holds it (Pathfinder::xferResume)
+struct PathfindResumeZoneBlock
+{
+	zoneStorageType firstZone;
+	UnsignedShort numZones;
+	Bool interactsWithBridge;
+	Bool markedPassable;		///< the last search's mark (each search sets the marks it reads)
+	std::vector< zoneStorageType > tables[4];	///< ground-cliff, ground-water, ground-rubble, crusher: numZones each, when 2 or more
+};
+
 /**
  * This class is a helper class for zone manager.  It maintains information regarding the
  * LocomotorSurfaceTypeMask equivalencies within a ZONE_BLOCK_SIZE x ZONE_BLOCK_SIZE area of
@@ -46,6 +56,12 @@ public:
 
 	Bool getInteractsWithBridge() const {return m_interactsWithBridge;}
 	void setInteractsWithBridge(Bool interacts) {m_interactsWithBridge = interacts;}
+
+	/// Tiberium Project @feature (15.12, the test) a hash of the block's zones
+	UnsignedInt friend_testHash() const;
+	/// Tiberium Project @feature (15.12) a save's resume block: the block's zones as they are, and put back
+	void friend_getResume( PathfindResumeZoneBlock &out ) const;
+	void friend_setResume( const PathfindResumeZoneBlock &in );
 
 protected:
 	void allocateZones();

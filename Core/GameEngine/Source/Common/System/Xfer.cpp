@@ -55,6 +55,36 @@ Xfer::~Xfer()
 }
 
 // ------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (15.12) full saves: the newest version of every snapshot, not the retail game's (see Xfer.h)
+// ------------------------------------------------------------------------------------------------
+static Bool s_fullSaves = FALSE;
+
+void Xfer::setFullSaves( Bool full )
+{
+	s_fullSaves = full;
+}
+
+Bool Xfer::isFullSaves()
+{
+	return s_fullSaves;
+}
+
+Bool Xfer::writesRetailForm()
+{
+#if RETAIL_COMPATIBLE_XFER_SAVE
+	const XferMode mode = getXferMode();
+	return mode == XFER_CRC || ( mode == XFER_SAVE && !s_fullSaves );
+#else
+	return FALSE;
+#endif
+}
+
+XferVersion Xfer::versionFor( XferVersion retailVersion, XferVersion fullVersion )
+{
+	return writesRetailForm() ? retailVersion : fullVersion;
+}
+
+// ------------------------------------------------------------------------------------------------
 /** Open */
 // ------------------------------------------------------------------------------------------------
 void Xfer::open( AsciiString identifier )

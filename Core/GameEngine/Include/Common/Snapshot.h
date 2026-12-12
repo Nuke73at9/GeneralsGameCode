@@ -45,6 +45,7 @@ friend class GameState;
 friend class XferLoad;
 friend class XferSave;
 friend class XferCRC;
+friend class XferSaveCRC;	// Tiberium Project (15.12, the test) a save's data CRC'd as it is written
 
 public:
 

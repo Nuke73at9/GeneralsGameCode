@@ -339,6 +339,11 @@ public:
 	void addCashValue( Int playerIndex, UnsignedInt cashValue );
 	void removeCashValue( Int playerIndex, UnsignedInt cashValue );
 
+	// Tiberium Project @feature (15.12) a save's resume block (PartitionManager::xferResume): the threat and value as they are
+	Int friend_getThreatValue( Int playerIndex ) const { return m_threatValue[playerIndex]; }
+	Int friend_getCashValue( Int playerIndex ) const { return m_cashValue[playerIndex]; }
+	void friend_setThreatAndCash( Int playerIndex, Int threat, Int cash ) { m_threatValue[playerIndex] = threat; m_cashValue[playerIndex] = cash; }
+
 	void invalidateShroudedStatusForAllCois(Int playerIndex);
 
 #ifdef PM_CACHE_TERRAIN_HEIGHT
@@ -396,6 +401,7 @@ private:
 	ObjectShroudStatus					m_shroudednessPrevious[MAX_PLAYER_COUNT];	///<previous frames value of m_shroudedness
 	Bool												m_everSeenByPlayer[MAX_PLAYER_COUNT];		///<whether this object has ever been seen by a given player.
 	const PartitionCell					*m_lastCell;							///< The last cell I thought my center was in.
+	Bool												m_resumed;								///< Tiberium Project (15.12) put back by a resume block: the load's update leaves its cell change to the first frame
 
 	/**
 		Given a shape's geometry and size parameters, calculate the maximum number of COIs
@@ -544,6 +550,15 @@ public:
 	void friend_setGhostObject(GhostObject *object) {m_ghostObject=object;}	///<used by ghost object manager to free link to partition data.
 	void friend_setShroudednessPrevious(Int playerIndex,ObjectShroudStatus status); ///<only used to restore state after map border resizing and/or xfer!
 	ObjectShroudStatus friend_getShroudednessPrevious(Int playerIndex) {return m_shroudednessPrevious[playerIndex];}
+
+	// Tiberium Project @feature (15.12) a save's resume block (PartitionManager::xferResume): the cell the update last saw this
+	// object's center in and whether this waits to be updated, as the saved game had them
+	const PartitionCell *friend_getLastCell() const { return m_lastCell; }
+	void friend_setLastCell( const PartitionCell *cell ) { m_lastCell = cell; }
+	Int friend_getDirtyStatus() const { return (Int)m_dirtyStatus; }
+	void friend_setDirtyStatus( Int status ) { m_dirtyStatus = (DirtyStatus)status; }
+	void friend_setResumed( Bool resumed ) { m_resumed = resumed; }
+	PartitionData *friend_getNextDirty() const { return m_nextDirty; }
 
 	void friend_removeAllTouchedCells() { removeAllTouchedCells(); }	///< this is only for use by PartitionManager
 	void friend_updateCellsTouched()	{ updateCellsTouched(); } ///< this is only for use by PartitionManager
@@ -1310,7 +1325,45 @@ protected:
 	void processPendingUndoShroudRevealQueue(Bool considerTimestamp = TRUE);				///< keep popping and processing until you get to one that is in the future
 	void resetPendingUndoShroudRevealQueue();					///< Just delete everything in the queue without doing anything with them
 
+	// Tiberium Project @feature (15.12) a resume block as loaded (xferResume), put back in resumePostProcess
+	struct ResumeSighting
+	{
+		Coord3D where;
+		Real howFar;
+		PlayerMaskType forWhom;
+		UnsignedInt data;
+	};
+	struct ResumeRecord
+	{
+		ObjectID id;
+		Int cell;
+		ResumeSighting value;
+		ResumeSighting threat;
+	};
+	std::vector< ResumeRecord > m_resumeRecords;
+	std::vector< std::pair< ObjectID, Int > > m_resumeDirty;	///< the objects waiting to be updated, in the list's order, and how
+	struct ResumeCellValue
+	{
+		Int cell;
+		Int player;
+		Int threat;
+		Int cash;
+	};
+	std::vector< ResumeCellValue > m_resumeValues;	///< each cell's threat and value for each player, where either is not 0
+	Bool m_resumeUpdate;		///< the load's update: the put-back objects' cell changes and collisions are left to the first frame
+	void finishResume();		///< (the load's update, after its cells) the saved game's waiting objects wait again
+
 public:
+
+	/// Tiberium Project @feature (15.12) a save's resume block (GameLogic::xferResume): each object's partition state the save
+	/// does not keep (the cell the update last saw it in, the value and threat it adds and where), the objects waiting to be
+	/// updated, in order, and the threat and value maps as they are. Put back with ExactSaves (resumePostProcess): the load's
+	/// own update then leaves those objects' cell changes (a new look, a new value and threat) and collisions to the first
+	/// frame, as the saved game had them waiting; a loaded game looked again from each object (each cell's lookers twice till
+	/// the old look was let go), collided what stood touching and made the maps again from its objects (an object that sees 0
+	/// far adds its value and threat each time and never takes them back: the maps had less of them)
+	void xferResume( Xfer *xfer );
+	void resumePostProcess( Bool putBack );
 
 	PartitionManager();
 	virtual ~PartitionManager() override;

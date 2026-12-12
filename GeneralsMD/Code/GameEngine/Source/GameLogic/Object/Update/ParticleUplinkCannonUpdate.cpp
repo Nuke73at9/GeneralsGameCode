@@ -1427,11 +1427,8 @@ void ParticleUplinkCannonUpdate::xfer( Xfer *xfer )
 	const ParticleUplinkCannonUpdateModuleData *data = getParticleUplinkCannonUpdateModuleData();
 
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 3;
-#else
-	const XferVersion currentVersion = 4;
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	const XferVersion currentVersion = xfer->versionFor( 3, 4 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	m_xferVersion = version;

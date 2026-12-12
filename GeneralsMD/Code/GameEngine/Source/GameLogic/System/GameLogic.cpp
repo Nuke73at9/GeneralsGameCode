@@ -315,6 +315,15 @@ GameLogic::GameLogic()
 	m_objList = nullptr;
 	m_curUpdateModule = nullptr;
 	m_nextObjID = INVALID_ID;
+	m_resumeLoaded = FALSE;	// Tiberium Project (15.12)
+	m_resumeBaseSeed = 0;
+	m_resumeNextObjID = INVALID_ID;
+	for (Int i = 0; i < 6; ++i)
+	{
+		m_resumeSeeds[i] = 0;
+		m_resumeClientSeeds[i] = 0;
+	}
+	m_resumeNextDrawableID = INVALID_DRAWABLE_ID;
 	m_startNewGame = FALSE;
 	m_gameMode = GAME_NONE;
 	m_rankLevelLimit = 1000;
@@ -5470,11 +5479,8 @@ void GameLogic::xfer( Xfer *xfer )
 {
 
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 10;
-#else
-	const XferVersion currentVersion = 12;
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	const XferVersion currentVersion = xfer->versionFor( 10, 12 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5507,17 +5513,16 @@ void GameLogic::xfer( Xfer *xfer )
 	ObjectTOCEntry *tocEntry;
 	if( xfer->getXferMode() == XFER_SAVE )
 	{
-#if !RETAIL_COMPATIBLE_XFER_SAVE
 		// TheSuperHackers @fix bobtista 07/03/2026 Save objects in reverse order (newest first)
 		// so they load in the correct order (oldest objects at head of list).
+		// Tiberium Project @feature (15.12) in a full save (Xfer::writesRetailForm); the retail form keeps the list's order
+		const Bool newestFirst = !xfer->writesRetailForm();
 		Object *lastObj = nullptr;
-		for( obj = getFirstObject(); obj; obj = obj->getNextObject() )
-			lastObj = obj;
+		if( newestFirst )
+			for( obj = getFirstObject(); obj; obj = obj->getNextObject() )
+				lastObj = obj;
 
-		for( obj = lastObj; obj; obj = obj->getPrevObject() )
-#else
-		for( obj = getFirstObject(); obj; obj = obj->getNextObject() )
-#endif
+		for( obj = newestFirst ? lastObj : getFirstObject(); obj; obj = newestFirst ? obj->getPrevObject() : obj->getNextObject() )
 		{
 
 			// get the object TOC entry for this template
@@ -5910,6 +5915,226 @@ void GameLogic::loadPostProcess()
 
 	TiberiumStart::loadPostProcess();	// Tiberium Project
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (15.12) a save's resume block (CHUNK_TiberiumResume, see GameLogic.h)
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+	class TiberiumResumeSnapshot : public Snapshot
+	{
+	protected:
+		virtual void crc( Xfer * ) override {}
+		virtual void xfer( Xfer *xfer ) override { TheGameLogic->xferResume( xfer ); }
+		virtual void loadPostProcess() override { TheGameLogic->resumePostProcess(); }
+	};
+	TiberiumResumeSnapshot s_resumeSnapshot;
+
+	/// an update module's place among its object's behavior modules (each object of a kind has them in the same order)
+	Int updateModulePlace( Object *obj, UpdateModulePtr u )
+	{
+		Int place = 0;
+		for( BehaviorModule **b = obj->getBehaviorModules(); *b; ++b, ++place )
+			if( (*b)->getUpdate() != nullptr && (UpdateModulePtr)( (*b)->getUpdate() ) == u )
+				return place;
+		return -1;
+	}
+}
+
+Snapshot *GameLogic::getResumeSnapshot()
+{
+	return &s_resumeSnapshot;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Xfer method of the resume block
+	* Version Info:
+	* 1: Initial version: the logic's random numbers, the next object id, the due updates in the scheduler's order, the client's
+	*    random numbers and next drawable id, the partition's part, the AI's groups, the pathfinder's part */
+// ------------------------------------------------------------------------------------------------
+void GameLogic::xferResume( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	// the logic's random numbers
+	UnsignedInt seeds[6];
+	UnsignedInt baseSeed = 0;
+	GetGameLogicRandomState( seeds, &baseSeed );
+	for( Int i = 0; i < 6; ++i )
+		xfer->xferUnsignedInt( &seeds[i] );
+	xfer->xferUnsignedInt( &baseSeed );
+
+	// the next object id (the load makes it one past the highest in use, which the saved game had passed if its newest
+	// objects were gone: the objects made after a load took other ids)
+	ObjectID nextObjID = m_nextObjID;
+	xfer->xferObjectID( &nextObjID );
+
+	// the due updates in the scheduler's order: a heap, whose order among the modules due on the same frame and phase is
+	// its history's. The load makes it anew (remakeSleepyUpdate), so those modules ran in another order
+	UnsignedInt count = (UnsignedInt)m_sleepyUpdates.size();
+	xfer->xferUnsignedInt( &count );
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_resumeSleepy.clear();
+		m_resumeSleepy.reserve( count );
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			ObjectID id = INVALID_ID;
+			Int place = -1;
+			xfer->xferObjectID( &id );
+			xfer->xferInt( &place );
+			m_resumeSleepy.push_back( std::make_pair( id, place ) );
+		}
+		for( Int i = 0; i < 6; ++i )
+			m_resumeSeeds[i] = seeds[i];
+		m_resumeBaseSeed = baseSeed;
+		m_resumeNextObjID = nextObjID;
+		m_resumeLoaded = TRUE;
+	}
+	else
+	{
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			UpdateModulePtr u = m_sleepyUpdates[i];
+			Object *obj = findObjectByID( u->friend_getObject()->getID() );
+			ObjectID id = obj != nullptr ? obj->getID() : INVALID_ID;
+			Int place = obj != nullptr ? updateModulePlace( obj, u ) : -1;
+			xfer->xferObjectID( &id );
+			xfer->xferInt( &place );
+		}
+	}
+
+	// the client's random numbers and its next drawable id (a drawable's id and a stealthed unit's pulse are in the save)
+	UnsignedInt clientSeeds[6];
+	GetGameClientRandomState( clientSeeds );
+	for( Int i = 0; i < 6; ++i )
+		xfer->xferUnsignedInt( &clientSeeds[i] );
+	DrawableID nextDrawableID = TheGameClient != nullptr ? TheGameClient->getDrawableIDCounter() : INVALID_DRAWABLE_ID;
+	xfer->xferDrawableID( &nextDrawableID );
+
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		for( Int i = 0; i < 6; ++i )
+			m_resumeClientSeeds[i] = clientSeeds[i];
+		m_resumeNextDrawableID = nextDrawableID;
+	}
+
+	// the partition's own
+	ThePartitionManager->xferResume( xfer );
+
+	// the AI's groups
+	TheAI->xferResumeGroups( xfer );
+
+	// the pathfinder's own (the queue, the zones' next working out, the units' marks in the cells)
+	TheAI->pathfinder()->xferResume( xfer );
+}
+
+// ------------------------------------------------------------------------------------------------
+/** The resume block put back: last of all the load's post processing, with TiberiumGameData ExactSaves */
+// ------------------------------------------------------------------------------------------------
+void GameLogic::resumePostProcess()
+{
+	if( !m_resumeLoaded )
+		return;
+	m_resumeLoaded = FALSE;
+	std::vector< std::pair< ObjectID, Int > > saved;
+	saved.swap( m_resumeSleepy );
+	const Bool putBack = TheGlobalData != nullptr && TheGlobalData->m_exactSaves;
+	ThePartitionManager->resumePostProcess( putBack );
+	TheAI->resumeGroupsPostProcess( putBack );
+	TheAI->pathfinder()->resumePostProcess( putBack );
+	if( !putBack )
+		return;
+
+	SetGameLogicRandomState( m_resumeSeeds, m_resumeBaseSeed );
+	SetGameClientRandomState( m_resumeClientSeeds );
+
+	if( (UnsignedInt)m_resumeNextObjID > (UnsignedInt)m_nextObjID )
+		m_nextObjID = m_resumeNextObjID;
+	// the saved game's next drawable id (the load's ran on past it, its drawables made with ids of their own first), not below one
+	// past the highest in use
+	if( TheGameClient != nullptr )
+	{
+		UnsignedInt next = (UnsignedInt)m_resumeNextDrawableID;
+		for( Drawable *draw = TheGameClient->getDrawableList(); draw != nullptr; draw = draw->getNextDrawable() )
+			if( (UnsignedInt)draw->getID() >= next )
+				next = (UnsignedInt)draw->getID() + 1;
+		TheGameClient->setDrawableIDCounter( (DrawableID)next );
+	}
+
+
+	// the saved order, where the loaded game has the same modules due (each found once); else the load's own
+	std::vector< UpdateModulePtr > order;
+	order.reserve( saved.size() );
+	Bool same = saved.size() == m_sleepyUpdates.size();
+	for( size_t i = 0; same && i < saved.size(); ++i )
+	{
+		Object *obj = findObjectByID( saved[i].first );
+		UpdateModulePtr u = nullptr;
+		if( obj != nullptr && saved[i].second >= 0 )
+		{
+			Int place = 0;
+			for( BehaviorModule **b = obj->getBehaviorModules(); *b; ++b, ++place )
+				if( place == saved[i].second )
+				{
+					u = (UpdateModulePtr)( (*b)->getUpdate() );	// (as loadPostProcess takes it)
+					break;
+				}
+		}
+		if( u == nullptr || u->friend_getIndexInLogic() < 0 )
+			same = FALSE;
+		else
+			order.push_back( u );
+	}
+	if( !same )
+	{
+		DEBUG_LOG(( "GameLogic::resumePostProcess - the due updates differ from the save's, kept in the load's order" ));
+		return;
+	}
+	for( size_t i = 0; i < order.size(); ++i )
+		order[i]->friend_setIndexInLogic( -2 );	// (each once: a module met twice keeps -2 the second time)
+	for( size_t i = 0; i < order.size(); ++i )
+	{
+		if( order[i]->friend_getIndexInLogic() != -2 )
+			same = FALSE;
+		order[i]->friend_setIndexInLogic( (Int)i );
+	}
+	if( !same )
+	{
+		for( size_t i = 0; i < m_sleepyUpdates.size(); ++i )
+			m_sleepyUpdates[i]->friend_setIndexInLogic( (Int)i );
+		DEBUG_LOG(( "GameLogic::resumePostProcess - a due update twice in the save, kept in the load's order" ));
+		return;
+	}
+	std::vector< UpdateModulePtr > previous;
+	previous.swap( m_sleepyUpdates );
+	m_sleepyUpdates.swap( order );
+	if( !isSleepyUpdateValid() )
+	{
+		m_sleepyUpdates.swap( previous );
+		for( size_t i = 0; i < m_sleepyUpdates.size(); ++i )
+			m_sleepyUpdates[i]->friend_setIndexInLogic( (Int)i );
+		DEBUG_LOG(( "GameLogic::resumePostProcess - the save's order is no heap for the loaded priorities, kept in the load's" ));
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the scheduler's heap holds: each module's index its own, no parent due after a child */
+// ------------------------------------------------------------------------------------------------
+Bool GameLogic::isSleepyUpdateValid() const
+{
+	const Int sz = (Int)m_sleepyUpdates.size();
+	for( Int i = 0; i < sz; ++i )
+	{
+		if( m_sleepyUpdates[i]->friend_getIndexInLogic() != i )
+			return FALSE;
+		if( i > 0 && m_sleepyUpdates[i]->friend_getPriority() < m_sleepyUpdates[( i + 1 ) / 2 - 1]->friend_getPriority() )
+			return FALSE;
+	}
+	return TRUE;
 }
 
 #if DEEP_CRC_TO_MEMORY

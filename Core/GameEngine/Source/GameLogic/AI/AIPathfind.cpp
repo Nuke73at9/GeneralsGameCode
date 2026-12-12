@@ -1532,6 +1532,43 @@ void PathfindCell::setPosUnit(ObjectID unitID, const ICoord2D &pos )
 	}
 }
 
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) a save's resume block: the units' marks taken off the cell, and put back as saved */
+//-------------------------------------------------------------------------------------------------
+void PathfindCell::friend_clearUnitMarks()
+{
+	if (m_info) {
+		m_info->m_goalUnitID = INVALID_ID;
+		m_info->m_posUnitID = INVALID_ID;
+		m_info->m_goalAircraftID = INVALID_ID;
+	}
+	m_flags = NO_UNITS;
+	m_aircraftGoal = false;
+	releaseInfo();
+}
+
+void PathfindCell::friend_dropInfo()
+{
+	if (m_info == nullptr || m_info->m_open || m_info->m_closed || m_info->m_nextOpen || m_info->m_prevOpen) {
+		return;
+	}
+	PathfindCellInfo::releaseACellInfo(m_info);
+	m_info = nullptr;
+}
+
+Bool PathfindCell::friend_setUnitMarks( Int flags, ObjectID goalUnit, ObjectID posUnit, ObjectID goalAircraft, const ICoord2D &pos )
+{
+	if (!allocateInfo(pos)) {
+		return false;
+	}
+	m_info->m_goalUnitID = goalUnit;
+	m_info->m_posUnitID = posUnit;
+	m_info->m_goalAircraftID = goalAircraft;
+	m_flags = flags & 15;
+	m_aircraftGoal = (flags & 16) != 0;
+	return true;
+}
+
 
 /**
  * Return the relevant obstacle ID.
@@ -2723,6 +2760,122 @@ void PathfindZoneManager::reset()  ///< Called when the map is reset.
 {
 	freeZones();
 	freeBlocks();
+}
+
+// Tiberium Project @feature (15.12, the test) hashes of the zones, to find what a loaded game has otherwise
+static inline UnsignedInt testHashMix( UnsignedInt h, UnsignedInt v )
+{
+	return ( ( h << 5 ) | ( h >> 27 ) ) ^ ( v * 2654435761u );
+}
+
+UnsignedInt ZoneBlock::friend_testHash() const
+{
+	UnsignedInt h = testHashMix( m_firstZone, m_numZones );
+	h = testHashMix( h, m_interactsWithBridge ? 1 : 0 );
+	// (the tables hold the block's zones, from its first; with one zone they are not used and keep what they held)
+	const zoneStorageType *tables[] = { m_groundCliffZones, m_groundWaterZones, m_groundRubbleZones, m_crusherZones };
+	if( m_numZones >= 2 )
+		for( Int t = 0; t < 4; ++t )
+			if( tables[t] != nullptr )
+				for( Int i = 0; i < m_numZones && i < m_zonesAllocated; ++i )
+					h = testHashMix( h, tables[t][i] );
+	return h;
+}
+
+// Tiberium Project @feature (15.12) a save's resume block: the zones as they are, and put back
+void ZoneBlock::friend_getResume( PathfindResumeZoneBlock &out ) const
+{
+	out.firstZone = m_firstZone;
+	out.numZones = m_numZones;
+	out.interactsWithBridge = m_interactsWithBridge;
+	out.markedPassable = m_markedPassable;
+	const zoneStorageType *tables[] = { m_groundCliffZones, m_groundWaterZones, m_groundRubbleZones, m_crusherZones };
+	for( Int t = 0; t < 4; ++t )
+	{
+		out.tables[t].clear();
+		if( m_numZones >= 2 && tables[t] != nullptr )
+			out.tables[t].assign( tables[t], tables[t] + MIN( (Int)m_numZones, (Int)m_zonesAllocated ) );
+	}
+}
+
+void ZoneBlock::friend_setResume( const PathfindResumeZoneBlock &in )
+{
+	m_firstZone = in.firstZone;
+	m_numZones = in.numZones;
+	m_interactsWithBridge = in.interactsWithBridge;
+	m_markedPassable = in.markedPassable;
+	allocateZones();
+	zoneStorageType *tables[] = { m_groundCliffZones, m_groundWaterZones, m_groundRubbleZones, m_crusherZones };
+	for( Int t = 0; t < 4; ++t )
+		if( tables[t] != nullptr )
+			for( size_t i = 0; i < in.tables[t].size() && i < (size_t)m_zonesAllocated; ++i )
+				tables[t][i] = in.tables[t][i];
+}
+
+void PathfindZoneManager::friend_getResume( PathfindResumeZones &out ) const
+{
+	out.maxZone = m_maxZone;
+	const zoneStorageType *tables[] = { m_groundCliffZones, m_groundWaterZones, m_groundRubbleZones, m_terrainZones,
+		m_crusherZones, m_hierarchicalZones };
+	for( Int t = 0; t < 6; ++t )
+	{
+		out.tables[t].clear();
+		if( tables[t] != nullptr )
+			out.tables[t].assign( tables[t], tables[t] + MIN( (Int)m_maxZone, (Int)m_zonesAllocated ) );
+	}
+	out.blocks.clear();
+	if( m_zoneBlocks != nullptr )
+	{
+		out.blocks.resize( (size_t)m_zoneBlockExtent.x * m_zoneBlockExtent.y );
+		for( Int x = 0; x < m_zoneBlockExtent.x; ++x )
+			for( Int y = 0; y < m_zoneBlockExtent.y; ++y )
+				m_zoneBlocks[x][y].friend_getResume( out.blocks[(size_t)x * m_zoneBlockExtent.y + y] );
+	}
+}
+
+Bool PathfindZoneManager::friend_setResume( const PathfindResumeZones &in )
+{
+	if( m_zoneBlocks == nullptr || in.blocks.size() != (size_t)m_zoneBlockExtent.x * m_zoneBlockExtent.y )
+		return FALSE;
+	m_maxZone = in.maxZone;
+	allocateZones();
+	zoneStorageType *tables[] = { m_groundCliffZones, m_groundWaterZones, m_groundRubbleZones, m_terrainZones,
+		m_crusherZones, m_hierarchicalZones };
+	for( Int t = 0; t < 6; ++t )
+		if( tables[t] != nullptr )
+			for( size_t i = 0; i < in.tables[t].size() && i < (size_t)m_zonesAllocated; ++i )
+				tables[t][i] = in.tables[t][i];
+	for( Int x = 0; x < m_zoneBlockExtent.x; ++x )
+		for( Int y = 0; y < m_zoneBlockExtent.y; ++y )
+			m_zoneBlocks[x][y].friend_setResume( in.blocks[(size_t)x * m_zoneBlockExtent.y + y] );
+	return TRUE;
+}
+
+void PathfindZoneManager::friend_testHashes( UnsignedInt *zones, UnsignedInt *passable ) const
+{
+	UnsignedInt h = testHashMix( m_maxZone, 0 );
+	const zoneStorageType *tables[] = { m_groundCliffZones, m_groundWaterZones, m_groundRubbleZones, m_terrainZones,
+		m_crusherZones, m_hierarchicalZones };
+	// (zones 1 to the one before m_maxZone are in use; past it the tables keep what they held)
+	for( Int t = 0; t < 6; ++t )
+		if( tables[t] != nullptr )
+			for( Int i = 0; i < m_maxZone && i < m_zonesAllocated; ++i )
+				h = testHashMix( h, tables[t][i] );
+	UnsignedInt p = 0;
+	if( m_zoneBlocks != nullptr )
+	{
+		for( Int x = 0; x < m_zoneBlockExtent.x; ++x )
+		{
+			for( Int y = 0; y < m_zoneBlockExtent.y; ++y )
+			{
+				ZoneBlock &block = m_zoneBlocks[x][y];
+				h = testHashMix( h, block.friend_testHash() );
+				p = testHashMix( p, block.isPassable() ? 1 : 0 );
+			}
+		}
+	}
+	*zones = h;
+	*passable = p;
 }
 
 
@@ -4082,6 +4235,11 @@ void PathfindLayer::classifyWallMapCell( Int i, Int j , PathfindCell *cell, Obje
 
 Pathfinder::Pathfinder() :m_map(nullptr)
 {
+	m_resumeLoaded = FALSE;	// Tiberium Project (15.12)
+	m_resumeHasZones = FALSE;
+	m_resumeQueueHead = 0;
+	m_resumeQueueTail = 0;
+	m_resumeZoneFrame = 0;
 	debugPath = nullptr;
 	PathfindCellInfo::allocateCellInfos();
 	reset();
@@ -11461,4 +11619,442 @@ void Pathfinder::xfer( Xfer *xfer )
 void Pathfinder::loadPostProcess()
 {
 
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) a save's resume block, the pathfinder's part (see AIPathfind.h)
+	* Version Info:
+	* 1: Initial version: the queue (all its slots, its head and tail); the frame the zones are next to be worked out; each
+	*    cell's units' marks (the ground's and each layer's in use); each unit's own note of its cells and its goal's layer; the
+	*    cells that hold a search entry for no unit; the zones (the tables, the blocks with their passable marks, the ground
+	*    cells' as runs, each layer's) */
+//-----------------------------------------------------------------------------
+PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
+{
+	if( x < m_extent.lo.x || x > m_extent.hi.x || y < m_extent.lo.y || y > m_extent.hi.y || m_map == nullptr )
+		return nullptr;
+	if( layer == LAYER_GROUND )
+		return &m_map[x][y];
+	if( layer <= LAYER_GROUND || layer > LAYER_LAST || m_layers[layer].isUnused() )
+		return nullptr;
+	return m_layers[layer].getCell( x, y );
+}
+
+void Pathfinder::xferResume( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		UnsignedShort slots = 0;
+		xfer->xferUnsignedShort( &slots );
+		m_resumeQueue.assign( slots, INVALID_ID );
+		for( UnsignedShort i = 0; i < slots; ++i )
+			xfer->xferObjectID( &m_resumeQueue[i] );
+		xfer->xferInt( &m_resumeQueueHead );
+		xfer->xferInt( &m_resumeQueueTail );
+		xfer->xferUnsignedInt( &m_resumeZoneFrame );
+		UnsignedInt marks = 0;
+		xfer->xferUnsignedInt( &marks );
+		m_resumeMarks.resize( marks );
+		for( UnsignedInt i = 0; i < marks; ++i )
+		{
+			ResumeMark &m = m_resumeMarks[i];
+			xfer->xferInt( &m.layer );
+			xfer->xferICoord2D( &m.cell );
+			xfer->xferInt( &m.flags );
+			xfer->xferObjectID( &m.goalUnit );
+			xfer->xferObjectID( &m.posUnit );
+			xfer->xferObjectID( &m.goalAircraft );
+		}
+		UnsignedInt units = 0;
+		xfer->xferUnsignedInt( &units );
+		m_resumeUnits.resize( units );
+		for( UnsignedInt i = 0; i < units; ++i )
+		{
+			ResumeUnit &u = m_resumeUnits[i];
+			xfer->xferObjectID( &u.id );
+			xfer->xferICoord2D( &u.goalCell );
+			xfer->xferICoord2D( &u.curCell );
+			xfer->xferInt( &u.destinationLayer );
+		}
+		UnsignedInt held = 0;
+		xfer->xferUnsignedInt( &held );
+		m_resumeHeld.resize( held );
+		for( UnsignedInt i = 0; i < held; ++i )
+		{
+			xfer->xferInt( &m_resumeHeld[i].first );
+			xfer->xferICoord2D( &m_resumeHeld[i].second );
+		}
+		xferResumeZones( xfer, m_resumeZones, m_resumeGroundZones, m_resumeLayerZones );
+		m_resumeHasZones = TRUE;
+		m_resumeLoaded = TRUE;
+		return;
+	}
+
+	UnsignedShort slots = PATHFIND_QUEUE_LEN;
+	xfer->xferUnsignedShort( &slots );
+	for( Int i = 0; i < PATHFIND_QUEUE_LEN; ++i )
+	{
+		ObjectID id = m_queuedPathfindRequests[i];
+		xfer->xferObjectID( &id );
+	}
+	Int head = m_queuePRHead, tail = m_queuePRTail;
+	xfer->xferInt( &head );
+	xfer->xferInt( &tail );
+	UnsignedInt zoneFrame = m_zoneManager.friend_getNextFrameToCalculateZones();
+	xfer->xferUnsignedInt( &zoneFrame );
+
+	// the cells units have marked, the ground's and then each layer's in use, by column (and those that hold a search entry
+	// for no unit)
+	std::vector< ResumeMark > marks;
+	std::vector< std::pair< Int, ICoord2D > > held;
+	for( Int layer = LAYER_GROUND; layer <= LAYER_LAST; ++layer )
+	{
+		for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+		{
+			for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+			{
+				PathfindCell *cell = resumeCell( layer, i, j );
+				if( cell == nullptr )
+					continue;
+				const Int flags = (Int)cell->getFlags() | ( cell->isAircraftGoal() ? 16 : 0 );
+				if( flags == 0 && cell->getGoalUnit() == INVALID_ID && cell->getPosUnit() == INVALID_ID && cell->getGoalAircraft() == INVALID_ID )
+				{
+					if( cell->hasInfo() )
+					{
+						ICoord2D at;
+						at.x = i;
+						at.y = j;
+						held.push_back( std::make_pair( layer, at ) );
+					}
+					continue;
+				}
+				ResumeMark m;
+				m.layer = layer;
+				m.cell.x = i;
+				m.cell.y = j;
+				m.flags = flags;
+				m.goalUnit = cell->getGoalUnit();
+				m.posUnit = cell->getPosUnit();
+				m.goalAircraft = cell->getGoalAircraft();
+				marks.push_back( m );
+			}
+		}
+	}
+	UnsignedInt markCount = (UnsignedInt)marks.size();
+	xfer->xferUnsignedInt( &markCount );
+	for( size_t i = 0; i < marks.size(); ++i )
+	{
+		ResumeMark &m = marks[i];
+		xfer->xferInt( &m.layer );
+		xfer->xferICoord2D( &m.cell );
+		xfer->xferInt( &m.flags );
+		xfer->xferObjectID( &m.goalUnit );
+		xfer->xferObjectID( &m.posUnit );
+		xfer->xferObjectID( &m.goalAircraft );
+	}
+
+	// each unit's note of the cells it marked, and its goal's layer, in the logic's order
+	UnsignedInt unitCount = 0;
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+		if( obj->getAIUpdateInterface() != nullptr )
+			++unitCount;
+	xfer->xferUnsignedInt( &unitCount );
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+	{
+		AIUpdateInterface *ai = obj->getAIUpdateInterface();
+		if( ai == nullptr )
+			continue;
+		ObjectID id = obj->getID();
+		ICoord2D goalCell = *ai->getPathfindGoalCell();
+		ICoord2D curCell = *ai->getCurPathfindCell();
+		Int destinationLayer = (Int)obj->getDestinationLayer();
+		xfer->xferObjectID( &id );
+		xfer->xferICoord2D( &goalCell );
+		xfer->xferICoord2D( &curCell );
+		xfer->xferInt( &destinationLayer );
+	}
+
+	UnsignedInt heldCount = (UnsignedInt)held.size();
+	xfer->xferUnsignedInt( &heldCount );
+	for( size_t i = 0; i < held.size(); ++i )
+	{
+		xfer->xferInt( &held[i].first );
+		xfer->xferICoord2D( &held[i].second );
+	}
+
+	// the zones as they are
+	PathfindResumeZones zones;
+	m_zoneManager.friend_getResume( zones );
+	std::vector< std::pair< UnsignedInt, zoneStorageType > > groundZones;
+	if( m_map != nullptr )
+	{
+		for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+		{
+			for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+			{
+				const zoneStorageType zone = m_map[i][j].getZone();
+				if( !groundZones.empty() && groundZones.back().second == zone )
+					++groundZones.back().first;
+				else
+					groundZones.push_back( std::make_pair( 1u, zone ) );
+			}
+		}
+	}
+	std::vector< Int > layerZones;
+	for( Int layer = LAYER_GROUND + 1; layer <= LAYER_LAST; ++layer )
+		layerZones.push_back( m_layers[layer].isUnused() ? -1 : m_layers[layer].getZone() );
+	xferResumeZones( xfer, zones, groundZones, layerZones );
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the zones' part of the resume block, written or read */
+//-----------------------------------------------------------------------------
+void Pathfinder::xferResumeZones( Xfer *xfer, PathfindResumeZones &zones, std::vector< std::pair< UnsignedInt, zoneStorageType > > &groundZones,
+	std::vector< Int > &layerZones )
+{
+	const Bool loading = xfer->getXferMode() == XFER_LOAD;
+	xfer->xferUnsignedShort( &zones.maxZone );
+	for( Int t = 0; t < 6; ++t )
+	{
+		UnsignedShort count = (UnsignedShort)zones.tables[t].size();
+		xfer->xferUnsignedShort( &count );
+		if( loading )
+			zones.tables[t].assign( count, 0 );
+		for( UnsignedShort i = 0; i < count; ++i )
+			xfer->xferUnsignedShort( &zones.tables[t][i] );
+	}
+	UnsignedInt blocks = (UnsignedInt)zones.blocks.size();
+	xfer->xferUnsignedInt( &blocks );
+	if( loading )
+		zones.blocks.resize( blocks );
+	for( UnsignedInt b = 0; b < blocks; ++b )
+	{
+		PathfindResumeZoneBlock &block = zones.blocks[b];
+		xfer->xferUnsignedShort( &block.firstZone );
+		xfer->xferUnsignedShort( &block.numZones );
+		xfer->xferBool( &block.interactsWithBridge );
+		xfer->xferBool( &block.markedPassable );
+		for( Int t = 0; t < 4; ++t )
+		{
+			UnsignedShort count = (UnsignedShort)block.tables[t].size();
+			xfer->xferUnsignedShort( &count );
+			if( loading )
+				block.tables[t].assign( count, 0 );
+			for( UnsignedShort i = 0; i < count; ++i )
+				xfer->xferUnsignedShort( &block.tables[t][i] );
+		}
+	}
+	UnsignedInt runs = (UnsignedInt)groundZones.size();
+	xfer->xferUnsignedInt( &runs );
+	if( loading )
+		groundZones.resize( runs );
+	for( UnsignedInt r = 0; r < runs; ++r )
+	{
+		xfer->xferUnsignedInt( &groundZones[r].first );
+		xfer->xferUnsignedShort( &groundZones[r].second );
+	}
+	UnsignedShort layers = (UnsignedShort)layerZones.size();
+	xfer->xferUnsignedShort( &layers );
+	if( loading )
+		layerZones.assign( layers, -1 );
+	for( UnsignedShort l = 0; l < layers; ++l )
+		xfer->xferInt( &layerZones[l] );
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the resume block put back (putBack: TiberiumGameData ExactSaves), after every other
+	* block is loaded and each unit has marked its cells again: those marks taken off and the saved ones put back */
+//-----------------------------------------------------------------------------
+void Pathfinder::resumePostProcess( Bool putBack )
+{
+	const Bool loaded = m_resumeLoaded;
+	m_resumeLoaded = FALSE;
+	std::vector< ObjectID > queue;
+	queue.swap( m_resumeQueue );
+	std::vector< ResumeMark > marks;
+	marks.swap( m_resumeMarks );
+	std::vector< ResumeUnit > units;
+	units.swap( m_resumeUnits );
+	std::vector< std::pair< Int, ICoord2D > > held;
+	held.swap( m_resumeHeld );
+	const Bool hasZones = m_resumeHasZones;
+	m_resumeHasZones = FALSE;
+	PathfindResumeZones zones;
+	std::swap( zones, m_resumeZones );
+	std::vector< std::pair< UnsignedInt, zoneStorageType > > groundZones;
+	groundZones.swap( m_resumeGroundZones );
+	std::vector< Int > layerZones;
+	layerZones.swap( m_resumeLayerZones );
+	if( !putBack || !loaded )
+		return;
+
+	if( queue.size() == PATHFIND_QUEUE_LEN && m_resumeQueueHead >= 0 && m_resumeQueueHead < PATHFIND_QUEUE_LEN
+		&& m_resumeQueueTail >= 0 && m_resumeQueueTail < PATHFIND_QUEUE_LEN )
+	{
+		for( Int i = 0; i < PATHFIND_QUEUE_LEN; ++i )
+			m_queuedPathfindRequests[i] = queue[i];
+		m_queuePRHead = m_resumeQueueHead;
+		m_queuePRTail = m_resumeQueueTail;
+	}
+
+	// the zones as saved; when they do not fit the map, worked out anew
+	Bool zonesBack = FALSE;
+	if( hasZones && m_map != nullptr && m_zoneManager.friend_setResume( zones ) )
+	{
+		UnsignedInt total = 0;
+		for( size_t r = 0; r < groundZones.size(); ++r )
+			total += groundZones[r].first;
+		const UnsignedInt cells = (UnsignedInt)( m_extent.hi.x - m_extent.lo.x + 1 ) * (UnsignedInt)( m_extent.hi.y - m_extent.lo.y + 1 );
+		if( total == cells && layerZones.size() == (size_t)( LAYER_LAST - LAYER_GROUND ) )
+		{
+			size_t run = 0;
+			UnsignedInt left = groundZones.empty() ? 0 : groundZones[0].first;
+			for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+			{
+				for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+				{
+					while( left == 0 && run + 1 < groundZones.size() )
+						left = groundZones[++run].first;
+					m_map[i][j].setZone( groundZones[run].second );
+					--left;
+				}
+			}
+			for( Int layer = LAYER_GROUND + 1; layer <= LAYER_LAST; ++layer )
+			{
+				const Int zone = layerZones[layer - LAYER_GROUND - 1];
+				if( zone >= 0 && !m_layers[layer].isUnused() )
+				{
+					m_layers[layer].setZone( zone );
+					m_layers[layer].applyZone();
+				}
+			}
+			zonesBack = TRUE;
+		}
+	}
+	if( !zonesBack && m_map != nullptr )
+		m_zoneManager.calculateZones( m_map, m_layers, m_extent );
+	m_zoneManager.friend_setNextFrameToCalculateZones( m_resumeZoneFrame );
+
+	for( Int layer = LAYER_GROUND; layer <= LAYER_LAST; ++layer )
+	{
+		for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+		{
+			for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+			{
+				PathfindCell *cell = resumeCell( layer, i, j );
+				if( cell != nullptr && ( cell->getFlags() != PathfindCell::NO_UNITS || cell->isAircraftGoal()
+					|| cell->getGoalUnit() != INVALID_ID || cell->getPosUnit() != INVALID_ID || cell->getGoalAircraft() != INVALID_ID ) )
+					cell->friend_clearUnitMarks();
+			}
+		}
+	}
+	for( size_t i = 0; i < marks.size(); ++i )
+	{
+		const ResumeMark &m = marks[i];
+		PathfindCell *cell = resumeCell( m.layer, m.cell.x, m.cell.y );
+		if( cell != nullptr )
+			cell->friend_setUnitMarks( m.flags, m.goalUnit, m.posUnit, m.goalAircraft, m.cell );
+	}
+
+	// the search entries cells hold for no unit: as the saved game had them (a search can take only those left)
+	for( Int layer = LAYER_GROUND; layer <= LAYER_LAST; ++layer )
+	{
+		for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+		{
+			for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+			{
+				PathfindCell *cell = resumeCell( layer, i, j );
+				if( cell != nullptr && cell->hasInfo() && cell->getFlags() == PathfindCell::NO_UNITS && !cell->isAircraftGoal()
+					&& cell->getGoalUnit() == INVALID_ID && cell->getPosUnit() == INVALID_ID && cell->getGoalAircraft() == INVALID_ID )
+					cell->friend_dropInfo();
+			}
+		}
+	}
+	for( size_t i = 0; i < held.size(); ++i )
+	{
+		PathfindCell *cell = resumeCell( held[i].first, held[i].second.x, held[i].second.y );
+		if( cell != nullptr )
+			cell->friend_holdInfo( held[i].second );
+	}
+
+	for( size_t i = 0; i < units.size(); ++i )
+	{
+		const ResumeUnit &u = units[i];
+		Object *obj = TheGameLogic->findObjectByID( u.id );
+		AIUpdateInterface *ai = obj != nullptr ? obj->getAIUpdateInterface() : nullptr;
+		if( ai == nullptr )
+			continue;
+		ai->setPathfindGoalCell( u.goalCell );
+		ai->setCurPathfindCell( u.curCell );
+		if( u.destinationLayer >= LAYER_GROUND && u.destinationLayer <= LAYER_LAST )
+			obj->setDestinationLayer( (PathfindLayerEnum)u.destinationLayer );
+	}
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12, the test) hashes of the pathfinder's state that no save keeps (see AIPathfind.h) */
+//-----------------------------------------------------------------------------
+void Pathfinder::friend_testHashes( UnsignedInt *marks, UnsignedInt *zones, UnsignedInt *schedule, UnsignedInt *passable, UnsignedInt *cells,
+	std::string *dump )
+{
+	UnsignedInt hm = 0, hz = 0, hc = 0;
+	for( Int layer = LAYER_GROUND; layer <= LAYER_LAST; ++layer )
+	{
+		for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+		{
+			for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+			{
+				PathfindCell *cell = resumeCell( layer, i, j );
+				if( cell == nullptr )
+					continue;
+				const ObjectID obstacle = cell->getObstacleID();
+				const UnsignedInt kind = (UnsignedInt)cell->getType() | ( cell->getPinched() ? 16u : 0u )
+					| ( obstacle != INVALID_ID && cell->isObstacleFence() ? 32u : 0u ) | ( obstacle != INVALID_ID && cell->isObstacleTransparent() ? 64u : 0u )
+					| ( (UnsignedInt)cell->getConnectLayer() << 8 ) | ( (UnsignedInt)cell->getLayer() << 12 );
+				hc = testHashMix( hc, kind );
+				hc = testHashMix( hc, obstacle );
+				const UnsignedInt flags = (UnsignedInt)cell->getFlags() | ( cell->isAircraftGoal() ? 16u : 0u );
+				if( cell->hasInfo() )
+					hm = testHashMix( hm, 0x80000000u ^ ( (UnsignedInt)layer << 24 ) ^ ( (UnsignedInt)i << 12 ) ^ (UnsignedInt)j );
+				if( dump != nullptr && ( kind != 0 || obstacle != INVALID_ID || flags != 0 || cell->getGoalUnit() != INVALID_ID
+					|| cell->getPosUnit() != INVALID_ID || cell->getGoalAircraft() != INVALID_ID ) )
+				{
+					char line[160];
+					snprintf( line, sizeof( line ), "%d %d %d: kind %X obstacle %u flags %X goal %u pos %u aircraft %u zone %u\n", layer, i, j,
+						kind, (unsigned)obstacle, flags, (unsigned)cell->getGoalUnit(), (unsigned)cell->getPosUnit(),
+						(unsigned)cell->getGoalAircraft(), (unsigned)cell->getZone() );
+					*dump += line;
+				}
+				if( flags != 0 || cell->getGoalUnit() != INVALID_ID || cell->getPosUnit() != INVALID_ID || cell->getGoalAircraft() != INVALID_ID )
+				{
+					hm = testHashMix( hm, ( (UnsignedInt)layer << 24 ) ^ ( (UnsignedInt)i << 12 ) ^ (UnsignedInt)j );
+					hm = testHashMix( hm, flags );
+					hm = testHashMix( hm, cell->getGoalUnit() );
+					hm = testHashMix( hm, cell->getPosUnit() );
+					hm = testHashMix( hm, cell->getGoalAircraft() );
+				}
+				hz = testHashMix( hz, cell->getZone() );
+			}
+		}
+	}
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+	{
+		AIUpdateInterface *ai = obj->getAIUpdateInterface();
+		if( ai == nullptr )
+			continue;
+		hm = testHashMix( hm, obj->getID() );
+		hm = testHashMix( hm, ( (UnsignedInt)ai->getPathfindGoalCell()->x << 16 ) ^ (UnsignedInt)ai->getPathfindGoalCell()->y );
+		hm = testHashMix( hm, ( (UnsignedInt)ai->getCurPathfindCell()->x << 16 ) ^ (UnsignedInt)ai->getCurPathfindCell()->y );
+		hm = testHashMix( hm, (UnsignedInt)obj->getDestinationLayer() );
+	}
+	UnsignedInt tables = 0;
+	m_zoneManager.friend_testHashes( &tables, passable );
+	*marks = hm;
+	*zones = testHashMix( hz, tables );
+	*schedule = m_zoneManager.friend_getNextFrameToCalculateZones();
+	*cells = hc;
 }

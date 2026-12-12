@@ -830,17 +830,26 @@ void StateMachine::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt(&m_defaultStateID);
 	StateID curStateID = getCurrentStateID();
 	xfer->xferUnsignedInt(&curStateID);
-	if (xfer->getXferMode() == XFER_LOAD)	{
-		// We are going to jump into the current state.	We don't call onEnter or onExit, because the
-		// state was already active when we saved.
-		m_currentState = internalGetState( curStateID );
-	}
 
-	Bool snapshotAllStates = false;
+	// Tiberium Project @feature (15.12) a full save (Xfer::versionFor) keeps every state, not the current one alone: a state
+	// keeps what it last held (a timer, a target, a mark) into its next turn, and a loaded game's had what it was made with.
+	// The save says which it is, so any game reads either
+	Bool snapshotAllStates = !xfer->writesRetailForm();
 #ifdef RTS_DEBUG
 	//snapshotAllStates = true;
 #endif
 	xfer->xferBool(&snapshotAllStates);
+
+	if (xfer->getXferMode() == XFER_LOAD)	{
+		// We are going to jump into the current state.	We don't call onEnter or onExit, because the
+		// state was already active when we saved.
+		// (Tiberium Project @bugfix (15.12) a machine a full save has in no state, never yet set going, stays in none: it was
+		// put in its default state. A save of the current state alone puts one in its default state as it writes it)
+		if (snapshotAllStates && curStateID == INVALID_STATE_ID)
+			m_currentState = nullptr;
+		else
+			m_currentState = internalGetState( curStateID );
+	}
 	if (snapshotAllStates) {
 		std::map<StateID, State *>::iterator i;
 		// count all states in the mapping

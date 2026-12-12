@@ -93,6 +93,22 @@ public:
 	static void setLogOnly();	///< Tiberium Project: -testLog, the log alone in a game played by hand
 	static void setRunId( const char *id );	///< Tiberium Project @feature (15.13) -testRunId ID: written as the run starts, reaches its game and ends, so a log is known to be this run's
 	static void setLogFile( const char *path );	///< Tiberium Project @feature (15.13) -testLogFile PATH: the log written there, not to TiberiumTest.log in the user data folder
+	/// Tiberium Project @feature (15.12) -testStateCRC FROM TO: at the start of each logic frame from FROM to TO, the CRC of each
+	/// logic block of a save's data (as the save writes it), of the logic's random seeds, the draws of the frame before and the
+	/// logic CRC (the network's)
+	static void setStateCRC( Int from, Int to );
+	/// Tiberium Project @feature (15.12) -testStateObjects FRAME: at the start of that logic frame, each object's save data CRC and
+	/// each of its modules'
+	static void setStateObjects( Int frame );
+	/// Tiberium Project @feature (15.12) -testRandomTrace FROM TO: each logic random number drawn in those logic frames, where
+	static void setRandomTrace( Int from, Int to );
+	/// Tiberium Project @feature (15.12) -testStateDump FRAME FILE: at the start of that logic frame, the save data's logic blocks
+	/// written to FILE value by value (each value's snapshots, the place in the code that wrote it, its size and bytes)
+	static void setStateDump( Int frame, const char *file );
+	/// Tiberium Project @feature (15.12) -testStateEvery N: -testStateCRC's save data blocks every N frames (its random numbers and
+	/// logic CRCs every frame)
+	static void setStateEvery( Int frames );
+	static void noteLogicDraw( const char *file, Int line );	///< (RandomValue.cpp) a logic random number drawn
 	static void setMenu( const char *layout );	///< a shell screen (a .wnd) pushed at frame 60, before a game
 
 	/// True when any test option was given

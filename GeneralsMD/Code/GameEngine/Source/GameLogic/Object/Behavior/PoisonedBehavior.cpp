@@ -218,11 +218,8 @@ void PoisonedBehavior::xfer( Xfer *xfer )
 {
 
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 2;
-#else
-	const XferVersion currentVersion = 3;
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	const XferVersion currentVersion = xfer->versionFor( 2, 3 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

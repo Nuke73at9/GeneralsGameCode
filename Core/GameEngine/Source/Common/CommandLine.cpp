@@ -1034,6 +1034,42 @@ Int parseTestCRC(char *args[], int num)
 	return 2;
 }
 
+// Tiberium Project @feature (15.12, the test) the save data's CRCs and the logic's random draws, frame by frame
+Int parseTestStateCRC(char *args[], int num)
+{
+	if (num > 2)
+		TiberiumTest::setStateCRC(atoi(args[1]), atoi(args[2]));
+	return 3;
+}
+
+Int parseTestStateObjects(char *args[], int num)
+{
+	if (num > 1)
+		TiberiumTest::setStateObjects(atoi(args[1]));
+	return 2;
+}
+
+Int parseTestRandomTrace(char *args[], int num)
+{
+	if (num > 2)
+		TiberiumTest::setRandomTrace(atoi(args[1]), atoi(args[2]));
+	return 3;
+}
+
+Int parseTestStateEvery(char *args[], int num)
+{
+	if (num > 1)
+		TiberiumTest::setStateEvery(atoi(args[1]));
+	return 2;
+}
+
+Int parseTestStateDump(char *args[], int num)
+{
+	if (num > 2)
+		TiberiumTest::setStateDump(atoi(args[1]), args[2]);
+	return 3;
+}
+
 Int parseTestQuit(char *args[], int num)
 {
 	if (num > 1)
@@ -1480,6 +1516,11 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-testReveal", parseTestReveal },
 	{ "-testNoDraw", parseTestNoDraw },
 	{ "-testCRC", parseTestCRC },
+	{ "-testStateCRC", parseTestStateCRC },	// Tiberium Project (15.12)
+	{ "-testStateObjects", parseTestStateObjects },
+	{ "-testRandomTrace", parseTestRandomTrace },
+	{ "-testStateDump", parseTestStateDump },
+	{ "-testStateEvery", parseTestStateEvery },
 	{ "-testQuit", parseTestQuit },
 	{ "-testLog", parseTestLog },	// Tiberium Project
 	{ "-testRunId", parseTestRunId },	// Tiberium Project

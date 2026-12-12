@@ -1158,11 +1158,8 @@ void SpawnBehavior::xfer( Xfer *xfer )
 	AsciiString name;
 
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	XferVersion currentVersion = 2;
-#else
-	XferVersion currentVersion = 3;
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	XferVersion currentVersion = xfer->versionFor( 2, 3 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

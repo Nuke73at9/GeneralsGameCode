@@ -191,6 +191,8 @@ public:
 	void getSaveGameInfoFromFile( AsciiString filename, SaveGameInfo *saveGameInfo );		///< get save game info from file
 
 	void friend_xferSaveDataForCRC( Xfer *xfer, SnapshotType which );		///< This should only be called to DeepCRC sanity checking
+	/// Tiberium Project @feature (15.12, the test) the blocks of a kind of save data, by name, in the order they are written
+	void getSnapshotBlocks( SnapshotType which, std::vector< std::pair< AsciiString, Snapshot * > > &out );
 
 	Bool isInLoadGame() { return m_isInLoadGame; } // Brutal hack to allow bone pos validation while loading games
 

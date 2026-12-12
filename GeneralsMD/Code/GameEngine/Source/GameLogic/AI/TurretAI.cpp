@@ -156,11 +156,8 @@ void TurretStateMachine::crc( Xfer *xfer )
 void TurretStateMachine::xfer( Xfer *xfer )
 {
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	XferVersion currentVersion = 1;
-#else
-	XferVersion currentVersion = 2;
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	XferVersion currentVersion = xfer->versionFor( 1, 2 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

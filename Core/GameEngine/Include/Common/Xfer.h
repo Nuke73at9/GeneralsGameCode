@@ -122,6 +122,16 @@ public:
 	virtual XferMode getXferMode() { return m_xferMode; }
 	AsciiString getIdentifier() { return m_identifier; }
 
+	/// Tiberium Project @feature (15.12) the version a snapshot writes: the retail game's while saves keep its form
+	/// (RETAIL_COMPATIBLE_XFER_SAVE: Zero Hour 1.04 and Generals 1.08 load them), the newest once full saves are asked for
+	/// (setFullSaves: TiberiumGameData ExactSaves), which keeps all a loaded game needs to go on as the saved game would have;
+	/// a CRC keeps the retail one. Loading takes the newest, so a save of either form loads
+	XferVersion versionFor( XferVersion retailVersion, XferVersion fullVersion );
+	/// Tiberium Project @feature (15.12) TRUE while this writes a save (or a CRC) in the retail game's form
+	Bool writesRetailForm();
+	static void setFullSaves( Bool full );		///< Tiberium Project @feature (15.12) full saves asked for (ExactSaves)
+	static Bool isFullSaves();								///< Tiberium Project @feature (15.12)
+
 	// xfer management
 	virtual void setOptions( UnsignedInt options ) { BitSet( m_options, options ); }
 	virtual void clearOptions( UnsignedInt options ) { BitClear( m_options, options ); }

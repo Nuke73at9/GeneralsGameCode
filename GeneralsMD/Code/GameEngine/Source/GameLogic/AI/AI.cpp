@@ -324,6 +324,9 @@ AI::AI()
 	m_aiData = NEW TAiData;
 	m_pathfinder = NEW Pathfinder;
 	m_nextFormationID = NO_FORMATION_ID;
+	m_resumeNextGroupID = 0;	// Tiberium Project (15.12)
+	m_resumeNextFormationID = NO_FORMATION_ID;
+	m_resumeGroupsLoaded = FALSE;
 }
 
 /**
@@ -391,6 +394,8 @@ void AI::update()
  */
 AI::~AI()
 {
+	resumeGroupsPostProcess( FALSE );	// Tiberium Project (15.12) a resume block's groups never put back
+
 	delete m_pathfinder;
 	m_pathfinder = nullptr;
 
@@ -1624,6 +1629,130 @@ void AI::xfer( Xfer *xfer )
 void AI::loadPostProcess()
 {
 
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the AI's part of a save's resume block (see AI.h)
+	* Version Info:
+	* 1: Initial version: the next group and formation ids; each group (with members) in the list's order: its id, members in
+	*    order, speed, whether it is to be worked out again, its ground path */
+//-----------------------------------------------------------------------------
+void AI::xferResumeGroups( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		resumeGroupsPostProcess( FALSE );	// (a load that never finished: its groups go)
+		xfer->xferUnsignedInt( &m_resumeNextGroupID );
+		xfer->xferInt( &m_resumeNextFormationID );
+		UnsignedShort count = 0;
+		xfer->xferUnsignedShort( &count );
+		m_resumeGroups.resize( count );
+		for( UnsignedShort i = 0; i < count; ++i )
+		{
+			ResumeGroup &g = m_resumeGroups[i];
+			g.groundPath = nullptr;
+			xfer->xferUnsignedInt( &g.id );
+			UnsignedShort members = 0;
+			xfer->xferUnsignedShort( &members );
+			g.members.resize( members, INVALID_ID );
+			for( UnsignedShort m = 0; m < members; ++m )
+				xfer->xferObjectID( &g.members[m] );
+			xfer->xferReal( &g.speed );
+			xfer->xferBool( &g.dirty );
+			Bool hasPath = FALSE;
+			xfer->xferBool( &hasPath );
+			if( hasPath )
+			{
+				g.groundPath = newInstance( Path );
+				xfer->xferSnapshot( g.groundPath );
+			}
+		}
+		m_resumeGroupsLoaded = TRUE;
+		return;
+	}
+
+	UnsignedInt nextGroupID = m_nextGroupID;
+	xfer->xferUnsignedInt( &nextGroupID );
+	Int nextFormationID = (Int)m_nextFormationID;
+	xfer->xferInt( &nextFormationID );
+	// (a group without members is only a function's for the moment: none is kept between frames)
+	UnsignedShort count = 0;
+	for( std::list< AIGroup * >::iterator it = m_groupList.begin(); it != m_groupList.end(); ++it )
+		if( *it != nullptr && !(*it)->getAllIDs().empty() )
+			++count;
+	xfer->xferUnsignedShort( &count );
+	for( std::list< AIGroup * >::iterator it = m_groupList.begin(); it != m_groupList.end(); ++it )
+	{
+		AIGroup *group = *it;
+		if( group == nullptr )
+			continue;
+		const VecObjectID &ids = group->getAllIDs();
+		if( ids.empty() )
+			continue;
+		UnsignedInt id = group->m_id;
+		xfer->xferUnsignedInt( &id );
+		UnsignedShort members = (UnsignedShort)ids.size();
+		xfer->xferUnsignedShort( &members );
+		for( UnsignedShort m = 0; m < members; ++m )
+		{
+			ObjectID member = ids[m];
+			xfer->xferObjectID( &member );
+		}
+		Real speed = group->m_speed;
+		xfer->xferReal( &speed );
+		Bool dirty = group->m_dirty;
+		xfer->xferBool( &dirty );
+		Bool hasPath = group->m_groundPath != nullptr;
+		xfer->xferBool( &hasPath );
+		if( hasPath )
+			xfer->xferSnapshot( group->m_groundPath );
+	}
+}
+
+//-----------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the resume block's groups put back (putBack: TiberiumGameData ExactSaves), after every
+	* other block is loaded: each group made again in the saved order with its id, its members joining it in their order */
+//-----------------------------------------------------------------------------
+void AI::resumeGroupsPostProcess( Bool putBack )
+{
+	std::vector< ResumeGroup > groups;
+	groups.swap( m_resumeGroups );
+	const Bool loaded = m_resumeGroupsLoaded;
+	m_resumeGroupsLoaded = FALSE;
+	if( putBack && loaded )
+	{
+		for( size_t i = 0; i < groups.size(); ++i )
+		{
+			ResumeGroup &saved = groups[i];
+			AIGroupPtr group = createGroup();
+			group->m_id = saved.id;
+			for( size_t m = 0; m < saved.members.size(); ++m )
+			{
+				Object *obj = TheGameLogic->findObjectByID( saved.members[m] );
+				if( obj != nullptr )
+					group->add( obj );
+			}
+			group->m_speed = saved.speed;
+			group->m_dirty = saved.dirty;
+			deleteInstance( group->m_groundPath );
+			group->m_groundPath = saved.groundPath;
+			saved.groundPath = nullptr;
+		}
+		// the saved game's next ids, not below one past the highest in use
+		UnsignedInt nextGroupID = m_resumeNextGroupID;
+		for( std::list< AIGroup * >::iterator it = m_groupList.begin(); it != m_groupList.end(); ++it )
+			if( *it != nullptr && (*it)->getID() > nextGroupID )
+				nextGroupID = (*it)->getID();
+		m_nextGroupID = nextGroupID;
+		if( m_resumeNextFormationID > (Int)m_nextFormationID )
+			m_nextFormationID = (FormationID)m_resumeNextFormationID;
+	}
+	for( size_t i = 0; i < groups.size(); ++i )
+		deleteInstance( groups[i].groundPath );
 }
 
 

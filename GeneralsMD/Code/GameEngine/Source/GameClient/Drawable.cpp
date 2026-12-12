@@ -5812,10 +5812,9 @@ void Drawable::xfer( Xfer *xfer )
 	// version
 #if RETAIL_COMPATIBLE_XFER_SAVE && RTS_GENERALS
 	const XferVersion currentVersion = 5;
-#elif RETAIL_COMPATIBLE_XFER_SAVE
-	const XferVersion currentVersion = 7;
 #else
-	const XferVersion currentVersion = 9;
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	const XferVersion currentVersion = xfer->versionFor( 7, 9 );
 #endif
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -6545,11 +6544,8 @@ void TintEnvelope::xfer( Xfer *xfer )
 {
 
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	XferVersion currentVersion = 1;
-#else
-	XferVersion currentVersion = 2;
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	XferVersion currentVersion = xfer->versionFor( 1, 2 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

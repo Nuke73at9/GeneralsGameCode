@@ -32,5 +32,13 @@ extern void InitRandom();
 extern void InitRandom( UnsignedInt seed );
 extern UnsignedInt GetGameLogicRandomSeed();   ///< Get the seed (used for replays)
 extern UnsignedInt GetGameLogicRandomSeedCRC();///< Get the seed (used for CRCs)
+extern UnsignedInt GetGameLogicRandomDraws();	///< Tiberium Project @feature (15.12, the test) the logic's random numbers drawn so far (not saved: a measure, not state)
+/// Tiberium Project @feature (15.12) the logic's random numbers as they stand, for a save (Zero Hour's saves never kept them: a
+/// loaded game drew others), and put back as a game loads (GameLogic's resume block, CHUNK_TiberiumResume)
+extern void GetGameLogicRandomState( UnsignedInt seeds[6], UnsignedInt *baseSeed );
+extern void SetGameLogicRandomState( const UnsignedInt seeds[6], UnsignedInt baseSeed );
+/// Tiberium Project @feature (15.12) the client's random numbers likewise (its looks: a stealthed unit's pulse is in the save)
+extern void GetGameClientRandomState( UnsignedInt seeds[6] );
+extern void SetGameClientRandomState( const UnsignedInt seeds[6] );
 
 //--------------------------------------------------------------------------------------------------------------

@@ -1388,11 +1388,8 @@ void Radar::xfer( Xfer *xfer )
 {
 
 	// version
-#if RETAIL_COMPATIBLE_XFER_SAVE
-	XferVersion currentVersion = 1;
-#else
-	XferVersion currentVersion = 3;	// Tiberium Project @feature 3: one value for each of MAX_PLAYER_COUNT players
-#endif
+	// Tiberium Project @feature (15.12) the retail game's version unless full saves are asked for (Xfer::versionFor)
+	XferVersion currentVersion = xfer->versionFor( 1, 3 );	// Tiberium Project @feature 3: one value for each of MAX_PLAYER_COUNT players
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 

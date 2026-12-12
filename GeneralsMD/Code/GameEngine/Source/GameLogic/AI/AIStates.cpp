@@ -1623,12 +1623,16 @@ void AIInternalMoveToState::crc( Xfer *xfer )
 }
 
 // ------------------------------------------------------------------------------------------------
-/** Xfer Method */
+/** Xfer Method
+	* Version Info:
+	* 1: Initial version
+	* 2: Tiberium Project @bugfix (15.12) whether one more path is to be worked out once this one is done (a full save only:
+	*    Xfer::versionFor): a loaded unit chasing its victim thought itself there and stopped to aim */
 // ------------------------------------------------------------------------------------------------
 void AIInternalMoveToState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 1;
+  const XferVersion currentVersion = xfer->versionFor( 1, 2 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -1640,6 +1644,8 @@ void AIInternalMoveToState::xfer( Xfer *xfer )
 	xfer->xferUnsignedInt(&m_pathTimestamp);
 	xfer->xferUnsignedInt(&m_blockedRepathTimestamp);
 	xfer->xferBool(&m_adjustDestinations);
+	if (version >= 2)
+		xfer->xferBool(&m_tryOneMoreRepath);
 }
 
 // ------------------------------------------------------------------------------------------------

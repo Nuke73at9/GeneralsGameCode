@@ -30,6 +30,7 @@
 // INCLUDES ///////////////////////////////////////////////////////////////////////////////////////
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
+#include "Common/GameState.h"	// Tiberium Project (15.12) a save being loaded
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/ResourceGatheringManager.h"
@@ -55,6 +56,12 @@ void SupplyWarehouseCreate::onCreate()
 {
 	// Warehouses are never Built.
 	if( ThePlayerList == nullptr )
+		return;
+
+	// Tiberium Project @bugfix (15.12) not while a save loads: the players' lists come back from the save (loaded before the
+	// objects), and an object loading has the id it was made with here, not its own (its save gives it that after), so each
+	// load put every warehouse in every list a second time under an id that was not its own
+	if( TheGameState != nullptr && TheGameState->isInLoadGame() )
 		return;
 
 	for( Int playerIndex = ThePlayerList->getPlayerCount() - 1; playerIndex >= 0; playerIndex-- )

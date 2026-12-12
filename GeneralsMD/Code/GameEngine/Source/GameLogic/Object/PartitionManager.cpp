@@ -1562,6 +1562,7 @@ PartitionData::PartitionData()
 	m_doneFlag = 0;
 	m_dirtyStatus = NOT_DIRTY;
 	m_lastCell = nullptr;
+	m_resumed = FALSE;	// Tiberium Project (15.12)
 	for (int i = 0; i < MAX_PLAYER_COUNT; ++i)
 	{
 		m_everSeenByPlayer[i] = false;
@@ -2162,8 +2163,13 @@ void PartitionData::updateCellsTouched()
 		// To not expose PartitionCells, he will think in terms of points.  He will
 		// unlook at a point and look at the new point.  We do the rounding and the
 		// changing into PartitionCells
-		obj->onPartitionCellChange();
-		m_lastCell = currentCell;
+		// Tiberium Project @feature (15.12) not for an object a resume block put back (the load's update): its cell is the saved
+		// game's, and the change is seen in the first frame, as the saved game would have seen it
+		if( !m_resumed )
+		{
+			obj->onPartitionCellChange();
+			m_lastCell = currentCell;
+		}
 	}
 
 	// if we have moved, our shroudedness status might be different for all players,
@@ -2636,6 +2642,7 @@ PartitionManager::PartitionManager()
 	m_worldExtents.hi.zero();
 	m_dirtyModules = nullptr;
 	m_updatedSinceLastReset = false;
+	m_resumeUpdate = FALSE;	// Tiberium Project (15.12)
 #ifdef FASTER_GCO
 	m_maxGcoRadius = 0;
 #endif
@@ -2810,6 +2817,11 @@ void PartitionManager::update()
 			m_updatedSinceLastReset = true;
 		}
 
+		// Tiberium Project @feature (15.12) the load's update after a resume block was put back: cells only, no collisions, no
+		// shroud undone (see xferResume); then the saved game's waiting objects wait again
+		const Bool resumeUpdate = m_resumeUpdate;
+		m_resumeUpdate = FALSE;
+
 		PartitionContactList ctList;
 		TheContactList = &ctList;
 		while (m_dirtyModules)
@@ -2836,7 +2848,7 @@ void PartitionManager::update()
 				dirty->friend_updateCellsTouched();
 			}
 
-			if (collideEm && !dirty->getObject()->isKindOf(KINDOF_IMMOBILE))
+			if (collideEm && !resumeUpdate && !dirty->getObject()->isKindOf(KINDOF_IMMOBILE))
 			{
 				dirty->addPossibleCollisions(&ctList);
 			}
@@ -2848,7 +2860,10 @@ void PartitionManager::update()
 #endif
 		TheContactList = nullptr;
 
-		processPendingUndoShroudRevealQueue();
+		if (resumeUpdate)
+			finishResume();	// Tiberium Project (15.12)
+		else
+			processPendingUndoShroudRevealQueue();
 	}
 
 #if defined(RTS_DEBUG)
@@ -4788,6 +4803,205 @@ void PartitionManager::xfer( Xfer *xfer )
 void PartitionManager::loadPostProcess()
 {
 
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) a save's resume block, the partition's part (see PartitionManager.h)
+	* Version Info:
+	* 1: Initial version: each object's last cell (or that it is out of the partition), value and threat; the objects waiting
+	*    to be updated; the threat and value maps */
+// ------------------------------------------------------------------------------------------------
+static void xferResumeSighting( Xfer *xfer, Coord3D *where, Real *howFar, PlayerMaskType *forWhom, UnsignedInt *data )
+{
+	xfer->xferCoord3D( where );
+	xfer->xferReal( howFar );
+	xfer->xferUser( forWhom, sizeof( PlayerMaskType ) );
+	xfer->xferUnsignedInt( data );
+}
+
+void PartitionManager::xferResume( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_resumeRecords.clear();
+		m_resumeDirty.clear();
+		UnsignedInt count = 0;
+		xfer->xferUnsignedInt( &count );
+		m_resumeRecords.resize( count );
+		for( UnsignedInt i = 0; i < count; ++i )
+		{
+			ResumeRecord &r = m_resumeRecords[i];
+			xfer->xferObjectID( &r.id );
+			xfer->xferInt( &r.cell );
+			xferResumeSighting( xfer, &r.value.where, &r.value.howFar, &r.value.forWhom, &r.value.data );
+			xferResumeSighting( xfer, &r.threat.where, &r.threat.howFar, &r.threat.forWhom, &r.threat.data );
+		}
+		UnsignedInt dirtyCount = 0;
+		xfer->xferUnsignedInt( &dirtyCount );
+		for( UnsignedInt i = 0; i < dirtyCount; ++i )
+		{
+			ObjectID id = INVALID_ID;
+			Int status = 0;
+			xfer->xferObjectID( &id );
+			xfer->xferInt( &status );
+			m_resumeDirty.push_back( std::make_pair( id, status ) );
+		}
+		m_resumeValues.clear();
+		UnsignedInt valueCount = 0;
+		xfer->xferUnsignedInt( &valueCount );
+		m_resumeValues.resize( valueCount );
+		for( UnsignedInt i = 0; i < valueCount; ++i )
+		{
+			ResumeCellValue &v = m_resumeValues[i];
+			xfer->xferInt( &v.cell );
+			xfer->xferInt( &v.player );
+			xfer->xferInt( &v.threat );
+			xfer->xferInt( &v.cash );
+		}
+		return;
+	}
+
+	// each object, in the logic's order: the cell the update last saw it in (-1: none; -2: the object is out of the partition,
+	// as a rider of a transport is) and the value and threat it adds (a rider's stay in the maps till it gets out)
+	UnsignedInt count = 0;
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+		++count;
+	xfer->xferUnsignedInt( &count );
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+	{
+		const PartitionData *pd = obj->friend_getPartitionData();
+		ObjectID id = obj->getID();
+		const PartitionCell *cell = pd != nullptr ? pd->friend_getLastCell() : nullptr;
+		Int index = pd == nullptr ? -2 : cell != nullptr ? (Int)( cell - m_cells ) : -1;
+		xfer->xferObjectID( &id );
+		xfer->xferInt( &index );
+		const SightingInfo *value = obj->friend_getPartitionLastValue();
+		const SightingInfo *threat = obj->friend_getPartitionLastThreat();
+		Coord3D where = value->m_where;
+		Real howFar = value->m_howFar;
+		PlayerMaskType forWhom = value->m_forWhom;
+		UnsignedInt data = value->m_data;
+		xferResumeSighting( xfer, &where, &howFar, &forWhom, &data );
+		where = threat->m_where;
+		howFar = threat->m_howFar;
+		forWhom = threat->m_forWhom;
+		data = threat->m_data;
+		xferResumeSighting( xfer, &where, &howFar, &forWhom, &data );
+	}
+
+	// the objects waiting to be updated, in the list's order (a ghost object's entry is the client's, left out)
+	UnsignedInt dirtyCount = 0;
+	for( PartitionData *pd = m_dirtyModules; pd != nullptr; pd = pd->friend_getNextDirty() )
+		if( pd->getObject() != nullptr )
+			++dirtyCount;
+	xfer->xferUnsignedInt( &dirtyCount );
+	for( PartitionData *pd = m_dirtyModules; pd != nullptr; pd = pd->friend_getNextDirty() )
+	{
+		if( pd->getObject() == nullptr )
+			continue;
+		ObjectID id = pd->getObject()->getID();
+		Int status = pd->friend_getDirtyStatus();
+		xfer->xferObjectID( &id );
+		xfer->xferInt( &status );
+	}
+
+	// the threat and value maps: each cell's, for each player, where either is not 0
+	const Int players = ThePlayerList != nullptr ? ThePlayerList->getPlayerCount() : 0;
+	UnsignedInt valueCount = 0;
+	for( Int i = 0; i < m_totalCellCount; ++i )
+		for( Int p = 0; p < players; ++p )
+			if( m_cells[i].friend_getThreatValue( p ) != 0 || m_cells[i].friend_getCashValue( p ) != 0 )
+				++valueCount;
+	xfer->xferUnsignedInt( &valueCount );
+	for( Int i = 0; i < m_totalCellCount; ++i )
+	{
+		for( Int p = 0; p < players; ++p )
+		{
+			Int threat = m_cells[i].friend_getThreatValue( p );
+			Int cash = m_cells[i].friend_getCashValue( p );
+			if( threat == 0 && cash == 0 )
+				continue;
+			Int cell = i;
+			Int player = p;
+			xfer->xferInt( &cell );
+			xfer->xferInt( &player );
+			xfer->xferInt( &threat );
+			xfer->xferInt( &cash );
+		}
+	}
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the resume block put back (putBack: TiberiumGameData ExactSaves), before the load's own
+	* update (GameState's, after every post process): each object's value and threat as saved, its last cell, and a mark that
+	* has the load's update leave its cell change to the first frame */
+// ------------------------------------------------------------------------------------------------
+void PartitionManager::resumePostProcess( Bool putBack )
+{
+	std::vector< ResumeRecord > records;
+	records.swap( m_resumeRecords );
+	std::vector< ResumeCellValue > values;
+	values.swap( m_resumeValues );
+	if( !putBack )
+	{
+		m_resumeDirty.clear();
+		return;
+	}
+	for( size_t i = 0; i < records.size(); ++i )
+	{
+		const ResumeRecord &r = records[i];
+		Object *obj = TheGameLogic->findObjectByID( r.id );
+		if( obj == nullptr || r.cell >= m_totalCellCount )
+			continue;
+		obj->friend_resumeValueOrThreat( 0, r.value.where, r.value.howFar, r.value.forWhom, r.value.data );
+		obj->friend_resumeValueOrThreat( 1, r.threat.where, r.threat.howFar, r.threat.forWhom, r.threat.data );
+		PartitionData *pd = obj->friend_getPartitionData();
+		if( pd == nullptr || r.cell < -1 )
+			continue;
+		pd->friend_setLastCell( r.cell >= 0 ? &m_cells[ r.cell ] : nullptr );
+		pd->friend_setResumed( TRUE );
+	}
+
+	// the maps as saved (what the load's objects added to them while loading goes)
+	for( Int i = 0; i < m_totalCellCount; ++i )
+		for( Int p = 0; p < MAX_PLAYER_COUNT; ++p )
+			m_cells[i].friend_setThreatAndCash( p, 0, 0 );
+	for( size_t i = 0; i < values.size(); ++i )
+	{
+		const ResumeCellValue &v = values[i];
+		if( v.cell < 0 || v.cell >= m_totalCellCount || v.player < 0 || v.player >= MAX_PLAYER_COUNT )
+			continue;
+		m_cells[ v.cell ].friend_setThreatAndCash( v.player, v.threat, v.cash );
+	}
+
+	m_resumeUpdate = TRUE;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the end of the load's update after a resume block: the marks off, and the objects the
+	* saved game had waiting to be updated waiting again, in its order and as it had them */
+// ------------------------------------------------------------------------------------------------
+void PartitionManager::finishResume()
+{
+	for( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+		if( obj->friend_getPartitionData() != nullptr )
+			obj->friend_getPartitionData()->friend_setResumed( FALSE );
+	std::vector< std::pair< ObjectID, Int > > waiting;
+	waiting.swap( m_resumeDirty );
+	// (each is put first: from the last saved to the first)
+	for( size_t i = waiting.size(); i-- > 0; )
+	{
+		Object *obj = TheGameLogic->findObjectByID( waiting[i].first );
+		PartitionData *pd = obj != nullptr ? obj->friend_getPartitionData() : nullptr;
+		if( pd == nullptr || isInListDirtyModules( pd ) )
+			continue;
+		pd->friend_setDirtyStatus( waiting[i].second );
+		prependToDirtyModules( pd );
+	}
 }
 
 //-----------------------------------------------------------------------------

@@ -426,6 +426,12 @@ public:
 	void friend_setPartitionData(PartitionData *pd) { m_partitionData = pd; }
 	PartitionData *friend_getPartitionData() const { return m_partitionData; }
 	const PartitionData *friend_getConstPartitionData() const { return m_partitionData; }
+
+	// Tiberium Project @feature (15.12) a save's resume block (PartitionManager::xferResume): the value and threat this adds to
+	// the partition's maps and where, which the save does not keep; put back as saved (which 0: value, 1: threat)
+	const SightingInfo *friend_getPartitionLastValue() const { return m_partitionLastValue; }
+	const SightingInfo *friend_getPartitionLastThreat() const { return m_partitionLastThreat; }
+	void friend_resumeValueOrThreat( Int which, const Coord3D &where, Real howFar, PlayerMaskType forWhom, UnsignedInt data );
 	Bool hasGhostObject() const; ///< This object has a ghost object. This does not imply that a ghost snapshot is taken or active.
 
 	void onPartitionCellChange();///< We have moved a 'significant' amount, so do maintenance that can be considered 'cell-based'

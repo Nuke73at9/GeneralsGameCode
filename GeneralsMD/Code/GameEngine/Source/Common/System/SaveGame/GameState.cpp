@@ -352,6 +352,9 @@ void GameState::init()
 	addSnapshotBlock( "CHUNK_ParticleSystem",					TheParticleSystemManager,	SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_TerrainVisual",					TheTerrainVisual,					SNAPSHOT_SAVELOAD );
 	addSnapshotBlock( "CHUNK_GhostObject",						TheGhostObjectManager,		SNAPSHOT_SAVELOAD );
+	// Tiberium Project @feature (15.12) what a loaded game needs to go on as the saved game would have (GameLogic.h): last,
+	// put back after every other block is loaded
+	addSnapshotBlock( "CHUNK_TiberiumResume",					GameLogic::getResumeSnapshot(),	SNAPSHOT_SAVELOAD );
 
 	// add all the snapshot objects to our list of data blocks for deep CRCs of logic
 	addSnapshotBlock( "CHUNK_TeamFactory",						TheTeamFactory,						SNAPSHOT_DEEPCRC_LOGICONLY );
@@ -1479,6 +1482,16 @@ void GameState::friend_xferSaveDataForCRC( Xfer *xfer, SnapshotType which )
 	gameInfo->pristineMapName.clear();
 
 	xferSaveData(xfer, which);
+}
+
+// ------------------------------------------------------------------------------------------------
+void GameState::getSnapshotBlocks( SnapshotType which, std::vector< std::pair< AsciiString, Snapshot * > > &out )
+{
+	out.clear();
+	if( which < 0 || which >= SNAPSHOT_MAX )
+		return;
+	for( SnapshotBlockListIterator it = m_snapshotBlockList[which].begin(); it != m_snapshotBlockList[which].end(); ++it )
+		out.push_back( std::make_pair( it->blockName, it->snapshot ) );
 }
 
 // ------------------------------------------------------------------------------------------------

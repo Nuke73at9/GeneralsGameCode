@@ -285,6 +285,12 @@ public:
 	/// used (Zero Hour's rule slows it as much for a player who makes none and uses none: a base before its first power
 	/// plant, and all game long C&C4's crawler classes, which build none)
 	Bool m_lowEnergyPenaltyNeedsUse;
+	/// Tiberium Project @feature (15.12) ExactSaves: a loaded game goes on as the saved game would have. Saves are written full
+	/// (every snapshot's newest version, Xfer::versionFor: not loadable by the retail game) and the resume block (the logic's
+	/// random numbers, the next object id, the updates' order: GameLogic::getResumeSnapshot) is put back as a game loads.
+	/// Without it saves keep the retail game's form and a loaded game goes on its own way, as Zero Hour's does
+	Bool m_exactSaves;
+	static void parseExactSaves( INI *ini, void *instance, void *store, const void *userData );
 	// Tiberium Project @feature C&C4's zones (TiberiumZones.h): their sizes and the expansion zones' node
 	Real m_zoneHomeRadius;					///< how far a start zone reaches from its start
 	Real m_zoneExpansionRadius;			///< how far an expansion zone reaches from its middle

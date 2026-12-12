@@ -173,6 +173,7 @@ TeamFactory::TeamFactory()
 
 	m_uniqueTeamPrototypeID = TEAM_PROTOTYPE_ID_INVALID;
 	m_uniqueTeamID = TEAM_ID_INVALID;
+	m_xferUniqueTeamID = TEAM_ID_INVALID;
 
 }
 
@@ -193,6 +194,7 @@ void TeamFactory::reset()
 {
 	m_uniqueTeamPrototypeID = TEAM_PROTOTYPE_ID_INVALID;
 	m_uniqueTeamID = TEAM_ID_INVALID;
+	m_xferUniqueTeamID = TEAM_ID_INVALID;
 	clear();
 }
 
@@ -449,6 +451,8 @@ void TeamFactory::xfer( Xfer *xfer )
 
 	// unique team ID counter
 	xfer->xferUser( &m_uniqueTeamID, sizeof( TeamID ) );
+	if( xfer->getXferMode() == XFER_LOAD )
+		m_xferUniqueTeamID = m_uniqueTeamID;	// Tiberium Project @bugfix (15.12) kept for loadPostProcess
 
 	// how many team prototypes of data do we have to write
 	UnsignedShort prototypeCount = m_prototypes.size();
@@ -590,6 +594,13 @@ void TeamFactory::loadPostProcess()
 		}
 
 	}
+
+	// Tiberium Project @bugfix (15.12) the counter as it was saved: it is the last id given out, not one past the highest a team
+	// still has, so the teams made after a load took ids one higher than the game that went on gave them. Not below the
+	// highest in use (a save out of step keeps the rule above)
+	if( m_xferUniqueTeamID != TEAM_ID_INVALID && m_xferUniqueTeamID + 1 >= m_uniqueTeamID )
+		m_uniqueTeamID = m_xferUniqueTeamID;
+	m_xferUniqueTeamID = TEAM_ID_INVALID;
 
 /*
 // SAVE_LOAD_DEBUG
@@ -1322,6 +1333,7 @@ Team::Team(TeamPrototype *proto, TeamID id ) :
   m_id( id ),
 	m_proto(proto),
 	m_enteredOrExited(false),
+	m_xferEnteredOrExited(false),
 	m_active(false),
 	m_seeEnemy(false),
 	m_prevSeeEnemy(false),
@@ -2654,6 +2666,7 @@ void Team::xfer( Xfer *xfer )
 
 	// entered or exited
 	xfer->xferBool( &m_enteredOrExited );
+	m_xferEnteredOrExited = m_enteredOrExited;	// Tiberium Project @bugfix (15.12) put back after the load (loadPostProcess)
 
 	// active status
 	xfer->xferBool( &m_active );
@@ -2757,6 +2770,23 @@ void Team::loadPostProcess()
 
 	// since we prepended the object member pointers, reverse that list so it's just like before
 //	reverse_TeamMemberList();
+
+	//
+	// Tiberium Project @bugfix (15.12) the members in the order they were saved: each object put itself first on its team as
+	// it loaded, in the objects' order, so a team's members came back in another order (the reverse above, left off, could
+	// not mend that). The team's orders, scripts and AI go through its members in this order. Each is put first, from the
+	// last saved to the first
+	//
+	std::list< ObjectID >::const_reverse_iterator rit;
+	for( rit = m_xferMemberIDList.rbegin(); rit != m_xferMemberIDList.rend(); ++rit )
+	{
+		obj = TheGameLogic->findObjectByID( *rit );
+		removeFrom_TeamMemberList( obj );
+		prependTo_TeamMemberList( obj );
+	}
+
+	// Tiberium Project @bugfix (15.12) the members' moves into trigger areas as they were placed in the load set the flag
+	m_enteredOrExited = m_xferEnteredOrExited;
 
 	// we're done with the xfer list now
 	m_xferMemberIDList.clear();

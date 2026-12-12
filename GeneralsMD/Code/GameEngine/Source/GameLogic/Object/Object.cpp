@@ -800,7 +800,10 @@ void Object::friend_setContainedBy(Object* containedBy)
 	m_containedBy = containedBy;
 
 #if !RETAIL_COMPATIBLE_CRC
-	m_containedByFrame = containedBy ? TheGameLogic->getFrame() : 0;
+	// Tiberium Project @bugfix (15.12) a loaded container puts its riders back (OpenContain::loadPostProcess): each keeps the
+	// frame it got in, as saved (it was made the load's frame)
+	if (TheGameState == nullptr || !TheGameState->isInLoadGame())
+		m_containedByFrame = containedBy ? TheGameLogic->getFrame() : 0;
 #endif
 }
 
@@ -5617,9 +5620,28 @@ void Object::onPartitionCellChange()
 //-------------------------------------------------------------------------------------------------
 void Object::handlePartitionCellMaintenance()
 {
-	handleShroud();
+	// Tiberium Project @bugfix (15.12) while a save loads, an object that has its saved look (or shroud) keeps it: the cells'
+	// lookers come back from the save with it, so a look made again counted the object's lookers twice till the old look was let
+	// go, and moved the look from where the saved game had it
+	const Bool keepSavedLook = TheGameState != nullptr && TheGameState->isInLoadGame()
+		&& ( !m_partitionLastLook->isInvalid() || !m_partitionRevealAllLastLook->isInvalid() || !m_partitionLastShroud->isInvalid() );
+	if( !keepSavedLook )
+		handleShroud();
 	handleValueMap();
 	handleThreatMap();
+}
+
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the value or threat this adds to the partition's maps as a save's resume block holds it
+	* (the maps themselves are put back with it, as saved) */
+//-------------------------------------------------------------------------------------------------
+void Object::friend_resumeValueOrThreat( Int which, const Coord3D &where, Real howFar, PlayerMaskType forWhom, UnsignedInt data )
+{
+	SightingInfo *info = which == 0 ? m_partitionLastValue : m_partitionLastThreat;
+	info->m_where = where;
+	info->m_howFar = howFar;
+	info->m_forWhom = forWhom;
+	info->m_data = data;
 }
 
 //-------------------------------------------------------------------------------------------------

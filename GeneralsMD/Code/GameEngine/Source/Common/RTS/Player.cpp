@@ -3568,6 +3568,12 @@ static void doPowerDisable( Object *obj, void *userData )
 //-------------------------------------------------------------------------------------------------
 void Player::onPowerBrownOutChange( Bool brownOut )
 {
+	// Tiberium Project @bugfix (15.12) while a save loads, each object joins the neutral team and then its own, a power
+	// change each time: the radar's state and the objects' underpowered marks are the save's (a loaded game had the last
+	// such change's, the neutral player's radar off and its powered objects underpowered when the map's own never were)
+	if( TheGameState != nullptr && TheGameState->isInLoadGame() )
+		return;
+
 	// Everything that changes due to Player's power supply goes in here.
 	if( brownOut )
 		disableRadar();
@@ -4363,7 +4369,7 @@ void Player::xfer( Xfer *xfer )
 {
 
 	// version
-	const XferVersion currentVersion = 13;	// Tiberium Project @feature 9: 32 players (attacked by); 10: C&C4's support meter; 11: radar jammed; 12: death shares; 13: command point cap
+	const XferVersion currentVersion = 14;	// Tiberium Project @feature 9: 32 players (attacked by); 10: C&C4's support meter; 11: radar jammed; 12: death shares; 13: command point cap; 14: retaliation (15.12)
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4410,6 +4416,7 @@ void Player::xfer( Xfer *xfer )
 	else
 	{
 		const UpgradeTemplate *upgradeTemplate;
+		std::vector< Upgrade * > loadedOrder;	// Tiberium Project (15.12)
 
 		for( UnsignedShort i = 0; i < upgradeCount; ++i )
 		{
@@ -4431,10 +4438,29 @@ void Player::xfer( Xfer *xfer )
 
 			// add upgrade to player, the status is invalid, but that's OK cause we're about to xfer it
 			upgrade = addUpgrade( upgradeTemplate, UPGRADE_STATUS_INVALID );
+			loadedOrder.push_back( upgrade );
 
 			// xfer upgrade data
 			xfer->xferSnapshot( upgrade );
 
+		}
+
+		// Tiberium Project @bugfix (15.12) the list in the saved order: each upgrade read was put first, which turned it
+		// around (and a game iterates it, as when a new object takes its player's upgrades)
+		for( size_t i = loadedOrder.size(); i-- > 0; )
+		{
+			Upgrade *u = loadedOrder[i];
+			if( u == m_upgradeList )
+				continue;
+			if( u->friend_getPrev() )
+				u->friend_getPrev()->friend_setNext( u->friend_getNext() );
+			if( u->friend_getNext() )
+				u->friend_getNext()->friend_setPrev( u->friend_getPrev() );
+			u->friend_setPrev( nullptr );
+			u->friend_setNext( m_upgradeList );
+			if( m_upgradeList )
+				m_upgradeList->friend_setPrev( u );
+			m_upgradeList = u;
 		}
 
 	}
@@ -4954,6 +4980,12 @@ void Player::xfer( Xfer *xfer )
 		xfer->xferInt( &m_commandPointCap );
 	else
 		m_commandPointCap = 0;
+
+	// Tiberium Project @bugfix (15.12) 14: whether the player's units strike back (the client's choice, put in the logic by a
+	// message): a loaded game had it off till the player's next second, and the message that put it back made an AI group,
+	// so the groups made after had other ids
+	if( version >= 14 )
+		xfer->xferBool( &m_logicalRetaliationModeEnabled );
 
 }
 

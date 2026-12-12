@@ -32,6 +32,7 @@
 #include "Common/crc.h"
 #include "Common/Debug.h"
 #include "GameLogic/GameLogic.h"
+#include "Common/TiberiumTest.h"	// Tiberium Project (15.12, the test) each draw named
 
 #undef DEBUG_RANDOM_AUDIO
 #undef DEBUG_RANDOM_CLIENT
@@ -62,6 +63,42 @@ static UnsignedInt theGameLogicSeed[6] =
 };
 
 static UnsignedInt theGameLogicBaseSeed = 0;
+
+// Tiberium Project @feature (15.12, the test) the logic's draws counted, and each one named while the harness traces them
+static UnsignedInt theGameLogicDraws = 0;
+
+UnsignedInt GetGameLogicRandomDraws()
+{
+	return theGameLogicDraws;
+}
+
+// Tiberium Project @feature (15.12) the logic's random numbers as they stand, and put back (a loaded game's)
+void GetGameLogicRandomState( UnsignedInt seeds[6], UnsignedInt *baseSeed )
+{
+	for( Int i = 0; i < 6; ++i )
+		seeds[i] = theGameLogicSeed[i];
+	if( baseSeed != nullptr )
+		*baseSeed = theGameLogicBaseSeed;
+}
+
+void SetGameLogicRandomState( const UnsignedInt seeds[6], UnsignedInt baseSeed )
+{
+	for( Int i = 0; i < 6; ++i )
+		theGameLogicSeed[i] = seeds[i];
+	theGameLogicBaseSeed = baseSeed;
+}
+
+void GetGameClientRandomState( UnsignedInt seeds[6] )
+{
+	for( Int i = 0; i < 6; ++i )
+		seeds[i] = theGameClientSeed[i];
+}
+
+void SetGameClientRandomState( const UnsignedInt seeds[6] )
+{
+	for( Int i = 0; i < 6; ++i )
+		theGameClientSeed[i] = seeds[i];
+}
 
 UnsignedInt GetGameLogicRandomSeed()
 {
@@ -278,6 +315,8 @@ Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 #endif
 
 	const Int rval = ((Int)(randomValue(theGameLogicSeed) % delta)) + lo;
+	++theGameLogicDraws;
+	TiberiumTest::noteLogicDraw( file, line );
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValue = %d (%d - %d), %s line %d",
@@ -305,6 +344,8 @@ Real GetGameLogicRandomValueReal( Real lo, Real hi, const char *file, int line )
 #endif
 
 	const Real rval = ((Real)(randomValue(theGameLogicSeed)) * theMultFactor) * delta + lo;
+	++theGameLogicDraws;
+	TiberiumTest::noteLogicDraw( file, line );
 
 #ifdef DEBUG_RANDOM_LOGIC
 	DEBUG_LOG(( "%d: GetGameLogicRandomValueReal = %f, %s line %d",

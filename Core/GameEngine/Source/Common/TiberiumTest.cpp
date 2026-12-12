@@ -39,6 +39,14 @@
 #include <map>
 #include <set>
 #include <vector>
+#include <list>
+#include <typeinfo>	// Tiberium Project (15.12, the test) the save dump's class names
+#if defined(__GNUC__)
+#include <cxxabi.h>
+#endif
+#if defined(__linux__)
+#include <dlfcn.h>	// Tiberium Project (15.12, the test) the save dump's places, from the binary's start
+#endif
 
 #include "Common/GameEngine.h"
 #include "Common/GlobalData.h"
@@ -66,6 +74,12 @@
 #include "Common/version.h"	// Tiberium Project (15.13) the build id in the log
 #include "Common/FileSystem.h"	// Tiberium Project (15.13) whether the map loaded is there
 #include "Common/INIDiagnostics.h"	// Tiberium Project (06.20) the INI data's duplicates
+#include "Common/RandomValue.h"	// Tiberium Project (15.12) the logic's random draws
+#include "Common/XferCRC.h"	// Tiberium Project (15.12) the save data's CRCs
+#if RTS_ZEROHOUR
+#include "Common/GameState.h"	// Tiberium Project (15.12) the save's blocks
+#include "GameLogic/Module/BehaviorModule.h"
+#endif
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/Team.h"
@@ -208,6 +222,19 @@ namespace
 	Bool s_controlBarSet = FALSE;
 	Int s_crcFrame = -1;
 	Bool s_crcLogged = FALSE;
+	// Tiberium Project (15.12) the save data's CRCs, an object dump and the random draws, by logic frame
+	Int s_stateFrom = -1, s_stateTo = -1;
+	Int s_stateEvery = 1;	// (-testStateEvery) the save data's blocks every this many frames
+	Int s_stateLastFrame = -1;
+	UnsignedInt s_stateLastDraws = 0;
+	Int s_objectsFrame = -1;
+	Bool s_objectsLogged = FALSE;
+	Int s_traceFrom = -1, s_traceTo = -1;
+	Int s_traceDrawFrame = -1;
+	Int s_traceDrawIndex = 0;
+	Int s_dumpFrame = -1;		// (-testStateDump) the frame whose save data is written out value by value, and where
+	Bool s_dumpDone = FALSE;
+	std::string s_dumpFile;
 	Int s_quitFrame = -1;
 	Bool s_quitIssued = FALSE;
 	std::string s_menu;			// a shell screen to open before a game
@@ -579,6 +606,11 @@ static Bool s_noDraw = FALSE;
 void TiberiumTest::setNoDraw( Bool noDraw ) { s_noDraw = noDraw; if ( noDraw ) s_active = TRUE; }
 Bool TiberiumTest::isNoDraw() { return s_noDraw; }
 void TiberiumTest::setCRCFrame( Int frame ) { if ( frame >= 0 ) { s_crcFrame = frame; s_active = TRUE; } }
+void TiberiumTest::setStateCRC( Int from, Int to ) { if ( from >= 0 && to >= from ) { s_stateFrom = from; s_stateTo = to; s_active = TRUE; } }
+void TiberiumTest::setStateObjects( Int frame ) { if ( frame >= 0 ) { s_objectsFrame = frame; s_active = TRUE; } }
+void TiberiumTest::setRandomTrace( Int from, Int to ) { if ( from >= 0 && to >= from ) { s_traceFrom = from; s_traceTo = to; s_active = TRUE; } }
+void TiberiumTest::setStateEvery( Int frames ) { if ( frames >= 1 ) s_stateEvery = frames; }
+void TiberiumTest::setStateDump( Int frame, const char *file ) { if ( frame >= 0 && file != nullptr && *file != 0 ) { s_dumpFrame = frame; s_dumpFile = file; s_active = TRUE; } }
 void TiberiumTest::setQuitFrame( Int frame ) { if ( frame > 0 ) { s_quitFrame = frame; s_active = TRUE; } }
 void TiberiumTest::setLogOnly() { s_active = TRUE; }
 void TiberiumTest::setRunId( const char *id ) { s_runId = id != nullptr ? id : ""; }
@@ -833,6 +865,364 @@ static void logCRCWhenDue()
 	TiberiumTest::log( "logic frame %u: CRC %08X", (unsigned)TheGameLogic->getFrame(), (unsigned)crc );
 }
 
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (15.12, the test) a save's data CRC'd: what a snapshot writes to a save (its xfer), not its
+// network CRC, so two games' states compare as their saves would
+class XferSaveCRC : public XferCRC
+{
+public:
+	XferSaveCRC() { m_xferMode = XFER_SAVE; }
+	virtual void open( AsciiString identifier ) override { XferCRC::open( identifier ); m_xferMode = XFER_SAVE; }
+	virtual void xferSnapshot( Snapshot *snapshot ) override { if ( snapshot != nullptr ) snapshot->xfer( this ); }
+};
+
+static UnsignedInt saveCRCOf( Snapshot *snapshot )
+{
+	XferSaveCRC xfer;
+	xfer.open( "TiberiumTestState" );
+	xfer.xferSnapshot( snapshot );
+	const UnsignedInt crc = xfer.getCRC();
+	xfer.close();
+	return crc;
+}
+
+#if RTS_ZEROHOUR
+// the place in the code that called (the binary's own return address: addr2line names its file and line)
+#if defined(__GNUC__)
+#define TIB_DUMP_CALLER() __builtin_return_address( 0 )
+#else
+#define TIB_DUMP_CALLER() nullptr
+#endif
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (15.12, the test) a save's data written out value by value (-testStateDump): each value with
+// the snapshots it lies in (an object by its id and kind, a module by its tag) and the place in the code that wrote it
+// (its offset in the binary, for addr2line), so two games' saves are told apart field by field
+class XferSaveDump : public XferSaveCRC
+{
+public:
+	XferSaveDump( FILE *out, const char *root ) : m_out( out ), m_path( root ), m_site( nullptr ), m_depth( 0 ) {}
+
+	virtual void xferSnapshot( Snapshot *snapshot ) override
+	{
+		if ( snapshot == nullptr )
+			return;
+		const size_t mark = m_path.size();
+		m_path += '/';
+		m_path += nameOf( snapshot );
+		XferSaveCRC::xferSnapshot( snapshot );	// (the snapshot's own xfer, as a save writes it)
+		m_path.resize( mark );
+	}
+
+	// each kind of value: the outermost call names the place (they call one another, and the data last)
+#define TIB_DUMP_SITE( method, type ) \
+	virtual void method( type *data ) override { Site site( this, TIB_DUMP_CALLER() ); Xfer::method( data ); }
+	TIB_DUMP_SITE( xferByte, Byte )
+	TIB_DUMP_SITE( xferUnsignedByte, UnsignedByte )
+	TIB_DUMP_SITE( xferBool, Bool )
+	TIB_DUMP_SITE( xferInt, Int )
+	TIB_DUMP_SITE( xferInt64, Int64 )
+	TIB_DUMP_SITE( xferUnsignedInt, UnsignedInt )
+	TIB_DUMP_SITE( xferShort, Short )
+	TIB_DUMP_SITE( xferUnsignedShort, UnsignedShort )
+	TIB_DUMP_SITE( xferReal, Real )
+	TIB_DUMP_SITE( xferDouble, double )
+	TIB_DUMP_SITE( xferAsciiString, AsciiString )
+	TIB_DUMP_SITE( xferUnicodeString, UnicodeString )
+	TIB_DUMP_SITE( xferCoord3D, Coord3D )
+	TIB_DUMP_SITE( xferICoord3D, ICoord3D )
+	TIB_DUMP_SITE( xferRegion3D, Region3D )
+	TIB_DUMP_SITE( xferIRegion3D, IRegion3D )
+	TIB_DUMP_SITE( xferCoord2D, Coord2D )
+	TIB_DUMP_SITE( xferICoord2D, ICoord2D )
+	TIB_DUMP_SITE( xferRegion2D, Region2D )
+	TIB_DUMP_SITE( xferIRegion2D, IRegion2D )
+	TIB_DUMP_SITE( xferRealRange, RealRange )
+	TIB_DUMP_SITE( xferColor, Color )
+	TIB_DUMP_SITE( xferRGBColor, RGBColor )
+	TIB_DUMP_SITE( xferRGBAColorReal, RGBAColorReal )
+	TIB_DUMP_SITE( xferRGBAColorInt, RGBAColorInt )
+	TIB_DUMP_SITE( xferObjectID, ObjectID )
+	TIB_DUMP_SITE( xferDrawableID, DrawableID )
+	TIB_DUMP_SITE( xferSTLObjectIDVector, std::vector< ObjectID > )
+	TIB_DUMP_SITE( xferSTLObjectIDList, std::list< ObjectID > )
+	TIB_DUMP_SITE( xferSTLIntList, std::list< Int > )
+	TIB_DUMP_SITE( xferScienceType, ScienceType )
+	TIB_DUMP_SITE( xferScienceVec, ScienceVec )
+	TIB_DUMP_SITE( xferKindOf, KindOfType )
+	TIB_DUMP_SITE( xferUpgradeMask, UpgradeMaskType )
+	TIB_DUMP_SITE( xferMatrix3D, Matrix3D )
+	TIB_DUMP_SITE( xferMapName, AsciiString )
+#undef TIB_DUMP_SITE
+	virtual void xferVersion( XferVersion *data, XferVersion current ) override { Site site( this, TIB_DUMP_CALLER() ); Xfer::xferVersion( data, current ); }
+	virtual void xferUser( void *data, Int size ) override { Site site( this, TIB_DUMP_CALLER() ); Xfer::xferUser( data, size ); }
+
+protected:
+	virtual void xferImplementation( void *data, Int dataSize ) override
+	{
+		XferSaveCRC::xferImplementation( data, dataSize );
+		char value[2 * 160 + 1];
+		const unsigned char *bytes = (const unsigned char *)data;
+		if ( bytes == nullptr || dataSize <= 0 )
+			snprintf( value, sizeof( value ), "-" );
+		else if ( dataSize <= 160 )	// (a shroud cell's 32 players, 128 bytes, in full)
+		{
+			for ( Int i = 0; i < dataSize; ++i )
+				snprintf( value + 2 * i, sizeof( value ) - 2 * i, "%02X", (unsigned)bytes[i] );
+		}
+		else
+		{
+			UnsignedInt hash = 2166136261u;	// (FNV-1a: a long value told apart by its hash)
+			for ( Int i = 0; i < dataSize; ++i )
+				hash = ( hash ^ bytes[i] ) * 16777619u;
+			snprintf( value, sizeof( value ), "hash %08X", (unsigned)hash );
+		}
+		fprintf( m_out, "%s\t%s\t%d\t%s\n", m_path.c_str(), siteText().c_str(), (int)dataSize, value );
+	}
+
+private:
+	struct Site
+	{
+		Site( XferSaveDump *x, void *caller ) : m_x( x ) { if ( m_x->m_depth++ == 0 ) m_x->m_site = caller; }
+		~Site() { if ( --m_x->m_depth == 0 ) m_x->m_site = nullptr; }
+		XferSaveDump *m_x;
+	};
+
+	std::string siteText() const
+	{
+		if ( m_site == nullptr )
+			return "-";
+		uintptr_t base = 0;
+#if defined(__linux__)
+		static uintptr_t s_base = 0;
+		if ( s_base == 0 )
+		{
+			Dl_info info;
+			if ( dladdr( (void *)&saveCRCOf, &info ) != 0 )
+				s_base = (uintptr_t)info.dli_fbase;
+		}
+		base = s_base;
+#endif
+		char text[32];
+		snprintf( text, sizeof( text ), "%llx", (unsigned long long)( (uintptr_t)m_site - base ) );
+		return text;
+	}
+
+	static std::string nameOf( Snapshot *snapshot )
+	{
+		static std::map< std::string, std::string > s_names;	// (a class's name made readable once)
+		const char *raw = typeid( *snapshot ).name();
+		std::map< std::string, std::string >::iterator it = s_names.find( raw );
+		if ( it == s_names.end() )
+		{
+			std::string nice = raw;
+#if defined(__GNUC__)
+			int status = 0;
+			char *demangled = abi::__cxa_demangle( raw, nullptr, nullptr, &status );
+			if ( demangled != nullptr )
+			{
+				nice = demangled;
+				free( demangled );
+			}
+#endif
+			it = s_names.insert( std::make_pair( std::string( raw ), nice ) ).first;
+		}
+		std::string name = it->second;
+		char part[160];
+		if ( Object *obj = dynamic_cast< Object * >( snapshot ) )
+		{
+			snprintf( part, sizeof( part ), "#%u:%s", (unsigned)obj->getID(), obj->getTemplate()->getName().str() );
+			name += part;
+		}
+		else if ( Module *module = dynamic_cast< Module * >( snapshot ) )
+		{
+			snprintf( part, sizeof( part ), ":%s", TheNameKeyGenerator->keyToName( module->getModuleTagNameKey() ).str() );
+			name += part;
+		}
+		else if ( Player *player = dynamic_cast< Player * >( snapshot ) )
+		{
+			snprintf( part, sizeof( part ), "#%d", (int)player->getPlayerIndex() );
+			name += part;
+		}
+		else if ( Team *team = dynamic_cast< Team * >( snapshot ) )
+		{
+			snprintf( part, sizeof( part ), "#%u:%s", (unsigned)team->getID(), team->getName().str() );
+			name += part;
+		}
+		return name;
+	}
+
+	FILE *m_out;
+	std::string m_path;
+	void *m_site;
+	Int m_depth;
+};
+#endif
+
+// a file's name without its folders (the draws' places: __FILE__)
+static const char *baseName( const char *path )
+{
+	const char *name = path != nullptr ? path : "?";
+	for ( const char *c = name; *c != 0; ++c )
+		if ( *c == '/' || *c == '\\' )
+			name = c + 1;
+	return name;
+}
+
+void TiberiumTest::noteLogicDraw( const char *file, Int line )
+{
+	if ( s_traceFrom < 0 || TheGameLogic == nullptr || !TheGameLogic->isInGame() )
+		return;
+	const Int frame = (Int)TheGameLogic->getFrame();
+	if ( frame < s_traceFrom || frame > s_traceTo )
+		return;
+	if ( frame != s_traceDrawFrame )
+	{
+		s_traceDrawFrame = frame;
+		s_traceDrawIndex = 0;
+	}
+	log( "logic frame %d: draw %d at %s:%d", frame, s_traceDrawIndex++, baseName( file ), (int)line );
+}
+
+#if RTS_ZEROHOUR
+// Tiberium Project @feature (15.12, the test) a save's logic blocks: the network CRC's own (the deep CRC's), then the save's
+// other blocks the logic keeps (the map's terrain, the match's cheats, C&C4's start, the radar's objects and events, the resume
+// block: the random numbers, the next object id, the updates' order)
+static void logicBlocks( std::vector< std::pair< AsciiString, Snapshot * > > &blocks )
+{
+	TheGameState->getSnapshotBlocks( SNAPSHOT_DEEPCRC_LOGICONLY, blocks );
+	std::vector< std::pair< AsciiString, Snapshot * > > all;
+	TheGameState->getSnapshotBlocks( SNAPSHOT_SAVELOAD, all );
+	static const char *const MORE[] = { "CHUNK_TerrainLogic", "CHUNK_AbramCheats", "CHUNK_TiberiumStart", "CHUNK_Radar",
+		"CHUNK_TiberiumResume" };
+	for ( size_t i = 0; i < all.size(); ++i )
+		for ( size_t k = 0; k < ARRAY_SIZE( MORE ); ++k )
+			if ( all[i].first.compareNoCase( MORE[k] ) == 0 )
+				blocks.push_back( all[i] );
+}
+#endif
+
+// Tiberium Project @feature (15.12, the test) at the start of a logic frame (before its update): each logic block of a save's
+// data CRC'd as the save writes it, the logic's random seeds and the draws of the frame before (-testStateCRC); each object's
+// and its modules' (-testStateObjects)
+static void logStateWhenDue()
+{
+#if RTS_ZEROHOUR
+	if ( TheGameLogic == nullptr || !TheGameLogic->isInGame() || TheGameState == nullptr )
+		return;
+	const Int frame = (Int)TheGameLogic->getFrame();
+	if ( s_stateFrom >= 0 && frame >= s_stateFrom && frame <= s_stateTo && frame != s_stateLastFrame )
+	{
+		const UnsignedInt draws = GetGameLogicRandomDraws();
+		std::string line;
+		char part[160];
+		snprintf( part, sizeof( part ), "random %08X (drawn %u since frame %d), crc %08X", (unsigned)GetGameLogicRandomSeedCRC(),
+			(unsigned)( draws - s_stateLastDraws ), (int)s_stateLastFrame, (unsigned)TheGameLogic->getCRC( CRC_RECALC ) );
+		line += part;
+		// the logic CRC's parts (GameLogic::getCRC): the objects', the partition's (its shroud), the players' and the AI's
+		{
+			XferCRC objects;
+			objects.open( "TiberiumTestObjects" );
+			for ( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+				objects.xferSnapshot( obj );
+			XferCRC partition, players, ai;
+			partition.open( "TiberiumTestPartition" );
+			partition.xferSnapshot( ThePartitionManager );
+			players.open( "TiberiumTestPlayers" );
+			players.xferSnapshot( ThePlayerList );
+			ai.open( "TiberiumTestAI" );
+			ai.xferSnapshot( TheAI );
+			snprintf( part, sizeof( part ), ", crcobjects %08X, crcpartition %08X, crcplayers %08X, crcai %08X",
+				(unsigned)objects.getCRC(), (unsigned)partition.getCRC(), (unsigned)players.getCRC(), (unsigned)ai.getCRC() );
+			line += part;
+			// the pathfinder's state that no save keeps: the units' marks in the cells, the zones, when they are next worked out,
+			// the zone blocks' passable marks
+			if ( TheAI != nullptr && TheAI->pathfinder() != nullptr )
+			{
+				UnsignedInt marks = 0, zones = 0, schedule = 0, passable = 0, cells = 0;
+				TheAI->pathfinder()->friend_testHashes( &marks, &zones, &schedule, &passable, &cells );
+				snprintf( part, sizeof( part ), ", pathmarks %08X, pathzones %08X, pathschedule %08X, pathpassable %08X, pathcells %08X",
+					(unsigned)marks, (unsigned)zones, (unsigned)schedule, (unsigned)passable, (unsigned)cells );
+				line += part;
+			}
+			objects.close();
+			partition.close();
+			players.close();
+			ai.close();
+		}
+		// (-testStateEvery N: the save data's blocks every N frames from the first, the rest every frame)
+		std::vector< std::pair< AsciiString, Snapshot * > > blocks;
+		if ( ( frame - s_stateFrom ) % s_stateEvery == 0 )
+			logicBlocks( blocks );
+		for ( size_t i = 0; i < blocks.size(); ++i )
+		{
+			snprintf( part, sizeof( part ), ", %s %08X", blocks[i].first.str(), (unsigned)saveCRCOf( blocks[i].second ) );
+			line += part;
+		}
+		TiberiumTest::log( "logic frame %d: state %s", frame, line.c_str() );
+		s_stateLastFrame = frame;
+		s_stateLastDraws = draws;
+	}
+	if ( s_objectsFrame >= 0 && !s_objectsLogged && frame >= s_objectsFrame )
+	{
+		s_objectsLogged = TRUE;
+		Int n = 0;
+		for ( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+		{
+			std::string line;
+			char part[200];
+			for ( BehaviorModule **m = obj->getBehaviorModules(); m != nullptr && *m != nullptr; ++m )
+			{
+				snprintf( part, sizeof( part ), " %s/%s %08X", TheNameKeyGenerator->keyToName( ( *m )->getModuleTagNameKey() ).str(),
+					TheNameKeyGenerator->keyToName( ( *m )->getModuleNameKey() ).str(), (unsigned)saveCRCOf( *m ) );
+				line += part;
+			}
+			TiberiumTest::log( "logic frame %d: object %u %s %08X, at %.2f %.2f:%s", frame, (unsigned)obj->getID(),
+				obj->getTemplate()->getName().str(), (unsigned)saveCRCOf( obj ), obj->getPosition()->x, obj->getPosition()->y,
+				line.c_str() );
+			++n;
+		}
+		TiberiumTest::log( "logic frame %d: objects %d", frame, (int)n );
+	}
+	if ( s_dumpFrame >= 0 && !s_dumpDone && frame >= s_dumpFrame )
+	{
+		s_dumpDone = TRUE;
+		FILE *out = fopen( s_dumpFile.c_str(), "w" );
+		if ( out == nullptr )
+		{
+			TiberiumTest::log( "logic frame %d: the save data's dump could not be written to %s", frame, s_dumpFile.c_str() );
+			return;
+		}
+		std::vector< std::pair< AsciiString, Snapshot * > > blocks;
+		logicBlocks( blocks );
+		for ( size_t i = 0; i < blocks.size(); ++i )
+		{
+			XferSaveDump xfer( out, blocks[i].first.str() );
+			xfer.open( "TiberiumTestDump" );
+			xfer.xferSnapshot( blocks[i].second );
+			xfer.close();
+		}
+		fclose( out );
+		TiberiumTest::log( "logic frame %d: the save data's %d logic blocks written value by value to %s", frame, (int)blocks.size(),
+			s_dumpFile.c_str() );
+		// the pathfinder's cells beside it (<file>.path): each that is not plain clear ground
+		if ( TheAI != nullptr && TheAI->pathfinder() != nullptr )
+		{
+			std::string cellLines;
+			UnsignedInt marks = 0, zones = 0, schedule = 0, passable = 0, cells = 0;
+			TheAI->pathfinder()->friend_testHashes( &marks, &zones, &schedule, &passable, &cells, &cellLines );
+			const std::string pathFile = s_dumpFile + ".path";
+			FILE *pathOut = fopen( pathFile.c_str(), "w" );
+			if ( pathOut != nullptr )
+			{
+				fwrite( cellLines.data(), 1, cellLines.size(), pathOut );
+				fclose( pathOut );
+			}
+		}
+	}
+#endif
+}
+
 // Tiberium Project @feature (the test) the logic's own time per frame, from before each logic frame to after it: the
 // simulation's cost apart from drawing ("logictime" logs it since the last one)
 static std::chrono::steady_clock::time_point s_logicStart;
@@ -927,6 +1317,8 @@ void TiberiumTest::beforeLogic()
 	}
 	if ( s_active )
 		logCRCWhenDue();
+	if ( s_active )
+		logStateWhenDue();	// Tiberium Project (15.12)
 	if ( !s_active || s_flyTemplates.empty() || TheGameLogic == nullptr )
 		return;
 	for ( Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
