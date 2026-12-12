@@ -81,6 +81,7 @@ public:
 	virtual Bool isEngineerContain() const override { return TRUE; }
 	virtual const char *getEnterVoiceName( Bool hostile ) const override;
 	virtual Bool isValidContainerFor( const Object* obj, Bool checkCapacity ) const override;
+	virtual void addToContain( Object *rider ) override;
 	virtual void onContaining( Object *rider, Bool wasSelected ) override;
 	virtual Bool isKickOutOnCapture() override { return FALSE; }	///< the rider is used up as it takes it
 

@@ -144,8 +144,21 @@ Bool EngineerContain::isValidContainerFor( const Object* rider, Bool checkCapaci
 }
 
 //-------------------------------------------------------------------------------------------------
-/** the rider is in: used up doing what it came for */
+/** Tiberium Project @bugfix (12.02) the rider used up once it is in: taken out of the list, then destroyed. Destroyed as it
+	came in (onContaining, before it was told whose it was in), it was never taken out of the list and stayed there after it
+	was gone: the skirmish AI's look at the riders of a building its engineer had taken crashed */
+void EngineerContain::addToContain( Object *rider )
+{
+	OpenContain::addToContain( rider );
+	const EngineerContainModuleData *d = getEngineerContainModuleData();
+	if( !d->m_destroyRider || rider == nullptr || rider->isDestroyed() || rider->getContainedBy() != getObject() )
+		return;
+	removeFromContain( rider );
+	TheGameLogic->destroyObject( rider );
+}
+
 //-------------------------------------------------------------------------------------------------
+/** the rider is in: used up doing what it came for */
 void EngineerContain::onContaining( Object *rider, Bool wasSelected )
 {
 	OpenContain::onContaining( rider, wasSelected );	// (the enter sound)
@@ -155,8 +168,7 @@ void EngineerContain::onContaining( Object *rider, Bool wasSelected )
 	Player *riderPlayer = rider->getControllingPlayer();
 	const Bool friendly = rider->getRelationship( me ) == ALLIES;
 
-	if( d->m_destroyRider )
-		TheGameLogic->destroyObject( rider );
+	// (the rider is used up once it is in: addToContain)
 
 	if( riderPlayer == nullptr || me->isEffectivelyDead() || me->isDestroyed() )
 		return;
