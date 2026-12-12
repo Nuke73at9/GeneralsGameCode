@@ -302,7 +302,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "ContinuousFireTwo",				INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_continuousFireTwoShotsNeeded) },
 	{ "ContinuousFireCoast",			INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_continuousFireCoastFrames) },
  	{ "AutoReloadWhenIdle",				INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_autoReloadWhenIdleFrames) },
-	{ "ClipReloadTime",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_clipReloadTime) },
+	{ "ClipReloadTime",						WeaponTemplate::parseClipReloadTime,		nullptr,							0 },	// Tiberium Project (R05): a time, or a range as DelayBetweenShots'
 	{ "FiringDuration",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_firingDurationFrames) },	// Tiberium Project
 	{ "DelayBetweenShots",				WeaponTemplate::parseShotDelay,					nullptr,							0 },
 	{ "ShotsPerBarrel",						INI::parseInt,													nullptr,							offsetof(WeaponTemplate, m_shotsPerBarrel) },
@@ -337,7 +337,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "AmmoBar",									INI::parseIndexList,										TheWeaponAmmoBarNames,	offsetof(WeaponTemplate, m_ammoBar) },	// Tiberium Project
 	{ "AllowAttackGarrisonedBldgs", INI::parseBool,												nullptr,							offsetof(WeaponTemplate, m_allowAttackGarrisonedBldgs) },
 	{ "PlayFXWhenStealthed",			INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_playFXWhenStealthed) },
-	{ "PreAttackDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof( WeaponTemplate, m_preAttackDelay ) },
+	{ "PreAttackDelay",						WeaponTemplate::parsePreAttackDelay,		nullptr,							0 },	// Tiberium Project (R05): a time, or a range as DelayBetweenShots'
 	{ "PreAttackType",						INI::parseIndexList,										TheWeaponPrefireNames, offsetof(WeaponTemplate, m_prefireType) },
 	{ "ContinueAttackRange",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_continueAttackRange) },
 	{ "SuspendFXDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_suspendFXDelay) },
@@ -448,6 +448,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_continuousFireCoastFrames			= 0;
  	m_autoReloadWhenIdleFrames			= 0;
 	m_clipReloadTime								= 0;
+	m_maxClipReloadTime							= 0;	// Tiberium Project
 	m_firingDurationFrames					= 0;	// Tiberium Project
 	m_minDelayBetweenShots					= 0;
 	m_maxDelayBetweenShots					= 0;
@@ -471,6 +472,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_allowAttackGarrisonedBldgs		= FALSE;
 	m_playFXWhenStealthed						= FALSE;
 	m_preAttackDelay								= 0;
+	m_maxPreAttackDelay							= 0;	// Tiberium Project
 	m_continueAttackRange						= 0.0f;
 	m_infantryInaccuracyDist				= 0.0f;
 	m_damageStatusType							= OBJECT_STATUS_NONE;
@@ -554,6 +556,48 @@ void WeaponTemplate::reset()
 	self->m_minDelayBetweenShots = WWMath::Ceil(ConvertDurationFromMsecsToFrames((Real)self->m_minDelayBetweenShots));
 	self->m_maxDelayBetweenShots = WWMath::Ceil(ConvertDurationFromMsecsToFrames((Real)self->m_maxDelayBetweenShots));
 
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (R05) a duration in ms, one time or "Min:a Max:b" as DelayBetweenShots takes it, as frames rounded up
+static void parseDurationRange( INI* ini, Int &lo, Int &hi )
+{
+	const char* token = ini->getNextToken(ini->getSepsColon());
+	if( stricmp(token, "Min") == 0 )
+	{
+		lo = INI::scanInt(ini->getNextToken(ini->getSepsColon()));
+		token = ini->getNextToken(ini->getSepsColon());
+		hi = stricmp(token, "Max") == 0 ? INI::scanInt(ini->getNextToken(ini->getSepsColon())) : lo;
+	}
+	else
+	{
+		lo = INI::scanInt(token);
+		hi = lo;
+	}
+	if( hi < lo )
+		hi = lo;
+	lo = WWMath::Ceil(ConvertDurationFromMsecsToFrames((Real)lo));
+	hi = WWMath::Ceil(ConvertDurationFromMsecsToFrames((Real)hi));
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (R05, backlog 04.03) ClipReloadTime as one time (ms) or, as DelayBetweenShots, "Min:a Max:b": each
+// reload drawn within it as it starts (SAGE's reload state, Kane's Wrath's 0.3 to 0.4 s, draws a whole number of its frames
+// each time). One time draws nothing, as before.
+/*static*/ void WeaponTemplate::parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	parseDurationRange( ini, self->m_clipReloadTime, self->m_maxClipReloadTime );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (R05, backlog 04.03) PreAttackDelay as one time (ms) or a range, "Min:a Max:b": each pre-attack
+// drawn within it as it starts (SAGE's PreFire state draws its time each time it is entered: Kane's Wrath's Black Hand waits
+// 0 to 1 s before each shot). One time draws nothing, as before.
+/*static*/ void WeaponTemplate::parsePreAttackDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	WeaponTemplate* self = (WeaponTemplate*)instance;
+	parseDurationRange( ini, self->m_preAttackDelay, self->m_maxPreAttackDelay );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -693,13 +737,38 @@ Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 	// yes, divide, not multiply; the larger the rate-of-fire bonus, the shorter
 	// we want the reload time to be.
 	// Tiberium Project @feature and times the clip reload bonus (SAGE's CLIP_RELOAD_TIME: C&C4's reload upgrades halve it)
-	return REAL_TO_INT_FLOOR(m_clipReloadTime / bonus.getField(WeaponBonus::RATE_OF_FIRE) * bonus.getField(WeaponBonus::CLIP_RELOAD));
+	// (Tiberium Project, R05: a range's middle, for a reckoning or the look; a reload as it starts is drawn, drawClipReloadTime)
+	const Int reload = m_maxClipReloadTime > m_clipReloadTime ? ( m_clipReloadTime + m_maxClipReloadTime ) / 2 : m_clipReloadTime;
+	return REAL_TO_INT_FLOOR(reload / bonus.getField(WeaponBonus::RATE_OF_FIRE) * bonus.getField(WeaponBonus::CLIP_RELOAD));
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (R05) a reload's frames as it starts: within its range, drawn as the delay between shots is
+// (GameLogicRandomValue); one time draws nothing, as before
+Int WeaponTemplate::drawClipReloadTime(const WeaponBonus& bonus) const
+{
+	if( m_maxClipReloadTime <= m_clipReloadTime )
+		return getClipReloadTime( bonus );
+	const Int reload = GameLogicRandomValue( m_clipReloadTime, m_maxClipReloadTime );
+	return REAL_TO_INT_FLOOR(reload / bonus.getField(WeaponBonus::RATE_OF_FIRE) * bonus.getField(WeaponBonus::CLIP_RELOAD));
 }
 
 //-------------------------------------------------------------------------------------------------
 Int WeaponTemplate::getPreAttackDelay( const WeaponBonus& bonus ) const
 {
-	return m_preAttackDelay * bonus.getField( WeaponBonus::PRE_ATTACK );
+	// (Tiberium Project, R05: a range's middle; a pre-attack as it starts is drawn, drawPreAttackDelay)
+	const Int delay = m_maxPreAttackDelay > m_preAttackDelay ? ( m_preAttackDelay + m_maxPreAttackDelay ) / 2 : m_preAttackDelay;
+	return delay * bonus.getField( WeaponBonus::PRE_ATTACK );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (R05) a pre-attack's frames as it starts: within its range, drawn as the delay between shots is;
+// one time draws nothing, as before
+Int WeaponTemplate::drawPreAttackDelay( const WeaponBonus& bonus ) const
+{
+	if( m_maxPreAttackDelay <= m_preAttackDelay )
+		return getPreAttackDelay( bonus );
+	return GameLogicRandomValue( m_preAttackDelay, m_maxPreAttackDelay ) * bonus.getField( WeaponBonus::PRE_ATTACK );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3351,7 +3420,7 @@ void Weapon::reloadWithBonus(const Object *sourceObj, const WeaponBonus& bonus, 
 		m_ammoInClip = 0x7fffffff;	// 0 == unlimited (or effectively so)
 
 	m_status = RELOADING_CLIP;
-	Real reloadTime = loadInstantly ? 0 : m_template->getClipReloadTime(bonus);
+	Real reloadTime = loadInstantly ? 0 : m_template->drawClipReloadTime(bonus);	// Tiberium Project (R05): drawn within a range
 	m_whenLastReloadStarted = TheGameLogic->getFrame();
 	m_whenWeCanFireAgain = m_whenLastReloadStarted + reloadTime;
 	//CRCDEBUG_LOG(("Just set m_whenWeCanFireAgain to %d in Weapon::reloadWithBonus 1", m_whenWeCanFireAgain));
@@ -3409,7 +3478,7 @@ void Weapon::onWeaponBonusChange(const Object *source)
 
 	if( getStatus() == RELOADING_CLIP )
 	{
-		newDelay = m_template->getClipReloadTime(bonus);
+		newDelay = m_template->drawClipReloadTime(bonus);	// Tiberium Project (R05): drawn within a range, as the delay below
 		needUpdate = TRUE;
 	}
 	else if( getStatus() == BETWEEN_FIRING_SHOTS )
@@ -4206,6 +4275,12 @@ Bool Weapon::privateFireWeapon(
 			}
 
 		}
+		// Tiberium Project @feature (the test, 04.03) "shotlog=1": the shot's logic frame, its clip after it and the frame the
+		// weapon may fire again (reads only; a projectile's detonation is not a shot)
+		if( TiberiumTest::logsShots() && !isProjectileDetonation )
+			TiberiumTest::log( "frame %u: shot %s #%u/%d %s at %s, clip %d, ready %u", now, sourceObj->getTemplate()->getName().str(),
+				(UnsignedInt)sourceObj->getID(), (Int)m_wslot, getName().str(), victimObj != nullptr ? victimObj->getTemplate()->getName().str() : "a place",
+				m_ammoInClip == 0x7fffffff ? -1 : (Int)m_ammoInClip, m_whenWeCanFireAgain );
 	}
 
 	return reloaded;
@@ -4407,7 +4482,7 @@ Int Weapon::getPreAttackDelay( const Object *source, const Object *victim ) cons
 
 	WeaponBonus bonus;
 	computeBonus(source, 0, bonus);
-	return m_template->getPreAttackDelay( bonus );
+	return m_template->drawPreAttackDelay( bonus );	// Tiberium Project (R05): drawn within a range
 }
 
 //-------------------------------------------------------------------------------------------------

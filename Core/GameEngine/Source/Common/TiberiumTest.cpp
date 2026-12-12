@@ -622,6 +622,8 @@ Bool TiberiumTest::isActive() { return s_active; }
 //-------------------------------------------------------------------------------------------------
 namespace { Bool s_logSounds = FALSE; }
 Bool TiberiumTest::logsSounds() { return s_active && s_logSounds; }
+namespace { Bool s_logShots = FALSE; }
+Bool TiberiumTest::logsShots() { return s_active && s_logShots; }
 
 //-------------------------------------------------------------------------------------------------
 void TiberiumTest::exitStage( const char *stage )
@@ -3881,6 +3883,13 @@ void TiberiumTest::update()
 			// Tiberium Project @feature (the test, 4/12) "soundlog=1|0": each sound event asked for, logged (or not)
 			s_logSounds = atoi( step.arg.c_str() ) != 0;
 			log( "frame %d: ui: sound log %s", (int)s_frame, s_logSounds ? "on" : "off" );
+		}
+		else if ( step.action == "shotlog" )
+		{
+			// Tiberium Project @feature (the test, 04.03) "shotlog=1|0": each weapon's shot, logged (or not) with its logic
+			// frame, its clip and when the weapon may fire again (a duel's shot times against the original game's)
+			s_logShots = atoi( step.arg.c_str() ) != 0;
+			log( "frame %d: ui: shot log %s", (int)s_frame, s_logShots ? "on" : "off" );
 		}
 		else if ( step.action == "wipe" && TheGameLogic != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
 		{

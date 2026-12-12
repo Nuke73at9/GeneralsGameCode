@@ -485,12 +485,14 @@ public:
 	Int getDelayBetweenShots(const WeaponBonus& bonus) const;
 	Int getMinDelayBetweenShots() const { return m_minDelayBetweenShots; }	///< Tiberium Project (12.16): its delays as written,
 	Int getMaxDelayBetweenShots() const { return m_maxDelayBetweenShots; }	///< for a reckoning that draws no random number
-	Int getClipReloadTime(const WeaponBonus& bonus) const;
+	Int getClipReloadTime(const WeaponBonus& bonus) const;	///< (Tiberium Project: a range's middle; draws no random number)
+	Int drawClipReloadTime(const WeaponBonus& bonus) const;	///< Tiberium Project (R05): a reload's frames as it starts, drawn within a range
 	Real getPrimaryDamage(const WeaponBonus& bonus) const;
 	Real getPrimaryDamageRadius(const WeaponBonus& bonus) const;
 	Real getSecondaryDamage(const WeaponBonus& bonus) const;
 	Real getSecondaryDamageRadius(const WeaponBonus& bonus) const;
-	Int getPreAttackDelay(const WeaponBonus& bonus) const;
+	Int getPreAttackDelay(const WeaponBonus& bonus) const;	///< (Tiberium Project: a range's middle; draws no random number)
+	Int drawPreAttackDelay(const WeaponBonus& bonus) const;	///< Tiberium Project (R05): a pre-attack's frames as it starts, drawn within a range
 	Bool isContactWeapon() const;
 
 	Real getShockWaveAmount() const { return m_shockWaveAmount; }
@@ -604,6 +606,8 @@ private:
 	static void parseWeaponBonusSet( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseScatterTarget( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
+	static void parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project (R05)
+	static void parsePreAttackDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project (R05)
 	static void parseFollowUp( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project
 	static void parseUpgradedWeapon( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project
 	static void parseExtraLaser( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project
@@ -732,6 +736,7 @@ private:
 	WeaponBonusSet* m_extraBonus;						///< optional extra per-weapon bonus
 	Int m_clipSize;													///< number of 'shots' in a clip
 	Int m_clipReloadTime;										///< when 'clip' is empty, how long it takes to reload (frames)
+	Int m_maxClipReloadTime;								///< Tiberium Project (R05): the most it takes, a range's ("Min:a Max:b"); else m_clipReloadTime
 	UnsignedInt m_firingDurationFrames;			///< Tiberium Project: how long a shot keeps the firer's firing look (FiringDuration)
 	Int m_minDelayBetweenShots;							///< min time allowed between firing single shots (frames)
 	Int m_maxDelayBetweenShots;							///< max time allowed between firing single shots (frames)
@@ -757,6 +762,7 @@ private:
 	Bool m_allowAttackGarrisonedBldgs;			///< allow attacks on garrisoned bldgs, even if estimated damage would be zero
 	Bool m_playFXWhenStealthed;					///< Ignores rule about not playing FX when stealthed
 	Int m_preAttackDelay;										///< doesn't attack until preAttack delay is finish (triggering detonation, aiming a snipe shot, etc.)
+	Int m_maxPreAttackDelay;								///< Tiberium Project (R05): the most it takes, a range's ("Min:a Max:b"); else m_preAttackDelay
 	Real m_continueAttackRange;							///< if nonzero: when you destroy something, look for a similar obj controlled by same player to attack (used mainly for mine-clearing)
 	Real m_infantryInaccuracyDist;					///< When this weapon is used against infantry, it can randomly miss by as much as this distance.
 	ObjectStatusTypes m_damageStatusType;		///< If our damage is Status damage, the status we apply
