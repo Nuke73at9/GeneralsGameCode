@@ -34,6 +34,10 @@
 #include "WWMath/wwmath.h"
 #include "Common/INI.h"
 #include "Common/INIException.h"
+#include "Common/INIDiagnostics.h"	// Tiberium Project (06.20)
+#include "Common/ArchiveFile.h"		// Tiberium Project (06.20) the archive a file is read from
+#include "Common/ArchiveFileSystem.h"
+#include "Common/LocalFileSystem.h"
 
 #include "Common/DamageFX.h"
 #include "Common/file.h"
@@ -59,6 +63,10 @@
 #include "GameLogic/ObjectCreationList.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Weapon.h"
+
+#include <map>		// Tiberium Project (06.20)
+#include <string>
+#include <vector>
 
 #if __cplusplus >= 201611L
 #define USE_STD_FROM_CHARS_PARSING 1
@@ -417,6 +425,307 @@ static INIFieldParseProc findFieldParse(const FieldParse* parseTable, const char
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (06.20) start-up diagnostics of the INI data (INIDiagnostics.h): every named block's first
+// place, by kind and name, and the second definitions met. Diagnostics only: the readers do what they did.
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+	struct INIBlockPlace
+	{
+		Int file;	///< in s_iniPlaceFiles
+		Int line;
+	};
+	std::vector<std::string> s_iniPlaceFiles;					///< "'file'" or "'file' (archive)", each once
+	std::map<std::string, Int> s_iniPlaceFileIndex;
+	std::map<std::string, INIBlockPlace> s_iniBlockPlaces;	///< "Kind Name" to where it was first met
+	std::vector<std::string> s_iniDuplicates;
+	std::vector<std::string> s_iniOverrides;					///< files read from one place over another
+	struct INIMissing
+	{
+		std::string kind, name;
+		INIBlockPlace place;
+	};
+	std::vector<INIMissing> s_iniMissing;	///< names a field took that no definition had when it was read
+	std::string s_iniCurrentBlock;			///< the last named block met, "Kind 'Name'"
+	std::vector<std::string> s_iniUnknownFields;	///< fields no reader knew, each "'Field' in Kind 'Name' at <place>"
+	Bool s_iniMissingSettled = TRUE;
+	std::vector<std::string> iniSourcesOf( const AsciiString &filename );
+
+	/// the list of names a kind's blocks share in the engine
+	const char *iniNameList( const char *kind )
+	{
+		if ( strcmp( kind, "AudioEvent" ) == 0 || strcmp( kind, "MusicTrack" ) == 0 || strcmp( kind, "DialogEvent" ) == 0 )
+			return "AudioEvent";
+		if ( strcmp( kind, "ObjectReskin" ) == 0 )
+			return "Object";
+		return kind;
+	}
+
+	/// blocks whose second word is no name to keep once: lists of presets, settings, a map's cache, a language, an
+	/// object's extension (made to name an object defined before)
+	Bool iniUnnamedKind( const char *kind )
+	{
+		static const char *const KINDS[] = { "LODPreset", "BenchProfile", "ReallyLowMHz", "MapCache",
+			"MultiplayerStartingMoneyChoice", "ObjectExtend", "Language" };
+		for ( size_t i = 0; i < ARRAY_SIZE( KINDS ); ++i )
+			if ( strcmp( kind, KINDS[i] ) == 0 )
+				return TRUE;
+		return FALSE;
+	}
+
+	Int iniPlaceFile( const AsciiString &filename )
+	{
+		const std::string key = filename.str();
+		std::map<std::string, Int>::const_iterator found = s_iniPlaceFileIndex.find( key );
+		if ( found != s_iniPlaceFileIndex.end() )
+			return found->second;
+		const std::vector<std::string> sources = iniSourcesOf( filename );
+		std::string shown = "'" + key + "'";
+		if ( !sources.empty() )
+			shown += " (" + sources[0] + ")";
+		if ( sources.size() > 1 )
+		{
+			// a file of one path in more than one place: the first is read, the others not at all (a mod's file put
+			// over the game's, made so on purpose)
+			std::string over = "'" + key + "': read from " + sources[0] + ", over";
+			for ( size_t i = 1; i < sources.size(); ++i )
+				over += ( i > 1 ? ", " : " " ) + sources[i];
+			s_iniOverrides.push_back( over );
+		}
+		const Int index = (Int)s_iniPlaceFiles.size();
+		s_iniPlaceFiles.push_back( shown );
+		s_iniPlaceFileIndex[key] = index;
+		return index;
+	}
+
+	/// "'file' line N (archive)"
+	std::string iniPlaceText( const INIBlockPlace &place )
+	{
+		char line[32];
+		snprintf( line, sizeof( line ), " line %d", (int)place.line );
+		const std::string &file = s_iniPlaceFiles[place.file];
+		const std::string::size_type archive = file.find( "' (" );
+		if ( archive == std::string::npos )
+			return file + line;
+		return file.substr( 0, archive + 1 ) + line + file.substr( archive + 1 );
+	}
+}
+
+namespace
+{
+	/// every archive holding a file, the one read first; "a loose file" first when the folder's own file is read
+	std::vector<std::string> iniSourcesOf( const AsciiString &filename )
+	{
+		std::vector<std::string> sources;
+		if ( TheLocalFileSystem != nullptr && TheLocalFileSystem->doesFileExist( filename.str() ) )
+			sources.push_back( "a loose file" );
+		if ( TheArchiveFileSystem == nullptr )
+			return sources;
+		AsciiString lower = filename;
+		lower.toLower();
+		// the folder's entry, then the file's archives in the order the file system tries them
+		ArchivedDirectoryInfo *dir = TheArchiveFileSystem->friend_getArchivedDirectoryInfo( lower.str() );
+		if ( dir == nullptr )
+			return sources;
+		const char *leaf = lower.str();
+		for ( const char *c = lower.str(); *c != '\0'; ++c )
+			if ( *c == '\\' || *c == '/' )
+				leaf = c + 1;
+		std::pair<ArchivedFileLocationMap::iterator, ArchivedFileLocationMap::iterator> range = dir->m_files.equal_range( AsciiString( leaf ) );
+		for ( ArchivedFileLocationMap::iterator it = range.first; it != range.second; ++it )
+			if ( it->second != nullptr )
+				sources.push_back( it->second->getName().str() );
+		return sources;
+	}
+}
+
+AsciiString INIDiagnostics::archiveOf( const AsciiString &filename )
+{
+	const std::vector<std::string> sources = iniSourcesOf( filename );
+	return sources.empty() ? AsciiString::TheEmptyString : AsciiString( sources[0].c_str() );
+}
+
+void INIDiagnostics::noteFile( const AsciiString &filename )
+{
+	iniPlaceFile( filename );
+}
+
+AsciiString INIDiagnostics::place( const AsciiString &filename, Int line )
+{
+	INIBlockPlace where;
+	where.file = iniPlaceFile( filename );
+	where.line = line;
+	return AsciiString( iniPlaceText( where ).c_str() );
+}
+
+void INIDiagnostics::noteBlock( const char *kind, const char *headerLine, const AsciiString &filename, Int line, Bool tracked )
+{
+	if ( kind != nullptr )
+		s_iniCurrentBlock = kind;	// (a block of no name named by its kind, for a field of it no reader knows)
+	if ( kind == nullptr || headerLine == nullptr || iniUnnamedKind( kind ) )
+		return;
+	// the name: the header's second word ("Kind Name"); "Kind = value" is a setting, not a named block
+	const char *c = headerLine;
+	while ( *c == ' ' || *c == '\t' )
+		++c;
+	if ( strncmp( c, kind, strlen( kind ) ) != 0 )
+		return;
+	c += strlen( kind );
+	while ( *c == ' ' || *c == '\t' )
+		++c;
+	if ( *c == '=' || *c == '\0' || *c == '\r' || *c == '\n' || *c == ';' )
+		return;
+	const char *end = c;
+	while ( *end != '\0' && *end != ' ' && *end != '\t' && *end != '\r' && *end != '\n' && *end != '=' && *end != ';' )
+		++end;
+	const std::string name( c, end - c );
+	s_iniCurrentBlock = std::string( kind ) + " '" + name + "'";
+	const std::string key = std::string( iniNameList( kind ) ) + " " + name;
+	std::map<std::string, INIBlockPlace>::const_iterator first = s_iniBlockPlaces.find( key );
+	if ( first == s_iniBlockPlaces.end() )
+	{
+		INIBlockPlace where;
+		where.file = iniPlaceFile( filename );
+		where.line = line;
+		s_iniBlockPlaces[key] = where;
+		return;
+	}
+	if ( !tracked )
+		return;
+	INIBlockPlace again;
+	again.file = iniPlaceFile( filename );
+	again.line = line;
+	if ( again.file == first->second.file && again.line == first->second.line )
+		return;	// the same file read again
+	const std::string text = std::string( kind ) + " '" + name + "': first " + iniPlaceText( first->second ) + ", again " + iniPlaceText( again );
+	s_iniDuplicates.push_back( text );
+	fprintf( stderr, "[INI] a second definition: %s\n", text.c_str() );
+	fflush( stderr );
+}
+
+AsciiString INIDiagnostics::firstPlace( const char *kind, const char *name )
+{
+	if ( kind == nullptr || name == nullptr )
+		return AsciiString::TheEmptyString;
+	std::map<std::string, INIBlockPlace>::const_iterator first = s_iniBlockPlaces.find( std::string( iniNameList( kind ) ) + " " + name );
+	if ( first == s_iniBlockPlaces.end() )
+		return AsciiString::TheEmptyString;
+	return AsciiString( iniPlaceText( first->second ).c_str() );
+}
+
+Int INIDiagnostics::getDuplicateCount()
+{
+	return (Int)s_iniDuplicates.size();
+}
+
+const char *INIDiagnostics::getDuplicate( Int n )
+{
+	return n >= 0 && n < (Int)s_iniDuplicates.size() ? s_iniDuplicates[n].c_str() : "";
+}
+
+void INIDiagnostics::noteMissing( const char *kind, const char *name, const AsciiString &filename, Int line )
+{
+	if ( kind == nullptr || name == nullptr || *name == '\0' )
+		return;
+	INIMissing missing;
+	missing.kind = kind;
+	missing.name = name;
+	missing.place.file = iniPlaceFile( filename );
+	missing.place.line = line;
+	s_iniMissing.push_back( missing );
+	s_iniMissingSettled = FALSE;
+}
+
+namespace
+{
+	/// whether a definition of the kind and name is loaded now
+	Bool iniDefinedNow( const std::string &kind, const std::string &name )
+	{
+		const AsciiString n( name.c_str() );
+		if ( kind == "Object" )
+			return TheThingFactory != nullptr && TheThingFactory->findTemplate( n, FALSE ) != nullptr;
+		if ( kind == "Armor" )
+			return TheArmorStore != nullptr && TheArmorStore->findArmorTemplate( n ) != nullptr;
+		if ( kind == "Weapon" )
+			return TheWeaponStore != nullptr && TheWeaponStore->findWeaponTemplate( n ) != nullptr;
+		if ( kind == "FXList" )
+			return TheFXListStore != nullptr && TheFXListStore->findFXList( n.str() ) != nullptr;
+		if ( kind == "ParticleSystem" )
+			return TheParticleSystemManager != nullptr && TheParticleSystemManager->findTemplate( n ) != nullptr;
+		if ( kind == "DamageFX" )
+			return TheDamageFXStore != nullptr && TheDamageFXStore->findDamageFX( n ) != nullptr;
+		if ( kind == "ObjectCreationList" )
+			return TheObjectCreationListStore != nullptr && TheObjectCreationListStore->findObjectCreationList( n.str() ) != nullptr;
+		if ( kind == "Upgrade" )
+			return TheUpgradeCenter != nullptr && TheUpgradeCenter->findUpgrade( n ) != nullptr;
+		if ( kind == "SpecialPower" )
+			return TheSpecialPowerStore != nullptr && TheSpecialPowerStore->findSpecialPowerTemplate( n ) != nullptr;
+		return FALSE;
+	}
+
+	/// drop the names defined since they were read (a later file defined them): what stays is missing
+	void iniSettleMissing()
+	{
+		if ( s_iniMissingSettled )
+			return;
+		std::vector<INIMissing> still;
+		for ( size_t i = 0; i < s_iniMissing.size(); ++i )
+			if ( !iniDefinedNow( s_iniMissing[i].kind, s_iniMissing[i].name ) )
+				still.push_back( s_iniMissing[i] );
+		s_iniMissing.swap( still );
+		s_iniMissingSettled = TRUE;
+	}
+}
+
+void INIDiagnostics::noteUnknownField( const char *field, const AsciiString &filename, Int line )
+{
+	INIBlockPlace where;
+	where.file = iniPlaceFile( filename );
+	where.line = line;
+	const std::string text = std::string( "'" ) + ( field != nullptr ? field : "" ) + "' in "
+		+ ( s_iniCurrentBlock.empty() ? std::string( "a block" ) : s_iniCurrentBlock ) + " at " + iniPlaceText( where );
+	s_iniUnknownFields.push_back( text );
+	fprintf( stderr, "[INI] a field no reader knows, passed over: %s\n", text.c_str() );
+	fflush( stderr );
+}
+
+Int INIDiagnostics::getUnknownFieldCount()
+{
+	return (Int)s_iniUnknownFields.size();
+}
+
+const char *INIDiagnostics::getUnknownField( Int n )
+{
+	return n >= 0 && n < (Int)s_iniUnknownFields.size() ? s_iniUnknownFields[n].c_str() : "";
+}
+
+Int INIDiagnostics::getMissingCount()
+{
+	iniSettleMissing();
+	return (Int)s_iniMissing.size();
+}
+
+AsciiString INIDiagnostics::getMissing( Int n )
+{
+	iniSettleMissing();
+	if ( n < 0 || n >= (Int)s_iniMissing.size() )
+		return AsciiString::TheEmptyString;
+	const INIMissing &missing = s_iniMissing[n];
+	const std::string text = missing.kind + " '" + missing.name + "' at " + iniPlaceText( missing.place );
+	return AsciiString( text.c_str() );
+}
+
+Int INIDiagnostics::getOverrideCount()
+{
+	return (Int)s_iniOverrides.size();
+}
+
+const char *INIDiagnostics::getOverride( Int n )
+{
+	return n >= 0 && n < (Int)s_iniOverrides.size() ? s_iniOverrides[n].c_str() : "";
+}
+
+//-------------------------------------------------------------------------------------------------
 /** Load and parse an INI file */
 //-------------------------------------------------------------------------------------------------
 UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
@@ -433,6 +742,8 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 	prepFile(filename, loadType);
 	fprintf(stderr, "[INI] load - prepFile completed\n");
 	fflush(stderr);
+	// Tiberium Project @feature (06.20) where the file is read from (and a file of its path elsewhere, read over)
+	INIDiagnostics::noteFile( filename );
 
 	try
 	{
@@ -460,6 +771,10 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 				INIBlockParse parse = findBlockParse(token);
 				if (parse)
 				{
+					// Tiberium Project @feature (06.20) the block's place, and a second definition noted (not a map's overrides,
+					// not a load made to continue blocks across files)
+					INIDiagnostics::noteBlock( token, currentLine.str(), getFilename(), (Int)getLineNum(),
+						loadType != INI_LOAD_CREATE_OVERRIDES && loadType != INI_LOAD_MULTIFILE );
 					#ifdef DEBUG_CRASHING
 					static_assert(ARRAY_SIZE(m_curBlockStart) >= ARRAY_SIZE(m_buffer), "Incorrect array size");
 					strcpy(m_curBlockStart, m_buffer);
@@ -1320,6 +1635,9 @@ void INI::parseThingTemplate( INI* ini, void * /*instance*/, void *store, const 
 	{
 		const ThingTemplate *tt = TheThingFactory->findTemplate(token);	// could be null!
 		DEBUG_ASSERTCRASH(tt, ("ThingTemplate %s not found!",token));
+		// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+		if ( tt == nullptr )
+			INIDiagnostics::noteMissing( "Object", token, ini->getFilename(), (Int)ini->getLineNum() );
 		// assign it, even if null!
 		*theThingTemplate = tt;
 	}
@@ -1344,6 +1662,9 @@ void INI::parseArmorTemplate( INI* ini, void * /*instance*/, void *store, const 
 	{
 		const ArmorTemplate *tt = TheArmorStore->findArmorTemplate(token);	// could be null!
 		DEBUG_ASSERTCRASH(tt, ("ArmorTemplate %s not found!",token));
+		// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+		if ( tt == nullptr )
+			INIDiagnostics::noteMissing( "Armor", token, ini->getFilename(), (Int)ini->getLineNum() );
 		// assign it, even if null!
 		*theArmorTemplate = tt;
 	}
@@ -1362,6 +1683,9 @@ void INI::parseWeaponTemplate( INI* ini, void * /*instance*/, void *store, const
 
 	const WeaponTemplate *tt = TheWeaponStore->findWeaponTemplate(token);	// could be null!
 	DEBUG_ASSERTCRASH(tt || stricmp(token, "None") == 0, ("WeaponTemplate %s not found!",token));
+	// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+	if ( tt == nullptr && stricmp( token, "None" ) != 0 )
+		INIDiagnostics::noteMissing( "Weapon", token, ini->getFilename(), (Int)ini->getLineNum() );
 	// assign it, even if null!
 	*theWeaponTemplate = tt;
 
@@ -1379,6 +1703,9 @@ void INI::parseFXList( INI* ini, void * /*instance*/, void *store, const void* /
 
 	const FXList *fxl = TheFXListStore->findFXList(token);	// could be null!
 	DEBUG_ASSERTCRASH(fxl != nullptr || stricmp(token, "None") == 0, ("FXList %s not found!",token));
+	// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+	if ( fxl == nullptr && stricmp( token, "None" ) != 0 )
+		INIDiagnostics::noteMissing( "FXList", token, ini->getFilename(), (Int)ini->getLineNum() );
 	// assign it, even if null!
 	*theFXList = fxl;
 
@@ -1393,6 +1720,9 @@ void INI::parseParticleSystemTemplate( INI *ini, void * /*instance*/, void *stor
 
 	const ParticleSystemTemplate *pSystemT = TheParticleSystemManager->findTemplate( AsciiString( token ) );
 	DEBUG_ASSERTCRASH( pSystemT || stricmp( token, "None" ) == 0, ("ParticleSystem %s not found!",token) );
+	// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+	if ( pSystemT == nullptr && stricmp( token, "None" ) != 0 )
+		INIDiagnostics::noteMissing( "ParticleSystem", token, ini->getFilename(), (Int)ini->getLineNum() );
 
 	typedef const ParticleSystemTemplate* ConstParticleSystemTemplatePtr;
 	ConstParticleSystemTemplatePtr* theParticleSystemTemplate = (ConstParticleSystemTemplatePtr*)store;
@@ -1419,6 +1749,9 @@ void INI::parseDamageFX( INI* ini, void * /*instance*/, void *store, const void*
 	{
 		const DamageFX *fxl = TheDamageFXStore->findDamageFX(token);	// could be null!
 		DEBUG_ASSERTCRASH(fxl, ("DamageFX %s not found!",token));
+		// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+		if ( fxl == nullptr )
+			INIDiagnostics::noteMissing( "DamageFX", token, ini->getFilename(), (Int)ini->getLineNum() );
 		// assign it, even if null!
 		*theDamageFX = fxl;
 	}
@@ -1437,6 +1770,9 @@ void INI::parseObjectCreationList( INI* ini, void * /*instance*/, void *store, c
 
 	const ObjectCreationList *ocl = TheObjectCreationListStore->findObjectCreationList(token);	// could be null!
 	DEBUG_ASSERTCRASH(ocl || stricmp(token, "None") == 0, ("ObjectCreationList %s not found!",token));
+	// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+	if ( ocl == nullptr && stricmp( token, "None" ) != 0 )
+		INIDiagnostics::noteMissing( "ObjectCreationList", token, ini->getFilename(), (Int)ini->getLineNum() );
 	// assign it, even if null!
 	*theObjectCreationList = ocl;
 
@@ -1457,6 +1793,9 @@ void INI::parseUpgradeTemplate( INI* ini, void * /*instance*/, void *store, cons
 
 	const UpgradeTemplate *uu = TheUpgradeCenter->findUpgrade( token );
 	DEBUG_ASSERTCRASH( uu || stricmp( token, "None" ) == 0, ("Upgrade %s not found!",token) );
+	// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+	if ( uu == nullptr && stricmp( token, "None" ) != 0 )
+		INIDiagnostics::noteMissing( "Upgrade", token, ini->getFilename(), (Int)ini->getLineNum() );
 
 	typedef const UpgradeTemplate* ConstUpgradeTemplatePtr;
 	ConstUpgradeTemplatePtr* theUpgradeTemplate = (ConstUpgradeTemplatePtr *)store;
@@ -1480,6 +1819,8 @@ void INI::parseSpecialPowerTemplate( INI* ini, void * /*instance*/, void *store,
 	if( !sPowerT && stricmp( token, "None" ) != 0 )
 	{
 		DEBUG_CRASH( ("[LINE: %d in '%s'] Specialpower %s not found!", ini->getLineNum(), ini->getFilename().str(), token) );
+		// Tiberium Project @feature (06.20) a name no definition has yet: settled once the data is loaded
+		INIDiagnostics::noteMissing( "SpecialPower", token, ini->getFilename(), (Int)ini->getLineNum() );
 	}
 
 	typedef const SpecialPowerTemplate* ConstSpecialPowerTemplatePtr;
@@ -1652,6 +1993,9 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 				{
 					DEBUG_CRASH( ("[LINE: %d - FILE: '%s'] Unknown field '%s' in block '%s'",
 														 INI::getLineNum(), INI::getFilename().str(), field, m_curBlockStart) );
+					// Tiberium Project @feature (06.20) a field no reader of the block knows is passed over, as it always
+					// was in a release build; noted, so data written for another engine is seen
+					INIDiagnostics::noteUnknownField( field, getFilename(), (Int)getLineNum() );
 				}
 
 			}

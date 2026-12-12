@@ -65,6 +65,7 @@
 #include "Common/PlayerTemplate.h"
 #include "Common/version.h"	// Tiberium Project (15.13) the build id in the log
 #include "Common/FileSystem.h"	// Tiberium Project (15.13) whether the map loaded is there
+#include "Common/INIDiagnostics.h"	// Tiberium Project (06.20) the INI data's duplicates
 #include "GameLogic/Module/SpecialPowerModule.h"
 #include "GameLogic/PartitionManager.h"
 #include "Common/Team.h"
@@ -994,6 +995,19 @@ void TiberiumTest::update()
 		log( "test run: id %s, build %s of %s, mod '%s', %d steps", s_runId.empty() ? "-" : s_runId.c_str(),
 			TheVersion != nullptr ? TheVersion->getAsciiGitShortHash().str() : "?", TheVersion != nullptr ? TheVersion->getAsciiGitCommitTime().str() : "?",
 			TheGlobalData->m_modDir.isNotEmpty() ? TheGlobalData->m_modDir.str() : TheGlobalData->m_modBIG.str(), (int)s_uiSteps.size() );
+		// Tiberium Project @feature (06.20) the named INI blocks met twice at start-up, each with both places
+		log( "test run: id %s, INI duplicates %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getDuplicateCount() );
+		for ( Int i = 0; i < INIDiagnostics::getDuplicateCount() && i < 500; ++i )
+			log( "INI duplicate: %s", INIDiagnostics::getDuplicate( i ) );
+		log( "test run: id %s, INI files read over another %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getOverrideCount() );
+		for ( Int i = 0; i < INIDiagnostics::getOverrideCount() && i < 500; ++i )
+			log( "INI file over another: %s", INIDiagnostics::getOverride( i ) );
+		log( "test run: id %s, INI missing references %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getMissingCount() );
+		for ( Int i = 0; i < INIDiagnostics::getMissingCount() && i < 500; ++i )
+			log( "INI missing reference: %s", INIDiagnostics::getMissing( i ).str() );
+		log( "test run: id %s, INI unknown fields %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getUnknownFieldCount() );
+		for ( Int i = 0; i < INIDiagnostics::getUnknownFieldCount() && i < 500; ++i )
+			log( "INI unknown field: %s", INIDiagnostics::getUnknownField( i ) );
 	}
 
 	const Bool inGame = TheGameLogic != nullptr && TheGameLogic->isInGame();

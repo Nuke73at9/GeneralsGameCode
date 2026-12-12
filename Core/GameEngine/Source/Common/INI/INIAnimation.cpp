@@ -31,7 +31,11 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/INI.h"
+#include "Common/INIDiagnostics.h"	// Tiberium Project (06.20)
+#include "Common/INIException.h"
 #include "GameClient/Anim2D.h"
+
+#include <string>
 
 //-------------------------------------------------------------------------------------------------
 /** Parse animation entry */
@@ -76,12 +80,13 @@ void INI::parseAnim2DDefinition( INI* ini )
 		DEBUG_CRASH(( "INI::parseAnim2DDefinition - Animation template '%s' already exists",
 									animTemplate->getName().str() ));
 
-		// Tiberium Project @bugfix keep the first and read the second block into a template of its own, then drop it, so
-		// the reader goes on after its End: returning at once left the block's fields to be read as blocks, and the whole
-		// load stopped on "Unknown block" (a second C4PowerIcon in a mod's archives stopped the game's start-up, 4/12)
-		fprintf( stderr, "[INI] '%s' line %d: a second Animation '%s' is skipped; the first one stands\n",
-						 ini->getFilename().str(), (int)ini->getLineNum(), name.str() );
-		fflush( stderr );
+		// Tiberium Project @bugfix keep the first and read the second block into a template of its own, so the reader
+		// goes on after its End: returning at once left the block's fields to be read as blocks, and the whole load
+		// stopped on "Unknown block" (a second C4PowerIcon in a mod's archives stopped the game's start-up, 4/12).
+		// (06.20) The two are then compared: the same frames, rate and mode, the second is skipped with a note naming
+		// both places; anything else stops the start-up with both places named, a conflict the data must settle.
+		const AsciiString againAt = INIDiagnostics::place( ini->getFilename(), (Int)ini->getLineNum() );
+		const AsciiString firstAt = INIDiagnostics::firstPlace( "Animation", name.str() );
 		Anim2DTemplate *spare = newInstance(Anim2DTemplate)( name );
 		try
 		{
@@ -92,8 +97,39 @@ void INI::parseAnim2DDefinition( INI* ini )
 			deleteInstance( spare );
 			throw;
 		}
+		std::string differs;
+		if ( spare->getNumFrames() != animTemplate->getNumFrames() )
+			differs += " its number of frames,";
+		else
+		{
+			for ( UnsignedShort i = 0; i < spare->getNumFrames(); ++i )
+				if ( spare->getFrame( i ) != animTemplate->getFrame( i ) )
+				{
+					differs += " its images,";
+					break;
+				}
+		}
+		if ( spare->getNumFramesBetweenUpdates() != animTemplate->getNumFramesBetweenUpdates() )
+			differs += " its rate,";
+		if ( spare->getAnimMode() != animTemplate->getAnimMode() )
+			differs += " its mode,";
+		if ( spare->isRandomizedStartFrame() != animTemplate->isRandomizedStartFrame() )
+			differs += " its random start,";
 		deleteInstance( spare );
-		return;
+		if ( differs.empty() )
+		{
+			fprintf( stderr, "[INI] the same Animation '%s' again at %s is skipped; the first, at %s, stands\n", name.str(),
+				againAt.str(), firstAt.isNotEmpty() ? firstAt.str() : "an earlier file" );
+			fflush( stderr );
+			return;
+		}
+		differs.erase( differs.size() - 1 );
+		char buff[1024];
+		snprintf( buff, ARRAY_SIZE( buff ), "Animation '%s' is defined twice, differently (%s): first at %s, again at %s\n",
+			name.str(), differs.c_str() + 1, firstAt.isNotEmpty() ? firstAt.str() : "an earlier file", againAt.str() );
+		fprintf( stderr, "[INI] ERROR: %s", buff );
+		fflush( stderr );
+		throw INIException( buff );
 
 	}
 

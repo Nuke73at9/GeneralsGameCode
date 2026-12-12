@@ -61,6 +61,7 @@ set(GAMEENGINE_SRC
 #    Include/Common/Handicap.h
 #    Include/Common/IgnorePreferences.h
     Include/Common/INI.h
+    Include/Common/INIDiagnostics.h
 #    Include/Common/INIException.h
 #    Include/Common/KindOf.h
 #    Include/Common/LadderPreferences.h
