@@ -207,25 +207,32 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** the menu, on a 1280 by 720 sheet scaled to the screen's height and centred across it. Zero Hour's menu map
+	/** the menu, on a 1280 by 720 sheet scaled to fit the screen and centred on it. Zero Hour's menu map
 		goes on behind it, darkened. */
+	// Tiberium Project @feature (11.32) the texts of a kind drawn at one size under the menus' text scale
+	TextGroup s_lookGroup, s_mainGroup, s_sideGroup, s_difficultyGroup;
+
 	void draw( GameWindow *, WinInstanceData * )
 	{
 		if( TheDisplay == nullptr || TheDisplayStringManager == nullptr || TheFontLibrary == nullptr )
 			return;
 		const Int sw = TheDisplay->getWidth(), sh = TheDisplay->getHeight();
-		const Real u = sh / 720.0f;
-		const Int ox = ( sw - (Int)( 1280.0f * u ) ) / 2;
+		// (Tiberium Project @bugfix (11.32) the whole sheet on any screen: on one narrower than 16:9 it ran off both sides)
+		Real u = 1.0f;
+		Int ox = 0, oy = 0;
+		sheetOf( sw, sh, &u, &ox, &oy );
 		const Look l = lookOf( TiberiumSettings::getStyle() );
 		#define PX( v ) ( ox + (Int)( ( v ) * u ) )
-		#define PY( v ) ( (Int)( ( v ) * u ) )
+		#define PY( v ) ( oy + (Int)( ( v ) * u ) )
 		#define PS( v ) ( (Int)( ( v ) * u ) )
 		const Int mainSize = max( 9, PS( 15.0f ) ), sideSize = max( 8, PS( 12.0f ) ), noteSize = max( 8, PS( 13.0f ) );
 		const Int oldHover = s_hover;
 		const Bool asking = MainMenuAsksDifficulty();
 		s_hits.clear();
+		// Tiberium Project @feature (11.32) the menus' text scale, each text held to its room
+		ScopedTextScale textScale( TiberiumSettings::getMenuTextScale() );
 
-		drawBackdrop( l, ox, u, sw, sh, "MAIN MENU", 175 );
+		drawBackdrop( l, ox, oy, u, sw, sh, "MAIN MENU", 175 );
 
 		// the look's switch, top right
 		for( Int i = 0; i < 2; ++i )
@@ -235,7 +242,8 @@ namespace
 			TheDisplay->drawFillRect( x, y, w, h, on ? l.fillOn : l.fill );
 			TheDisplay->drawOpenRect( x, y, w, h, on ? 2.0f : 1.0f, on || hover ? l.hi : l.accentDim );
 			const char *name = i == TiberiumSettings::STYLE_NOD ? "NOD" : "GDI";
-			drawText( name, sideSize, TRUE, x + ( w - widthOf( name, sideSize, TRUE ) ) / 2, y + PS( 7 ), on || hover ? l.text : l.textDim );
+			ScopedTextGroup group( s_lookGroup );
+			drawTextFit( name, sideSize, TRUE, x, y, w, h, on || hover ? l.text : l.textDim, TRUE );
 			addHit( HIT_STYLE, i, x, y, w, h );
 		}
 
@@ -260,6 +268,7 @@ namespace
 				continue;
 			const Int x = PX( 210 ), y = PY( 214 + placeOf( i ) * 54 ), w = PS( 240 ), h = PS( 44 );
 			const Bool hover = oldHover == (Int)s_hits.size() && !asking;
+			ScopedTextGroup group( s_mainGroup );
 			drawButton( l, x, y, w, h, u, s_main[i].label, mainSize, i == s_open, hover, asking );
 			if( hover )
 			{
@@ -278,6 +287,7 @@ namespace
 			{
 				const Int x = PX( 482 ), y = PY( top + 2 + i * 42 ), w = PS( 210 ), h = PS( 36 );
 				const Bool hover = oldHover == (Int)s_hits.size() && !asking;
+				ScopedTextGroup group( s_sideGroup );
 				drawButton( l, x, y, w, h, u, s_side[s_open][i].label, sideSize, FALSE, hover, asking );
 				if( hover )
 				{
@@ -292,6 +302,7 @@ namespace
 				{
 					const Int x = PX( 706 ), y = PY( top + 2 + i * 42 ), w = PS( 150 ), h = PS( 36 );
 					const Bool hover = oldHover == (Int)s_hits.size();
+					ScopedTextGroup group( s_difficultyGroup );
 					drawButton( l, x, y, w, h, u, s_difficulty[i].label, sideSize, FALSE, hover, FALSE );
 					addHit( HIT_DIFFICULTY, i, x, y, w, h );
 				}
@@ -305,9 +316,9 @@ namespace
 		{
 			const Int x = PX( 880 ), y = PY( 96 ), w = PS( 360 ), h = PS( 108 );
 			drawFrame( l, x, y, w, h, u );
-			drawText( noteTitle, sideSize, TRUE, x + PS( 14 ), y + PS( 12 ), l.accent );
+			drawTextFit( noteTitle, sideSize, TRUE, x + PS( 14 ), y + PS( 12 ), w - PS( 28 ), PS( 21 ), l.accent, FALSE );
 			TheDisplay->drawLine( x + PS( 10 ), y + PS( 34 ), x + w - PS( 10 ), y + PS( 34 ), 1.0f, l.accentDim );
-			drawWrapped( note, noteSize, FALSE, x + PS( 14 ), y + PS( 44 ), w - PS( 28 ), l.text );
+			drawWrapped( note, noteSize, FALSE, x + PS( 14 ), y + PS( 44 ), w - PS( 28 ), l.text, h - PS( 50 ) );
 		}
 		#undef PX
 		#undef PY

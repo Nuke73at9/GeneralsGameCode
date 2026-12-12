@@ -110,6 +110,7 @@
 #include "GameClient/TiberiumMenu.h"
 #include "GameClient/TiberiumSettings.h"
 #include "GameClient/TiberiumSkirmish.h"
+#include "GameClient/TiberiumSkin.h"
 #include "GameClient/TiberiumHUD.h"
 #include "GameClient/TiberiumSidebar.h"
 #include "GameLogic/AbramCheats.h"
@@ -3420,6 +3421,14 @@ void TiberiumTest::update()
 			char what[4000];
 			TiberiumHUD::auditLayout( what, sizeof( what ) );
 			log( "frame %d: ui: hud audit: %s", (int)s_frame, what );
+		}
+		else if ( step.action == "menuaudit" )
+		{
+			// Tiberium Project @feature (11.32) the texts the menu screen on top drew last: how many, at what text scale,
+			// any over another, off the screen or not fitting their room
+			char what[4000];
+			TiberiumSkin::auditTexts( what, sizeof( what ) );
+			log( "frame %d: ui: menu audit: %s", (int)s_frame, what );
 		}
 #endif
 #if RTS_ZEROHOUR

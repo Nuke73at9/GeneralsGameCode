@@ -39,6 +39,9 @@ public:
 	/// Tiberium Project @feature (11.29) the interface scale (InterfaceScale in Options.ini, a percent): the HUD's size over
 	/// C&C4's at the screen's height; 1 when it is not set
 	static Real getInterfaceScale();
+	/// Tiberium Project @feature (11.32) the menus' text scale (MenuTextScale in Options.ini, a percent, 100 to 200): the
+	/// Tiberium menus' text times it, held by each screen to what its layout fits; 1 when it is not set
+	static Real getMenuTextScale();
 	/// Tiberium Project @feature (10.22) which of C&C4's rings on the ground are drawn under units (GroundRings in Options.ini)
 	enum { RINGS_OFF, RINGS_SELECTED, RINGS_ALL };
 	static Int getGroundRings();

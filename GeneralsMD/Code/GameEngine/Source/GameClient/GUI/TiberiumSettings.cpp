@@ -44,7 +44,7 @@ namespace
 {
 	//-----------------------------------------------------------------------------------------------
 	// the settings: each a row of choices on one of the pages
-	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_SCALE, ROW_RINGS, ROW_SHROUD, ROW_COUNT };
+	enum { ROW_FPS, ROW_VSYNC, ROW_SMOOTH, ROW_REALTIME, ROW_SKIRMISH, ROW_STYLE, ROW_SCALE, ROW_RINGS, ROW_SHROUD, ROW_MENUTEXT, ROW_COUNT };
 	enum { PAGE_PACE, PAGE_INTERFACE, PAGE_COUNT, TAB_ZERO_HOUR = PAGE_COUNT, TAB_COUNT };
 	enum { MAX_CHOICES = 7 };
 
@@ -66,19 +66,22 @@ namespace
 		{ PAGE_PACE, nullptr, "Skirmish speed", "Logic frames a second in skirmish games", 4, { "Slow 20", "Normal 30", "Fast 45", "Very fast 60" } },
 		{ PAGE_INTERFACE, "LOOK", "Style", "The menus' look", 2, { "GDI", "Nod" } },
 		// Tiberium Project @feature (11.29) the interface's size; (11.31) 75 to 200% by quarters, as the directive of 11/12 asks
-		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size (100%: as in C4), as far as the screen fits it", 6,
+		{ PAGE_INTERFACE, "SIZE", "Interface scale", "The HUD's size (100%: as in C4)", 6,
 			{ "75%", "100%", "125%", "150%", "175%", "200%" } },
 		// Tiberium Project @feature (10.22) C&C4's rings on the ground (sensors, detectors, shields, the Rig's)
 		{ PAGE_INTERFACE, "GROUND", "Ground rings", "Sensor, shield and repair rings under units", 3, { "Off", "Selected", "All" } },
 		// Tiberium Project @feature (05.14) C&C4's shroud with the C&C4 look: Zero Hour's, C&C4's, or C&C4's with ground
 		// seen before drawn clear, as its multiplayer draws it (Options.ini Sage2Shroud, Sage2ShroudFog)
 		{ PAGE_INTERFACE, "SHROUD", "Shroud", "Ground out of sight. Applies at the next start", 3, { "Zero Hour", "C4", "C4, no fog" } },
+		// Tiberium Project @feature (11.32) the menus' text, a scale of its own (the directive of 11/12, section 3)
+		{ PAGE_INTERFACE, "MENUS", "Menu text", "The menus' text size; their layouts kept", 5, { "100%", "125%", "150%", "175%", "200%" } },
 	};
 	const char *const s_tabNames[TAB_COUNT] = { "FRAME RATE AND SPEED", "INTERFACE", "ZERO HOUR'S OPTIONS" };
 	const Int s_fpsValues[7] = { 30, 60, 120, 144, 165, 240, 0 };
 	const Int s_tickValues[4] = { 20, 30, 45, 60 };
 	const Int s_scaleValues[6] = { 75, 100, 125, 150, 175, 200 };
 	const Int SCALE_DEFAULT = 1;				///< 100%
+	const Int s_menuTextValues[5] = { 100, 125, 150, 175, 200 };	///< Tiberium Project (11.32)
 
 	// what a click lands on
 	enum HitKind { HIT_NONE, HIT_TAB, HIT_CHOICE, HIT_BACK, HIT_DEFAULTS, HIT_ACCEPT };
@@ -94,6 +97,7 @@ namespace
 	Int s_choice[ROW_COUNT];						///< the choice lit in each row, -1: none (the key is not in Options.ini)
 	Int s_style = -1;										///< the look in use (-1: not read yet)
 	Real s_interfaceScale = -1.0f;			///< Tiberium Project @feature (11.29) the interface scale in use (-1: not read yet)
+	Real s_menuTextScale = -1.0f;				///< Tiberium Project @feature (11.32) the menus' text scale in use (-1: not read yet)
 	Int s_wideNotes = 0;								///< Tiberium Project @bugfix (10.22) the page's notes that run under its choices, as last drawn
 	Int s_groundRings = -1;							///< Tiberium Project @feature (10.22) the ground rings: RINGS_OFF, _SELECTED, _ALL (-1: not read yet)
 	Int s_hover = -1;										///< index into s_hits
@@ -140,6 +144,12 @@ namespace
 		for( Int i = 0; i < 6; ++i )
 			if( s_scaleValues[i] == percent )
 				s_choice[ROW_SCALE] = i;
+		// Tiberium Project @feature (11.32) the menus' text; a scale of the player's own lights none and is kept
+		s_choice[ROW_MENUTEXT] = -1;
+		const Int menuPercent = (Int)( TiberiumSettings::getMenuTextScale() * 100.0f + 0.5f );
+		for( Int i = 0; i < 5; ++i )
+			if( s_menuTextValues[i] == menuPercent )
+				s_choice[ROW_MENUTEXT] = i;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -172,6 +182,11 @@ namespace
 			prefs.setInt( "InterfaceScale", s_scaleValues[s_choice[ROW_SCALE]] );
 			s_interfaceScale = s_scaleValues[s_choice[ROW_SCALE]] / 100.0f;
 		}
+		if( s_choice[ROW_MENUTEXT] >= 0 )
+		{
+			prefs.setInt( "MenuTextScale", s_menuTextValues[s_choice[ROW_MENUTEXT]] );
+			s_menuTextScale = s_menuTextValues[s_choice[ROW_MENUTEXT]] / 100.0f;
+		}
 		prefs.write();
 
 		s_style = s_choice[ROW_STYLE] == TiberiumSettings::STYLE_NOD ? TiberiumSettings::STYLE_NOD : TiberiumSettings::STYLE_GDI;
@@ -200,6 +215,7 @@ namespace
 		s_choice[ROW_SCALE] = SCALE_DEFAULT;
 		s_choice[ROW_RINGS] = TiberiumSettings::RINGS_ALL;
 		s_choice[ROW_SHROUD] = 1;
+		s_choice[ROW_MENUTEXT] = 0;
 	}
 
 	//-----------------------------------------------------------------------------------------------
@@ -255,23 +271,32 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** the panel: laid out on a 1280 by 720 sheet scaled to the screen's height and centred across it; the parts a
+	/** the panel: laid out on a 1280 by 720 sheet scaled to fit the screen and centred on it; the parts a
 		click can land on are noted as they are drawn */
+	// Tiberium Project @feature (11.32) the texts of a kind drawn at one size under the menus' text scale
+	TextGroup s_tabGroup, s_sectionGroup, s_labelGroup, s_noteGroup, s_choiceGroup, s_buttonGroup;
+
 	void draw( GameWindow *, WinInstanceData * )
 	{
 		if( TheDisplay == nullptr || TheDisplayStringManager == nullptr || TheFontLibrary == nullptr )
 			return;
 		const Int sw = TheDisplay->getWidth(), sh = TheDisplay->getHeight();
-		const Real u = sh / 720.0f;
-		const Int ox = ( sw - (Int)( 1280.0f * u ) ) / 2;
+		// (Tiberium Project @bugfix (11.32) the whole sheet on any screen: on one narrower than 16:9 it ran off both sides)
+		Real u = 1.0f;
+		Int ox = 0, oy = 0;
+		sheetOf( sw, sh, &u, &ox, &oy );
 		// (the look the rows choose shows at once, kept or not)
 		const Look l = lookOf( s_choice[ROW_STYLE] == TiberiumSettings::STYLE_NOD ? TiberiumSettings::STYLE_NOD : TiberiumSettings::STYLE_GDI );
 		#define PX( v ) ( ox + (Int)( ( v ) * u ) )
-		#define PY( v ) ( (Int)( ( v ) * u ) )
+		#define PY( v ) ( oy + (Int)( ( v ) * u ) )
 		#define PS( v ) ( (Int)( ( v ) * u ) )
 		const Int titleSize = max( 12, PS( 19.0f ) ), labelSize = max( 9, PS( 14.0f ) ), noteSize = max( 8, PS( 11.0f ) ), tabSize = max( 8, PS( 12.0f ) );
 		const Int oldHover = s_hover;
 		s_hits.clear();
+		// Tiberium Project @feature (11.32) the menus' text scale, each text held to its room in the panel's layout (the
+		// scale the row chooses shows at once, kept or not, as the look does)
+		ScopedTextScale textScale( s_choice[ROW_MENUTEXT] >= 0 && s_choice[ROW_MENUTEXT] < 5 ? s_menuTextValues[s_choice[ROW_MENUTEXT]] / 100.0f
+			: TiberiumSettings::getMenuTextScale() );
 
 		TheDisplay->drawFillRect( 0, 0, sw, sh, l.shade );
 		// the screen's own frame: a line all round, a bright bar in its top edge, ticks down both sides
@@ -282,12 +307,13 @@ namespace
 			TheDisplay->drawLine( PX( 20 ), ty, PX( 30 ), ty, 1.0f, l.accentDim );
 			TheDisplay->drawLine( PX( 1250 ), ty, PX( 1260 ), ty, 1.0f, l.accentDim );
 		}
-		drawText( "SETTINGS", titleSize, TRUE, PX( 34 ), PY( 26 ), l.text );
+		drawTextFit( "SETTINGS", titleSize, TRUE, PX( 34 ), PY( 26 ), PS( 250 ), PS( 52 ), l.text, FALSE );
 
 		// the pages' tabs down the left
 		for( Int i = 0; i < TAB_COUNT; ++i )
 		{
 			const Int x = PX( 40 ), y = PY( 90 + i * 52 ), w = PS( 230 ), h = PS( 42 );
+			ScopedTextGroup group( s_tabGroup );
 			drawButton( l, x, y, w, h, u, s_tabNames[i], tabSize, i == s_page, oldHover == (Int)s_hits.size(), i != s_page );
 			addHit( HIT_TAB, i, 0, x, y, w, h );
 		}
@@ -295,8 +321,13 @@ namespace
 		// the page
 		const Int px = PX( 290 ), py = PY( 84 ), pw = PS( 950 ), ph = PS( 496 );
 		drawFrame( l, px, py, pw, ph, u );
-		drawText( s_tabNames[s_page], max( 10, PS( 15.0f ) ), TRUE, px + PS( 18 ), py + PS( 14 ), l.text );
-		drawText( "saved to Options.ini", noteSize, FALSE, px + pw - PS( 18 ) - widthOf( "saved to Options.ini", noteSize, FALSE ), py + PS( 17 ), l.textDim );
+		drawTextFit( s_tabNames[s_page], max( 10, PS( 15.0f ) ), TRUE, px + PS( 18 ), py + PS( 12 ), pw / 2 - PS( 18 ), PS( 28 ), l.text, FALSE );
+		{
+			// (on the header's right: as large as fits the half of it, then put against its right edge)
+			const UnicodeString saved( L"saved to Options.ini" );
+			const Int px2 = fitSize( saved, noteSize, FALSE, pw / 2 - PS( 36 ), PS( 26 ) );
+			drawTextPx( "saved to Options.ini", px2, FALSE, px + pw - PS( 18 ) - widthAtPx( "saved to Options.ini", px2, FALSE ), py + PS( 15 ), l.textDim );
+		}
 		TheDisplay->drawLine( px + PS( 12 ), py + PS( 42 ), px + pw - PS( 12 ), py + PS( 42 ), 1.0f, l.accentDim );
 		Int y = py + PS( 52 );
 		s_wideNotes = 0;
@@ -307,25 +338,47 @@ namespace
 				continue;
 			if( row.section != nullptr )
 			{
-				drawText( row.section, noteSize, TRUE, px + PS( 18 ), y + PS( 4 ), l.accent );
+				ScopedTextGroup group( s_sectionGroup );
+				drawTextFit( row.section, noteSize, TRUE, px + PS( 18 ), y + PS( 4 ), PS( 306 ), PS( 21 ), l.accent, FALSE );
 				y += PS( 26 );
 			}
-			drawText( row.label, labelSize, FALSE, px + PS( 18 ), y + PS( 2 ), l.text );
-			drawText( row.note, noteSize, FALSE, px + PS( 18 ), y + PS( 22 ), l.textDim );
-			if( widthOf( row.note, noteSize, FALSE ) > PS( 330 ) - PS( 18 ) - PS( 6 ) )
+			// (Tiberium Project @feature (11.32) the label and its note in the row's left column, one under the other within
+			// the row's height; the note under the label as tall as it is drawn)
+			const Int labelPx = s_labelGroup.sizeFor( fitSize( row.label, labelSize, FALSE, PS( 306 ), PS( 25 ) ), labelSize );
+			drawTextPx( row.label, labelPx, FALSE, px + PS( 18 ), y + PS( 2 ), l.text );
+			const Int noteY = y + PS( 2 ) + max( PS( 20 ), heightAtPx( labelPx, FALSE ) );
+			{
+				ScopedTextGroup group( s_noteGroup );
+				drawTextFit( row.note, noteSize, FALSE, px + PS( 18 ), noteY, PS( 306 ), y + PS( 48 ) - noteY, l.textDim, FALSE );
+			}
+			if( widthAtPx( row.note, noteSize, FALSE ) > PS( 330 ) - PS( 18 ) - PS( 6 ) )
 				++s_wideNotes;	// (Tiberium Project @bugfix (10.22) the test's check: a note running under the choices)
 			Int x = px + PS( 330 );
 			const Int bh = PS( 30 );
+			// (Tiberium Project @feature (11.32) the choices' text as large as the scale asks and the row's room across holds,
+			// each in a box as tall as the row's)
+			const Int room = px + pw - PS( 18 ) - x;
+			Int choicePx = labelSize;
+			for( Int tryPx = max( labelSize, (Int)( labelSize * getTextScale() + 0.5f ) ); tryPx > labelSize; --tryPx )
+			{
+				Int across = 0;
+				for( Int c = 0; c < row.count; ++c )
+					across += widthAtPx( row.choices[c], tryPx, FALSE ) + PS( 22 ) + ( c > 0 ? PS( 4 ) : 0 );
+				if( across <= room && heightAtPx( tryPx, FALSE ) <= bh - 2 )
+				{
+					choicePx = tryPx;
+					break;
+				}
+			}
+			choicePx = s_choiceGroup.sizeFor( choicePx, labelSize );
 			for( Int c = 0; c < row.count; ++c )
 			{
-				const Int bw = widthOf( row.choices[c], labelSize, FALSE ) + PS( 22 );
+				const Int bw = widthAtPx( row.choices[c], choicePx, FALSE ) + PS( 22 );
 				const Bool on = s_choice[r] == c;
 				const Bool hover = oldHover == (Int)s_hits.size();
 				TheDisplay->drawFillRect( x, y + PS( 4 ), bw, bh, on ? l.fillOn : l.fill );
 				TheDisplay->drawOpenRect( x, y + PS( 4 ), bw, bh, on ? 2.0f : 1.0f, on || hover ? l.hi : l.accentDim );
-				DisplayString *s = textOf( row.choices[c], labelSize, FALSE );
-				if( s != nullptr )
-					s->draw( x + PS( 11 ), y + PS( 4 ) + ( bh - s->getFont()->height ) / 2, on || hover ? l.text : l.textDim, GameMakeColor( 0, 0, 0, 160 ) );
+				drawTextPx( row.choices[c], choicePx, FALSE, x + PS( 11 ), y + PS( 4 ) + ( bh - heightAtPx( choicePx, FALSE ) ) / 2, on || hover ? l.text : l.textDim );
 				addHit( HIT_CHOICE, r, c, x, y + PS( 4 ), bw, bh );
 				x += bw + PS( 4 );
 			}
@@ -339,11 +392,12 @@ namespace
 		for( Int i = 0; i < 3; ++i )
 		{
 			const Int x = PX( lefts[i] ), by = PY( 598 ), w = PS( 210 ), h = PS( 46 );
+			ScopedTextGroup group( s_buttonGroup );
 			drawButton( l, x, by, w, h, u, names[i], labelSize, i == 2, oldHover == (Int)s_hits.size(), i != 2 );
 			addHit( kinds[i], 0, 0, x, by, w, h );
 		}
-		drawText( s_page == PAGE_INTERFACE ? "In a match the HUD follows the faction you play."
-			: "The frame-rate limit, smooth motion and the game speed take effect when accepted.", noteSize, FALSE, px + PS( 18 ), py + ph - PS( 28 ), l.textDim );
+		drawTextFit( s_page == PAGE_INTERFACE ? "In a match the HUD follows the faction you play."
+			: "The frame-rate limit, smooth motion and the game speed take effect when accepted.", noteSize, FALSE, px + PS( 18 ), py + ph - PS( 30 ), pw - PS( 36 ), PS( 24 ), l.textDim, FALSE );
 		#undef PX
 		#undef PY
 		#undef PS
@@ -419,6 +473,19 @@ Real TiberiumSettings::getInterfaceScale()
 		s_interfaceScale = min( 200, max( 50, percent ) ) / 100.0f;
 	}
 	return s_interfaceScale;
+}
+
+//-------------------------------------------------------------------------------------------------
+Real TiberiumSettings::getMenuTextScale()
+{
+	// Tiberium Project @feature (11.32) Options.ini's MenuTextScale, a percent, kept between 100% and 200%
+	if( s_menuTextScale < 0.0f )
+	{
+		OptionPreferences prefs;
+		const Int percent = prefs.getInt( "MenuTextScale", 100 );
+		s_menuTextScale = min( 200, max( 100, percent ) ) / 100.0f;
+	}
+	return s_menuTextScale;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -528,7 +595,7 @@ void TiberiumSettings::describe( char *buffer, Int size )
 			(int)( getInterfaceScale() * 100.0f + 0.5f ), (int)getGroundRings() );
 		return;
 	}
-	snprintf( buffer, size, "open; page %d; %d parts; wide notes %d; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d, scale %d, rings %d, shroud %d", (int)s_page, (int)s_hits.size(), (int)s_wideNotes,
+	snprintf( buffer, size, "open; page %d; %d parts; wide notes %d; limit %d, sync %d, smooth %d, real time %d, skirmish %d, style %d, scale %d, rings %d, shroud %d, menu text %d", (int)s_page, (int)s_hits.size(), (int)s_wideNotes,
 		(int)s_choice[ROW_FPS], (int)s_choice[ROW_VSYNC], (int)s_choice[ROW_SMOOTH], (int)s_choice[ROW_REALTIME], (int)s_choice[ROW_SKIRMISH], (int)s_choice[ROW_STYLE],
-		(int)s_choice[ROW_SCALE], (int)s_choice[ROW_RINGS], (int)s_choice[ROW_SHROUD] );
+		(int)s_choice[ROW_SCALE], (int)s_choice[ROW_RINGS], (int)s_choice[ROW_SHROUD], (int)s_choice[ROW_MENUTEXT] );
 }

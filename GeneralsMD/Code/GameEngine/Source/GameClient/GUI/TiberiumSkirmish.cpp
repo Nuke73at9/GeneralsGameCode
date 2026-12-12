@@ -406,6 +406,11 @@ namespace
 	}
 
 	//-----------------------------------------------------------------------------------------------
+	// Tiberium Project @feature (11.32) the texts of a kind drawn at one size under the menus' text scale
+	TextGroup s_startGroup, s_cardNumberGroup, s_cardGroup, s_formLabelGroup, s_formFieldGroup, s_pairGroup, s_bottomGroup, s_mapTabGroup,
+		s_mapRowGroup, s_optionNameGroup, s_optionSettingGroup, s_listGroup;
+
+	//-----------------------------------------------------------------------------------------------
 	/** a map's picture with what is on it: supplies, tech buildings, and its start positions with the number of the
 		player on each. Where the screen is live a start position answers a click. */
 	void drawMap( const Look &l, Real u, const MapMetaData *md, const Image *image, Int x, Int y, Int w, Int h, Bool live, Int size )
@@ -413,7 +418,7 @@ namespace
 		if( md == nullptr || w <= 0 || h <= 0 || md->m_extent.width() <= 0.0f || md->m_extent.height() <= 0.0f )
 		{
 			const char *none = "No map chosen";
-			drawText( none, size, FALSE, x + ( w - widthOf( none, size, FALSE ) ) / 2, y + h / 2, l.textDim );
+			drawTextFit( none, size, FALSE, x, y + h / 2, w, h / 2, l.textDim, TEXT_CENTRE_TOP );
 			return;
 		}
 		ICoord2D ul, lr;
@@ -424,7 +429,7 @@ namespace
 		{
 			TheDisplay->drawFillRect( ul.x, ul.y, lr.x - ul.x, lr.y - ul.y, l.fill );
 			const char *none = "No picture of this map";
-			drawText( none, size, FALSE, x + ( w - widthOf( none, size, FALSE ) ) / 2, y + h / 2, l.textDim );
+			drawTextFit( none, size, FALSE, x, y + h / 2, w, h / 2, l.textDim, TEXT_CENTRE_TOP );
 		}
 		TheDisplay->drawOpenRect( ul.x, ul.y, lr.x - ul.x, lr.y - ul.y, 1.0f, l.accentDim );
 		const Real mw = md->m_extent.width(), mh = md->m_extent.height();
@@ -515,9 +520,8 @@ namespace
 			{
 				UnicodeString number;
 				number.format( L"%d", (int)( player + 1 ) );
-				DisplayString *s = textOf( number, size, TRUE );
-				if( s != nullptr )
-					s->draw( bx + ( box - s->getWidth() ) / 2, by + ( box - s->getFont()->height ) / 2, GameMakeColor( 255, 255, 255, 255 ), GameMakeColor( 0, 0, 0, 255 ) );
+				ScopedTextGroup group( s_startGroup );
+				drawTextFit( number, size, TRUE, bx, by, box, box, GameMakeColor( 255, 255, 255, 255 ), TEXT_CENTRE, GameMakeColor( 0, 0, 0, 255 ) );
 			}
 		}
 		#undef MAPX
@@ -549,9 +553,7 @@ namespace
 				inset = h - 2 * pad + pad;
 				TheDisplay->drawFillRect( x + pad, y + pad, h - 2 * pad, h - 2 * pad, color | 0xFF000000 );
 			}
-			DisplayString *s = textOf( name, size, FALSE );
-			drawTextIn( name, size, FALSE, x + pad + inset, s != nullptr ? y + ( h - s->getFont()->height ) / 2 : y, w - 3 * pad - inset - max( 5, (Int)( 9.0f * u ) ),
-				can ? l.text : l.textDim );
+			drawTextFit( name, size, FALSE, x + pad + inset, y, w - 3 * pad - inset - max( 5, (Int)( 9.0f * u ) ), h, can ? l.text : l.textDim, TEXT_LEFT_MIDDLE );
 		}
 		if( open )
 		{
@@ -582,11 +584,13 @@ namespace
 		TheDisplay->drawFillRect( x + 1, y + 1, tab, h - 2, color | 0xFF000000 );
 		UnicodeString number;
 		number.format( L"%d", (int)( i + 1 ) );
-		DisplayString *n = textOf( number, size + 3, TRUE );
-		if( n != nullptr )
-			n->draw( x + 1 + ( tab - n->getWidth() ) / 2, y + ( h - n->getFont()->height ) / 2, in ? GameMakeColor( 255, 255, 255, 255 ) : l.textDim, GameMakeColor( 0, 0, 0, 255 ) );
+		{
+			ScopedTextGroup group( s_cardNumberGroup );
+			drawTextFit( number, size + 3, TRUE, x + 1, y, tab, h, in ? GameMakeColor( 255, 255, 255, 255 ) : l.textDim, TEXT_CENTRE, GameMakeColor( 0, 0, 0, 255 ) );
+		}
 		const Int fh = CS( 22 ), x0 = x + tab + CS( 8 ), y0 = y + CS( 5 ), y1 = y + h - CS( 5 ) - fh;
 		const Int wide0 = CS( 166 ), gap = CS( 6 ), right = x + w - CS( 6 );
+		ScopedTextGroup group( s_cardGroup );	// (Tiberium Project 11.32: every card's fields at one size)
 		// who plays it: the player's own name on the first, a list on the others
 		if( i == 0 )
 			drawField( l, x0, y0, wide0, fh, u, s_name != nullptr ? GadgetTextEntryGetText( s_name ) : slot->getName(), size, FALSE, FALSE, FALSE );
@@ -607,14 +611,14 @@ namespace
 				start.format( L"Start %d", (int)( slot->getStartPos() + 1 ) );
 			else
 				start = L"Start: any";
-			DisplayString *s = textOf( start, size, FALSE );
-			drawText( start, size, FALSE, x0 + teamW + colourW + 2 * gap + CS( 6 ), s != nullptr ? y1 + ( fh - s->getFont()->height ) / 2 : y1, live ? l.textDim : l.accentDim );
+			const Int sx = x0 + teamW + colourW + 2 * gap + CS( 6 );
+			drawTextFit( start, size, FALSE, sx, y1, right - sx, fh, live ? l.textDim : l.accentDim, TEXT_LEFT_MIDDLE );
 		}
 		#undef CS
 	}
 
 	//-----------------------------------------------------------------------------------------------
-	/** the screen, on a 1280 by 720 sheet scaled to the screen's height and centred across it. Zero Hour's menu map
+	/** the screen, on a 1280 by 720 sheet scaled to fit the screen and centred on it. Zero Hour's menu map
 		goes on behind it, darkened. */
 	void draw( GameWindow *, WinInstanceData * )
 	{
@@ -626,11 +630,13 @@ namespace
 			s_my = TheMouse->getMouseStatus()->pos.y;
 		}
 		const Int sw = TheDisplay->getWidth(), sh = TheDisplay->getHeight();
-		const Real u = sh / 720.0f;
-		const Int ox = ( sw - (Int)( 1280.0f * u ) ) / 2;
+		// (Tiberium Project @bugfix (11.32) the whole sheet on any screen: on one narrower than 16:9 it ran off both sides)
+		Real u = 1.0f;
+		Int ox = 0, oy = 0;
+		sheetOf( sw, sh, &u, &ox, &oy );
 		const Look l = lookOf( TiberiumSettings::getStyle() );
 		#define PX( v ) ( ox + (Int)( ( v ) * u ) )
-		#define PY( v ) ( (Int)( ( v ) * u ) )
+		#define PY( v ) ( oy + (Int)( ( v ) * u ) )
 		#define PS( v ) ( (Int)( ( v ) * u ) )
 		const Int buttonSize = max( 9, PS( 15.0f ) ), labelSize = max( 8, PS( 12.0f ) ), textSize = max( 8, PS( 12.0f ) ), nameSize = max( 9, PS( 16.0f ) );
 		const Bool maps = mapsUp();
@@ -641,8 +647,10 @@ namespace
 		}
 		s_hits.clear();
 		s_under = s_list != nullptr || s_options;
+		// Tiberium Project @feature (11.32) the menus' text scale, each text held to its room
+		ScopedTextScale textScale( TiberiumSettings::getMenuTextScale() );
 
-		drawBackdrop( l, ox, u, sw, sh, maps ? "SKIRMISH: CHOOSE A MAP" : "SKIRMISH", 205 );
+		drawBackdrop( l, ox, oy, u, sw, sh, maps ? "SKIRMISH: CHOOSE A MAP" : "SKIRMISH", 205 );
 
 		// the players: half down each side of the map (the first half's place is the map list's while that is up)
 		const Bool alone = TheMapCache->findMap( TheSkirmishGameInfo->getMap() ) != nullptr && !TheMapCache->findMap( TheSkirmishGameInfo->getMap() )->m_isMultiplayer;
@@ -678,13 +686,14 @@ namespace
 		drawMap( l, u, md, image, PX( 448 ), PY( 94 ), PS( 384 ), PS( 276 ), !maps, textSize );
 		if( md != nullptr )
 		{
-			drawText( md->m_displayName, nameSize, TRUE, PX( 640 ) - widthOf( md->m_displayName, nameSize, TRUE ) / 2, PY( 392 ), l.text );
+			// (Tiberium Project @feature (11.32) in the room between the players' cards)
+			drawTextFit( md->m_displayName, nameSize, TRUE, PX( 426 ), PY( 392 ), PS( 428 ), PS( 24 ), l.text, TEXT_CENTRE_TOP );
 			UnicodeString players;
 			if( md->m_isMultiplayer )
 				players.format( L"%d players", (int)md->getPlayerLimit() );	// (zone spawns: every slot on a map with spawn zones)
 			else
 				players = L"Played alone";
-			drawText( players, textSize, FALSE, PX( 640 ) - widthOf( players, textSize, FALSE ) / 2, PY( 416 ), l.textDim );
+			drawTextFit( players, textSize, FALSE, PX( 426 ), PY( 416 ), PS( 428 ), PS( 24 ), l.textDim, TEXT_CENTRE_TOP );
 		}
 
 		if( !maps )
@@ -692,57 +701,85 @@ namespace
 			// under the map: the map's list and the match's options
 			{
 				const Int x = PX( 436 ), y = PY( 444 ), w = PS( 198 ), h = PS( 36 );
+				ScopedTextGroup group( s_pairGroup );
 				drawButton( l, x, y, w, h, u, "SELECT MAP", labelSize, FALSE, addHit( ACT_MAPS, 0, 0, x, y, w, h ), FALSE );
 			}
 			{
 				const Int x = PX( 646 ), y = PY( 444 ), w = PS( 198 ), h = PS( 36 );
+				ScopedTextGroup group( s_pairGroup );
 				drawButton( l, x, y, w, h, u, "MATCH OPTIONS", labelSize, s_options, addHit( ACT_OPTIONS, 0, 0, x, y, w, h ), FALSE );
 			}
 			// (a font's letters are not as wide on every machine: a label is cut short before it runs into its field)
-			drawTextIn( wide( "STARTING CASH" ), labelSize, TRUE, PX( 436 ), PY( 500 ), PS( 202 ), l.textDim );
-			drawCombo( l, u, ROW_CASH, 0, PX( 646 ), PY( 495 ), PS( 198 ), PS( 24 ), textSize, TRUE );
+			{
+				ScopedTextGroup group( s_formLabelGroup );
+				drawTextFit( wide( "STARTING CASH" ), labelSize, TRUE, PX( 436 ), PY( 500 ), PS( 202 ), PS( 24 ), l.textDim, TEXT_LEFT_TOP );
+			}
+			{
+				ScopedTextGroup group( s_formFieldGroup );
+				drawCombo( l, u, ROW_CASH, 0, PX( 646 ), PY( 495 ), PS( 198 ), PS( 24 ), textSize, TRUE );
+			}
 			if( s_limit != nullptr )
 			{
-				drawTextIn( wide( "LIMIT SUPERWEAPONS" ), labelSize, TRUE, PX( 436 ), PY( 530 ), PS( 202 ), l.textDim );
+				{
+					ScopedTextGroup group( s_formLabelGroup );
+					drawTextFit( wide( "LIMIT SUPERWEAPONS" ), labelSize, TRUE, PX( 436 ), PY( 530 ), PS( 202 ), PS( 24 ), l.textDim, TEXT_LEFT_TOP );
+				}
 				const Int x = PX( 646 ), y = PY( 525 ), w = PS( 198 ), h = PS( 24 );
+				ScopedTextGroup group( s_formFieldGroup );
 				drawField( l, x, y, w, h, u, GadgetCheckBoxIsChecked( s_limit ) ? UnicodeString( L"On" ) : UnicodeString( L"Off" ), textSize,
 					addHit( ACT_LIMIT, 0, 0, x, y, w, h ), FALSE, FALSE );
 			}
 			// the player's record against the computer, as Zero Hour's screen keeps it
 			// (spaced to fit before the Reset field whatever the font's width)
-			Int used = 0, shown = 0;
-			for( Int i = 0; i < STAT_COUNT; ++i )
+			// (Tiberium Project @feature (11.32) the record's text as large as the scale asks and the room before Reset holds)
+			const Int room = PS( 774 - 436 - 8 );
+			Int statPx = labelSize, used = 0, shown = 0;
+			for( Int tryPx = max( labelSize, (Int)( labelSize * getTextScale() + 0.5f ) ); tryPx >= labelSize; --tryPx )
 			{
-				if( s_stat[i] == nullptr )
-					continue;
-				used += widthOf( s_statLabel[i], labelSize, TRUE ) + PS( 5 ) + widthOf( GadgetStaticTextGetText( s_stat[i] ), labelSize, TRUE );
-				++shown;
+				used = 0;
+				shown = 0;
+				for( Int i = 0; i < STAT_COUNT; ++i )
+				{
+					if( s_stat[i] == nullptr )
+						continue;
+					AsciiString value;
+					value.translate( GadgetStaticTextGetText( s_stat[i] ) );
+					used += widthAtPx( s_statLabel[i], tryPx, TRUE ) + PS( 5 ) + widthAtPx( value.str(), tryPx, TRUE );
+					++shown;
+				}
+				statPx = tryPx;
+				if( used + ( shown > 1 ? ( shown - 1 ) * PS( 4 ) : 0 ) <= room && heightAtPx( tryPx, TRUE ) <= PS( 24 ) )
+					break;
 			}
-			const Int room = PS( 774 - 436 - 8 ), gap = shown > 1 ? max( PS( 4 ), min( PS( 16 ), ( room - used ) / ( shown - 1 ) ) ) : 0;
+			const Int gap = shown > 1 ? max( PS( 4 ), min( PS( 16 ), ( room - used ) / ( shown - 1 ) ) ) : 0;
 			Int sx = PX( 436 );
 			for( Int i = 0; i < STAT_COUNT; ++i )
 			{
 				if( s_stat[i] == nullptr )
 					continue;
-				drawText( s_statLabel[i], labelSize, TRUE, sx, PY( 562 ), l.textDim );
-				sx += widthOf( s_statLabel[i], labelSize, TRUE ) + PS( 5 );
-				const UnicodeString value = GadgetStaticTextGetText( s_stat[i] );
-				drawText( value, labelSize, TRUE, sx, PY( 562 ), l.text );
-				sx += widthOf( value, labelSize, TRUE ) + gap;
+				drawTextPx( s_statLabel[i], statPx, TRUE, sx, PY( 562 ), l.textDim );
+				sx += widthAtPx( s_statLabel[i], statPx, TRUE ) + PS( 5 );
+				AsciiString value;
+				value.translate( GadgetStaticTextGetText( s_stat[i] ) );
+				drawTextPx( value.str(), statPx, TRUE, sx, PY( 562 ), l.text );
+				sx += widthAtPx( value.str(), statPx, TRUE ) + gap;
 			}
 			if( s_buttonReset != nullptr )
 			{
 				const Int x = PX( 774 ), y = PY( 556 ), w = PS( 70 ), h = PS( 24 );
+				ScopedTextGroup group( s_formFieldGroup );
 				drawField( l, x, y, w, h, u, UnicodeString( L"Reset" ), textSize, addHit( ACT_RESET, 0, 0, x, y, w, h ), FALSE, FALSE );
 			}
 			const char *hint = alone ? "This map is played alone, as a campaign's." : "Click a start position on the map to take it. Right-click it to leave it.";
-			drawText( hint, textSize, FALSE, PX( 640 ) - widthOf( hint, textSize, FALSE ) / 2, PY( 652 ), l.textDim );
+			drawTextFit( hint, textSize, FALSE, PX( 262 ), PY( 652 ), PS( 756 ), PS( 28 ), l.textDim, TEXT_CENTRE_TOP );
 			{
 				const Int x = PX( 34 ), y = PY( 636 ), w = PS( 220 ), h = PS( 46 );
+				ScopedTextGroup group( s_bottomGroup );
 				drawButton( l, x, y, w, h, u, "BACK", buttonSize, FALSE, addHit( ACT_BACK, 0, 0, x, y, w, h ), FALSE );
 			}
 			{
 				const Int x = PX( 1026 ), y = PY( 636 ), w = PS( 220 ), h = PS( 46 );
+				ScopedTextGroup group( s_bottomGroup );
 				drawButton( l, x, y, w, h, u, "PLAY", buttonSize, TRUE, addHit( ACT_PLAY, 0, 0, x, y, w, h ), FALSE );
 			}
 		}
@@ -761,7 +798,8 @@ namespace
 				TheDisplay->drawFillRect( tx, ty, tw, th, on ? l.fillOn : l.fill );
 				TheDisplay->drawOpenRect( tx, ty, tw, th, on ? 2.0f : 1.0f, on || hover ? l.hi : l.accentDim );
 				const char *name = t == 0 ? "THE GAME'S MAPS" : "YOUR MAPS";
-				drawText( name, labelSize, TRUE, tx + ( tw - widthOf( name, labelSize, TRUE ) ) / 2, ty + PS( 5 ), on || hover ? l.text : l.textDim );
+				ScopedTextGroup group( s_mapTabGroup );
+				drawTextFit( name, labelSize, TRUE, tx, ty, tw, th, on || hover ? l.text : l.textDim, TEXT_CENTRE );
 			}
 			const Int rowH = max( 12, PS( 24 ) ), top = y + PS( 46 );
 			const Int count = s_mapList != nullptr ? GadgetListBoxGetNumEntries( s_mapList ) : 0;
@@ -786,8 +824,8 @@ namespace
 				if( row == chosen || hover )
 					TheDisplay->drawOpenRect( rx, ry, rw, rowH - 1, 1.0f, row == chosen ? l.hi : l.accentDim );
 				const UnicodeString name = GadgetListBoxGetText( s_mapList, row, column );
-				DisplayString *s = textOf( name, textSize, FALSE );
-				drawTextIn( name, textSize, FALSE, rx + PS( 8 ), s != nullptr ? ry + ( rowH - 1 - s->getFont()->height ) / 2 : ry, rw - PS( 16 ), row == chosen || hover ? l.text : l.textDim );
+				ScopedTextGroup group( s_mapRowGroup );
+				drawTextFit( name, textSize, FALSE, rx + PS( 8 ), ry, rw - PS( 16 ), rowH - 1, row == chosen || hover ? l.text : l.textDim, TEXT_LEFT_MIDDLE );
 			}
 			if( count > s_mapRows )
 			{
@@ -797,13 +835,15 @@ namespace
 				TheDisplay->drawFillRect( bx, top + bh * s_mapTop / count, PS( 4 ), max( 4, bh * s_mapRows / count ), l.accent );
 			}
 			const char *hint = "Click a map to see it. The mouse wheel turns the list.";
-			drawText( hint, textSize, FALSE, PX( 640 ) - widthOf( hint, textSize, FALSE ) / 2, PY( 652 ), l.textDim );
+			drawTextFit( hint, textSize, FALSE, PX( 262 ), PY( 652 ), PS( 756 ), PS( 28 ), l.textDim, TEXT_CENTRE_TOP );
 			{
 				const Int bx = PX( 34 ), by = PY( 636 ), bw = PS( 220 ), bh = PS( 46 );
+				ScopedTextGroup group( s_bottomGroup );
 				drawButton( l, bx, by, bw, bh, u, "BACK", buttonSize, FALSE, addHit( ACT_MAP_BACK, 0, 0, bx, by, bw, bh ), FALSE );
 			}
 			{
 				const Int bx = PX( 1026 ), by = PY( 636 ), bw = PS( 220 ), bh = PS( 46 );
+				ScopedTextGroup group( s_bottomGroup );
 				drawButton( l, bx, by, bw, bh, u, "USE THIS MAP", buttonSize, TRUE, addHit( ACT_MAP_USE, 0, 0, bx, by, bw, bh ), chosen < 0 );
 			}
 		}
@@ -821,11 +861,12 @@ namespace
 			const Int w = PS( 520 ), h = PS( 96 ) + count * pitch + PS( 70 );
 			const Int x = PX( 640 ) - w / 2, y = max( PS( 30 ), ( sh - h ) / 2 );
 			TheDisplay->drawFillRect( 0, 0, sw, sh, ( l.shade & 0x00FFFFFF ) | ( 150u << 24 ) );
+			coverTexts();	// Tiberium Project (11.32)
 			drawFrame( l, x, y, w, h, u );
 			TheDisplay->drawFillRect( x + 2, y + 2, w - 4, h - 4, ( l.shade & 0x00FFFFFF ) | ( 120u << 24 ) );
-			drawText( "MATCH OPTIONS", nameSize, TRUE, x + PS( 20 ), y + PS( 16 ), l.text );
+			drawTextFit( "MATCH OPTIONS", nameSize, TRUE, x + PS( 20 ), y + PS( 16 ), w - PS( 40 ), PS( 26 ), l.text, TEXT_LEFT_TOP );
 			TheDisplay->drawLine( x + PS( 14 ), y + PS( 44 ), x + w - PS( 14 ), y + PS( 44 ), 1.0f, l.accentDim );
-			drawWrapped( "Click an option to change it. They apply to everyone in this match.", textSize, FALSE, x + PS( 20 ), y + PS( 54 ), w - PS( 40 ), l.textDim );
+			drawWrapped( "Click an option to change it. They apply to everyone in this match.", textSize, FALSE, x + PS( 20 ), y + PS( 54 ), w - PS( 40 ), l.textDim, PS( 38 ) );
 			for( Int i = 0; i < count; ++i )
 			{
 				const Int rx = x + PS( 20 ), ry = y + PS( 96 ) + i * pitch, rw = w - PS( 40 );
@@ -847,8 +888,10 @@ namespace
 				}
 				if( hover )
 					TheDisplay->drawFillRect( rx - PS( 6 ), ry - PS( 2 ), rw + PS( 12 ), rowH + PS( 4 ), l.fill );
-				DisplayString *ns = textOf( name, labelSize + 1, TRUE );
-				drawTextIn( name, labelSize + 1, TRUE, rx, ns != nullptr ? ry + ( rowH - ns->getFont()->height ) / 2 : ry, rw - PS( 200 ), hover ? l.text : l.textDim );
+				{
+					ScopedTextGroup group( s_optionNameGroup );
+					drawTextFit( name, labelSize + 1, TRUE, rx, ry, rw - PS( 200 ), rowH, hover ? l.text : l.textDim, TEXT_LEFT_MIDDLE );
+				}
 				// (a number being typed: what is typed so far, with a caret)
 				const Bool editing = i == s_editOption;
 				if( editing )
@@ -863,9 +906,8 @@ namespace
 				const Int fx = rx + rw - PS( 180 ), fw = PS( 180 );
 				TheDisplay->drawFillRect( fx, ry, fw, rowH, plain ? l.fill : l.fillOn );
 				TheDisplay->drawOpenRect( fx, ry, fw, rowH, plain ? 1.0f : 2.0f, hover || !plain ? l.hi : l.accentDim );
-				DisplayString *ss = textOf( setting, labelSize + 1, TRUE );
-				if( ss != nullptr )
-					ss->draw( fx + ( fw - ss->getWidth() ) / 2, ry + ( rowH - ss->getFont()->height ) / 2, plain ? l.textDim : l.text, GameMakeColor( 0, 0, 0, 160 ) );
+				ScopedTextGroup group( s_optionSettingGroup );
+				drawTextFit( setting, labelSize + 1, TRUE, fx, ry, fw, rowH, plain ? l.textDim : l.text, TEXT_CENTRE );
 			}
 			{
 				const Int bw = PS( 200 ), bh = PS( 42 ), bx = PX( 640 ) - bw / 2, by = y + h - PS( 58 );
@@ -889,6 +931,7 @@ namespace
 			// (under its field, or over it where the screen ends first)
 			const Int y = s_listY + h > sh - 2 ? s_listY - s_listH - h : s_listY;
 			TheDisplay->drawFillRect( x, y, w, h, ( l.shade & 0x00FFFFFF ) | 0xFF000000 );
+			coverTexts();	// Tiberium Project (11.32)
 			TheDisplay->drawOpenRect( x, y, w, h, 1.0f, l.hi );
 			const Int chosen = selectedOf( s_list );
 			for( Int r = 0; r < shown; ++r )
@@ -914,8 +957,8 @@ namespace
 					TheDisplay->drawFillRect( tx, ry + PS( 5 ), rowH - PS( 10 ), rowH - PS( 10 ), color | 0xFF000000 );
 					tx += rowH - PS( 4 );
 				}
-				DisplayString *s = textOf( name, textSize, FALSE );
-				drawTextIn( name, textSize, FALSE, tx, s != nullptr ? ry + ( rowH - s->getFont()->height ) / 2 : ry, x + w - PS( 8 ) - tx, hover || index == chosen ? l.text : l.textDim );
+				ScopedTextGroup group( s_listGroup );
+				drawTextFit( name, textSize, FALSE, tx, ry, x + w - PS( 8 ) - tx, rowH, hover || index == chosen ? l.text : l.textDim, TEXT_LEFT_MIDDLE );
 			}
 			if( count > shown )
 			{
