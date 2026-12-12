@@ -73,6 +73,10 @@ public:
 
 	virtual UpdateSleepTime update() override;
 
+	/** Tiberium Project @feature (12.02) whether the object standing at the spot would be hurt there: within the DamageRadius
+		of a crystal holding Tiberium that hurts its kinds */
+	static Bool hurtsAt( const Object *who, const Coord3D *spot );
+
 private:
 
 	void hurtWhatStandsInIt();

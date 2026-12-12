@@ -33,6 +33,7 @@
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/FindCoverBehavior.h"
+#include "GameLogic/Module/TiberiumCrystalUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -278,6 +279,10 @@ Bool FindCoverBehavior::findCover( Coord3D *spot, Real *facing, ObjectID *coverI
 			ObjectID cover = INVALID_ID;
 			if( checkSpot( me, this, pf, layer, here.x + dx, here.y + dy, lo, hi, center, crusher, surfaces, &at, &face, &cover ) )
 			{
+				// Tiberium Project @feature (12.02) no cover where Tiberium hurts the unit (within a crystal's DamageRadius): a
+				// saboteur took cover by a hangar in a field and stood there until it died
+				if( TiberiumCrystalUpdate::hurtsAt( me, &at ) )
+					continue;
 				best = d2;
 				*spot = at;
 				*facing = face;

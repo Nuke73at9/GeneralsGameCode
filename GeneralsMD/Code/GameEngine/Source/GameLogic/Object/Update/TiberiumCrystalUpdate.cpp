@@ -133,6 +133,34 @@ UpdateSleepTime TiberiumCrystalUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool TiberiumCrystalUpdate::hurtsAt( const Object *who, const Coord3D *spot )
+{
+	// (no crystal's DamageRadius is larger: Kane's Wrath's are 16.64)
+	static const Real MAX_DAMAGE_REACH = 64.0f;
+	static const NameKeyType key = NAMEKEY( "TiberiumCrystalUpdate" );
+	if( who == nullptr || spot == nullptr )
+		return FALSE;
+	PartitionFilterAlive alive;
+	PartitionFilter *filters[] = { &alive, nullptr };
+	ObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( spot, MAX_DAMAGE_REACH, FROM_CENTER_2D, filters, ITER_FASTEST );
+	MemoryPoolObjectHolder hold( iter );
+	for( Object *o = iter->first(); o != nullptr; o = iter->next() )
+	{
+		const TiberiumCrystalUpdate *crystal = (const TiberiumCrystalUpdate *)o->findUpdateModule( key );
+		if( crystal == nullptr || crystal->m_lastStored <= 0 )
+			continue;
+		const TiberiumCrystalUpdateModuleData *d = crystal->getTiberiumCrystalUpdateModuleData();
+		if( d->m_damageRadius <= 0.0f || d->m_damagePerSecond <= 0.0f || !who->isAnyKindOf( d->m_damageKindOf ) )
+			continue;
+		const Real dx = o->getPosition()->x - spot->x;
+		const Real dy = o->getPosition()->y - spot->y;
+		if( dx * dx + dy * dy <= d->m_damageRadius * d->m_damageRadius )
+			return TRUE;
+	}
+	return FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void TiberiumCrystalUpdate::hurtWhatStandsInIt()
 {
 	const TiberiumCrystalUpdateModuleData *d = getTiberiumCrystalUpdateModuleData();
