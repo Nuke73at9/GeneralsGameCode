@@ -4240,6 +4240,7 @@ Pathfinder::Pathfinder() :m_map(nullptr)
 	m_resumeQueueHead = 0;
 	m_resumeQueueTail = 0;
 	m_resumeZoneFrame = 0;
+	m_resumeCellsAllocated = -1;
 	debugPath = nullptr;
 	PathfindCellInfo::allocateCellInfos();
 	reset();
@@ -11627,7 +11628,10 @@ void Pathfinder::loadPostProcess()
 	* 1: Initial version: the queue (all its slots, its head and tail); the frame the zones are next to be worked out; each
 	*    cell's units' marks (the ground's and each layer's in use); each unit's own note of its cells and its goal's layer; the
 	*    cells that hold a search entry for no unit; the zones (the tables, the blocks with their passable marks, the ground
-	*    cells' as runs, each layer's) */
+	*    cells' as runs, each layer's)
+	* 2: the ground cells' kinds (each one's type, and 0x100 when pinched) as runs: a structure taken away left its cells as it
+	*    worked them out then (cells by a cliff no longer pinched), which the map's own classing on a load did not; the count of
+	*    cells the searches took in the frame (the logic CRC has it: a loaded game had 0) */
 //-----------------------------------------------------------------------------
 PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 {
@@ -11642,7 +11646,7 @@ PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 
 void Pathfinder::xferResume( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -11690,6 +11694,20 @@ void Pathfinder::xferResume( Xfer *xfer )
 		}
 		xferResumeZones( xfer, m_resumeZones, m_resumeGroundZones, m_resumeLayerZones );
 		m_resumeHasZones = TRUE;
+		m_resumeKinds.clear();
+		m_resumeCellsAllocated = -1;
+		if( version >= 2 )
+		{
+			xfer->xferInt( &m_resumeCellsAllocated );
+			UnsignedInt runs = 0;
+			xfer->xferUnsignedInt( &runs );
+			m_resumeKinds.resize( runs );
+			for( UnsignedInt r = 0; r < runs; ++r )
+			{
+				xfer->xferUnsignedInt( &m_resumeKinds[r].first );
+				xfer->xferUnsignedShort( &m_resumeKinds[r].second );
+			}
+		}
 		m_resumeLoaded = TRUE;
 		return;
 	}
@@ -11808,6 +11826,32 @@ void Pathfinder::xferResume( Xfer *xfer )
 	for( Int layer = LAYER_GROUND + 1; layer <= LAYER_LAST; ++layer )
 		layerZones.push_back( m_layers[layer].isUnused() ? -1 : m_layers[layer].getZone() );
 	xferResumeZones( xfer, zones, groundZones, layerZones );
+
+	// 2: the searches' count of cells, and the ground cells' kinds as they are
+	Int cellsAllocated = m_cumulativeCellsAllocated;
+	xfer->xferInt( &cellsAllocated );
+	std::vector< std::pair< UnsignedInt, UnsignedShort > > kinds;
+	if( m_map != nullptr )
+	{
+		for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+		{
+			for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+			{
+				const UnsignedShort kind = (UnsignedShort)( (UnsignedShort)m_map[i][j].getType() | ( m_map[i][j].getPinched() ? 0x100 : 0 ) );
+				if( !kinds.empty() && kinds.back().second == kind )
+					++kinds.back().first;
+				else
+					kinds.push_back( std::make_pair( 1u, kind ) );
+			}
+		}
+	}
+	UnsignedInt runs = (UnsignedInt)kinds.size();
+	xfer->xferUnsignedInt( &runs );
+	for( UnsignedInt r = 0; r < runs; ++r )
+	{
+		xfer->xferUnsignedInt( &kinds[r].first );
+		xfer->xferUnsignedShort( &kinds[r].second );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -11889,8 +11933,44 @@ void Pathfinder::resumePostProcess( Bool putBack )
 	groundZones.swap( m_resumeGroundZones );
 	std::vector< Int > layerZones;
 	layerZones.swap( m_resumeLayerZones );
+	std::vector< std::pair< UnsignedInt, UnsignedShort > > kinds;
+	kinds.swap( m_resumeKinds );
+	const Int cellsAllocated = m_resumeCellsAllocated;
+	m_resumeCellsAllocated = -1;
 	if( !putBack || !loaded )
 		return;
+
+	if( cellsAllocated >= 0 )
+		m_cumulativeCellsAllocated = cellsAllocated;
+
+	// the ground cells' kinds as saved (2), before the zones that were worked out over them: a cell's pinch, and its type
+	// where neither the saved nor the loaded one is a structure's (those come from the objects themselves, alike in both)
+	if( !kinds.empty() && m_map != nullptr )
+	{
+		UnsignedInt total = 0;
+		for( size_t r = 0; r < kinds.size(); ++r )
+			total += kinds[r].first;
+		const UnsignedInt cells = (UnsignedInt)( m_extent.hi.x - m_extent.lo.x + 1 ) * (UnsignedInt)( m_extent.hi.y - m_extent.lo.y + 1 );
+		if( total == cells )
+		{
+			size_t run = 0;
+			UnsignedInt left = kinds[0].first;
+			for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+			{
+				for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+				{
+					while( left == 0 && run + 1 < kinds.size() )
+						left = kinds[++run].first;
+					--left;
+					PathfindCell &cell = m_map[i][j];
+					const PathfindCell::CellType type = (PathfindCell::CellType)( kinds[run].second & 0xFF );
+					if( type != cell.getType() && type != PathfindCell::CELL_OBSTACLE && cell.getType() != PathfindCell::CELL_OBSTACLE )
+						cell.setType( type );
+					cell.setPinched( ( kinds[run].second & 0x100 ) != 0 );
+				}
+			}
+		}
+	}
 
 	if( queue.size() == PATHFIND_QUEUE_LEN && m_resumeQueueHead >= 0 && m_resumeQueueHead < PATHFIND_QUEUE_LEN
 		&& m_resumeQueueTail >= 0 && m_resumeQueueTail < PATHFIND_QUEUE_LEN )

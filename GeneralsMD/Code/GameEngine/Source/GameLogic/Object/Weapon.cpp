@@ -2749,6 +2749,7 @@ void WeaponTemplate::dealDamageInternal(ObjectID sourceID, ObjectID victimID, co
 //-------------------------------------------------------------------------------------------------
 WeaponStore::WeaponStore()
 {
+	m_resumeLoaded = FALSE;	// Tiberium Project (15.12)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -2899,6 +2900,8 @@ void WeaponStore::update()
 void WeaponStore::deleteAllDelayedDamage()
 {
 	m_weaponDDI.clear();
+	m_resumeDDI.clear();	// Tiberium Project (15.12)
+	m_resumeLoaded = FALSE;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2930,6 +2933,80 @@ void WeaponStore::reset()
 
 	deleteAllDelayedDamage();
 	resetWeaponTemplates();
+}
+
+//-------------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the resume block's part (see Weapon.h)
+	* Version Info:
+	* 1: Initial version: each damage still to be dealt, in order (its weapon by name, where, when, by and for whom, its bonus,
+	*    the chain it is a hop of, from where, as whose) */
+// ------------------------------------------------------------------------------------------------
+void WeaponStore::xferResume( Xfer *xfer )
+{
+	XferVersion currentVersion = 1;
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	const Bool loading = xfer->getXferMode() == XFER_LOAD;
+	if( loading )
+		m_resumeDDI.clear();
+	UnsignedInt count = loading ? 0 : (UnsignedInt)m_weaponDDI.size();
+	xfer->xferUnsignedInt( &count );
+	std::list<WeaponDelayedDamageInfo>::const_iterator it = m_weaponDDI.begin();
+	for( UnsignedInt i = 0; i < count; ++i )
+	{
+		WeaponDelayedDamageInfo wi;
+		wi.m_delayedWeapon = nullptr;
+		wi.m_delayDamagePos.zero();
+		wi.m_delayDamageFrame = 0;
+		wi.m_delaySourceID = INVALID_ID;
+		wi.m_delayIntendedVictimID = INVALID_ID;
+		wi.m_hopOf = nullptr;
+		wi.m_hopFromID = INVALID_ID;
+		wi.m_hopFromPos.zero();
+		wi.m_sourcePlayerIndex = -1;
+		if( !loading )
+			wi = *it++;
+		AsciiString weapon = wi.m_delayedWeapon != nullptr ? wi.m_delayedWeapon->getName() : AsciiString::TheEmptyString;
+		xfer->xferAsciiString( &weapon );
+		xfer->xferCoord3D( &wi.m_delayDamagePos );
+		xfer->xferUnsignedInt( &wi.m_delayDamageFrame );
+		xfer->xferObjectID( &wi.m_delaySourceID );
+		xfer->xferObjectID( &wi.m_delayIntendedVictimID );
+		for( Int f = 0; f < WeaponBonus::FIELD_COUNT; ++f )
+		{
+			Real v = wi.m_bonus.getField( (WeaponBonus::Field)f );
+			xfer->xferReal( &v );
+			wi.m_bonus.setField( (WeaponBonus::Field)f, v );
+		}
+		AsciiString hop = wi.m_hopOf != nullptr ? wi.m_hopOf->getName() : AsciiString::TheEmptyString;
+		xfer->xferAsciiString( &hop );
+		xfer->xferObjectID( &wi.m_hopFromID );
+		xfer->xferCoord3D( &wi.m_hopFromPos );
+		xfer->xferInt( &wi.m_sourcePlayerIndex );
+		if( loading )
+		{
+			// (one called off, no weapon, is dropped at the next update as in the saved game)
+			wi.m_delayedWeapon = weapon.isEmpty() ? nullptr : findWeaponTemplate( weapon );
+			wi.m_hopOf = hop.isEmpty() ? nullptr : findWeaponTemplate( hop );
+			m_resumeDDI.push_back( wi );
+		}
+	}
+	if( loading )
+		m_resumeLoaded = TRUE;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) the resume block's damage still to be dealt put back (putBack: TiberiumGameData
+	* ExactSaves), in place of the load's (none) */
+// ------------------------------------------------------------------------------------------------
+void WeaponStore::resumePostProcess( Bool putBack )
+{
+	if( putBack && m_resumeLoaded )
+		m_weaponDDI.swap( m_resumeDDI );
+	m_resumeDDI.clear();
+	m_resumeLoaded = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -129,6 +129,7 @@ public:
 	{
 		m_attackState = 0;
 		m_enterState = 0;
+		m_xferFull = FALSE;	// Tiberium Project (15.12)
 	}
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
@@ -143,6 +144,7 @@ private:
 
 	GuardRetaliateExitConditions m_exitConditions;
 	AIAttackState *m_attackState;
+	Bool m_xferFull;	///< Tiberium Project @bugfix (15.12) read from a full save: not entered again after the load
 	AIEnterState *m_enterState;
 };
 
@@ -250,6 +252,7 @@ private:
 	AIGuardRetaliateMachine* getGuardMachine() { return (AIGuardRetaliateMachine*)getMachine(); }
 	GuardRetaliateExitConditions m_exitConditions;
 	AIAttackState *m_attackState;
+	Bool m_xferFull;	///< Tiberium Project @bugfix (15.12) read from a full save: not entered again after the load
 };
 
 //--------------------------------------------------------------------------------------

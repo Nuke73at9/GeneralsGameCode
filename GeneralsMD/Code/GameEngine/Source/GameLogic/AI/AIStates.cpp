@@ -3603,6 +3603,7 @@ AIAttackMoveToState::AIAttackMoveToState( StateMachine *machine ) : AIMoveToStat
 	setName("AIAttackMoveToState");
 #endif	// set up the state
 	m_isMoveTo = false;
+	m_commandSrc = CMD_FROM_AI;	// Tiberium Project @bugfix (15.12) was left unset (a loaded game's attack move read it)
 	m_frameToSleepUntil = 0;
 	m_retryCount = ATTACK_RETRY_COUNT;
 	m_attackMoveMachine = newInstance(AIAttackMoveStateMachine)(getMachineOwner(), "AIAttackMoveMachine");
@@ -3623,12 +3624,16 @@ void AIAttackMoveToState::crc( Xfer *xfer )
 }
 
 // ------------------------------------------------------------------------------------------------
-/** Xfer Method */
+/** Xfer Method
+	* Version Info:
+	* 2: m_frameToSleepUntil, m_retryCount
+	* 3: Tiberium Project @bugfix (15.12) the order's own source, given back to the unit once what it took up on the way is
+	*    done (a full save only: Xfer::versionFor; a loaded unit's later orders counted as the player's) */
 // ------------------------------------------------------------------------------------------------
 void AIAttackMoveToState::xfer( Xfer *xfer )
 {
   // version
-  XferVersion currentVersion = 2;
+  const XferVersion currentVersion = xfer->versionFor( 2, 3 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
 
@@ -3640,6 +3645,8 @@ void AIAttackMoveToState::xfer( Xfer *xfer )
 		xfer->xferInt(&m_retryCount);
 	}
 	xfer->xferSnapshot(m_attackMoveMachine);
+	if( version >= 3 )
+		xfer->xferUser( &m_commandSrc, sizeof( m_commandSrc ) );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -5565,6 +5572,33 @@ void AIAttackState::loadPostProcess()
 	}
 	Object* source = getMachineOwner();
 	m_lockedWeaponOnEnter = source->isCurWeaponLocked() ? source->getCurrentWeapon() : nullptr;
+}
+
+// ------------------------------------------------------------------------------------------------
+/** Tiberium Project @bugfix (15.12) see AIStateMachine.h */
+// ------------------------------------------------------------------------------------------------
+void xferGuardSubStates( Xfer *xfer, StateMachine *machine, AIAttackState **attack, Bool follow,
+	AttackExitConditionsInterface *exitConditions, AIEnterState **enter )
+{
+	Bool hasAttack = *attack != nullptr;
+	xfer->xferBool( &hasAttack );
+	if( hasAttack )
+	{
+		if( *attack == nullptr )
+			*attack = newInstance(AIAttackState)( machine, follow, TRUE, FALSE, exitConditions );
+		xfer->xferSnapshot( *attack );
+	}
+	if( enter != nullptr )
+	{
+		Bool hasEnter = *enter != nullptr;
+		xfer->xferBool( &hasEnter );
+		if( hasEnter )
+		{
+			if( *enter == nullptr )
+				*enter = newInstance(AIEnterState)( machine );
+			xfer->xferSnapshot( *enter );
+		}
+	}
 }
 
 #ifdef STATE_MACHINE_DEBUG

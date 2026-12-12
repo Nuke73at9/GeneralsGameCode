@@ -119,6 +119,7 @@ public:
 	virtual void beginSlowDeath( const DamageInfo *damageInfo ) = 0;
 	virtual Int getProbabilityModifier( const DamageInfo *damageInfo ) const = 0;
 	virtual Bool isDieApplicable(const DamageInfo *damageInfo) const = 0;
+	virtual Bool hasBegunSlowDeath() const = 0;	///< Tiberium Project (15.12) its slow death is under way
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -152,6 +153,7 @@ public:
 
 	// SlowDeathBehaviorInterface
 	virtual void beginSlowDeath( const DamageInfo *damageInfo ) override;
+	virtual Bool hasBegunSlowDeath() const override { return isSlowDeathActivated(); }	// Tiberium Project (15.12)
 	virtual Int getProbabilityModifier( const DamageInfo *damageInfo ) const override;
 	virtual Bool isDieApplicable(const DamageInfo *damageInfo) const override { return getSlowDeathBehaviorModuleData()->m_dieMuxData.isDieApplicable(getObject(), damageInfo); }
 

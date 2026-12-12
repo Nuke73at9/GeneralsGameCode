@@ -121,6 +121,7 @@ public:
 	AITNGuardInnerState( StateMachine *machine ) : State( machine, "AITNGuardInner" )
 	{
 		m_attackState = nullptr;
+		m_xferFull = FALSE;	// Tiberium Project (15.12)
 	}
 	virtual StateReturnType onEnter() override;
 	virtual StateReturnType update() override;
@@ -136,6 +137,7 @@ private:
 	TunnelNetworkExitConditions m_exitConditions;
 	Bool			m_scanForEnemy;
 	AIAttackState *m_attackState;
+	Bool m_xferFull;	///< Tiberium Project @bugfix (15.12) read from a full save: not entered again after the load
 };
 
 //--------------------------------------------------------------------------------------
@@ -241,6 +243,7 @@ private:
 	AITNGuardMachine* getGuardMachine() { return (AITNGuardMachine*)getMachine(); }
 	TunnelNetworkExitConditions m_exitConditions;
 	AIAttackState *m_attackState;
+	Bool m_xferFull;	///< Tiberium Project @bugfix (15.12) read from a full save: not entered again after the load
 };
 
 //--------------------------------------------------------------------------------------

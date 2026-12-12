@@ -305,11 +305,20 @@ void AITNGuardInnerState::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void AITNGuardInnerState::xfer( Xfer *xfer )
 {
-  // version
-  XferVersion currentVersion = 1;
+  // version (Tiberium Project @bugfix (15.12) 2, a full save only (Xfer::versionFor): its exit conditions and the attack it
+  // runs, kept as they are; a loaded game entered the state again, a new give-up time and its machine's goal at the enemy's
+  // place then)
+  const XferVersion currentVersion = xfer->versionFor( 1, 2 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
-
+	if( version >= 2 )
+	{
+		xfer->xferUnsignedInt( &m_exitConditions.m_attackGiveUpFrame );
+		xfer->xferBool( &m_scanForEnemy );
+		xferGuardSubStates( xfer, getMachine(), &m_attackState, FALSE, &m_exitConditions, nullptr );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_xferFull = TRUE;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -317,6 +326,13 @@ void AITNGuardInnerState::xfer( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void AITNGuardInnerState::loadPostProcess()
 {
+	// Tiberium Project @bugfix (15.12) a full save keeps the state as it was (every state of the machine, the current one too):
+	// none is entered again
+	if( m_xferFull )
+	{
+		m_xferFull = FALSE;
+		return;
+	}
 	onEnter();
 }
 
@@ -449,11 +465,16 @@ void AITNGuardOuterState::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void AITNGuardOuterState::xfer( Xfer *xfer )
 {
-  // version
-  XferVersion currentVersion = 1;
+  // version (Tiberium Project @bugfix (15.12) 2, a full save only (Xfer::versionFor): its exit conditions and the attack it
+  // runs, kept as they are; a loaded game had neither and left the state at once)
+  const XferVersion currentVersion = xfer->versionFor( 1, 2 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
-
+	if( version >= 2 )
+	{
+		xfer->xferUnsignedInt( &m_exitConditions.m_attackGiveUpFrame );
+		xferGuardSubStates( xfer, getMachine(), &m_attackState, FALSE, &m_exitConditions, nullptr );
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -813,6 +834,7 @@ AITNGuardAttackAggressorState::AITNGuardAttackAggressorState( StateMachine *mach
 	State( machine, "AITNGuardAttackAggressorState" )
 {
 	m_attackState = nullptr;
+	m_xferFull = FALSE;	// Tiberium Project (15.12)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -901,16 +923,31 @@ void AITNGuardAttackAggressorState::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void AITNGuardAttackAggressorState::xfer( Xfer *xfer )
 {
-  // version
-  XferVersion currentVersion = 1;
+  // version (Tiberium Project @bugfix (15.12) 2, a full save only (Xfer::versionFor): its exit conditions and the attack it
+  // runs, kept as they are; a loaded game entered the state again, a new give-up time and its machine's goal at the enemy's
+  // place then)
+  const XferVersion currentVersion = xfer->versionFor( 1, 2 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
-
+	if( version >= 2 )
+	{
+		xfer->xferUnsignedInt( &m_exitConditions.m_attackGiveUpFrame );
+		xferGuardSubStates( xfer, getMachine(), &m_attackState, TRUE, &m_exitConditions, nullptr );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_xferFull = TRUE;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void AITNGuardAttackAggressorState::loadPostProcess()
 {
+	// Tiberium Project @bugfix (15.12) a full save keeps the state as it was (every state of the machine, the current one too):
+	// none is entered again
+	if( m_xferFull )
+	{
+		m_xferFull = FALSE;
+		return;
+	}
 	onEnter();
 }
 

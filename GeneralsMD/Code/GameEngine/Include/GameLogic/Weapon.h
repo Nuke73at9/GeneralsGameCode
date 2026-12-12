@@ -1070,6 +1070,12 @@ public:
 
 	static void parseWeaponTemplateDefinition(INI* ini);
 
+	/// Tiberium Project @feature (15.12) a save's resume block (GameLogic::xferResume): the damage still to be dealt (no save
+	/// kept it: a shot whose damage was on its way when the game was saved never landed in the loaded game), written, or read
+	/// and held till resumePostProcess puts it back (putBack: TiberiumGameData ExactSaves)
+	void xferResume( Xfer *xfer );
+	void resumePostProcess( Bool putBack );
+
 protected:
 
 	WeaponTemplate *findWeaponTemplatePrivate( NameKeyType key ) const;
@@ -1117,6 +1123,8 @@ private:
 	WeaponTemplateMap m_weaponTemplateHashMap;
 
 	std::list<WeaponDelayedDamageInfo> m_weaponDDI;
+	std::list<WeaponDelayedDamageInfo> m_resumeDDI;	///< Tiberium Project (15.12) a resume block's, as loaded
+	Bool m_resumeLoaded;														///< Tiberium Project (15.12)
 };
 
 // EXTERNALS //////////////////////////////////////////////////////////////////////////////////////

@@ -5951,11 +5951,12 @@ Snapshot *GameLogic::getResumeSnapshot()
 /** Xfer method of the resume block
 	* Version Info:
 	* 1: Initial version: the logic's random numbers, the next object id, the due updates in the scheduler's order, the client's
-	*    random numbers and next drawable id, the partition's part, the AI's groups, the pathfinder's part */
+	*    random numbers and next drawable id, the partition's part, the AI's groups, the pathfinder's part
+	* 2: the weapon store's part (the damage still to be dealt) */
 // ------------------------------------------------------------------------------------------------
 void GameLogic::xferResume( Xfer *xfer )
 {
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -6030,6 +6031,10 @@ void GameLogic::xferResume( Xfer *xfer )
 
 	// the pathfinder's own (the queue, the zones' next working out, the units' marks in the cells)
 	TheAI->pathfinder()->xferResume( xfer );
+
+	// 2: the damage still to be dealt
+	if( version >= 2 )
+		TheWeaponStore->xferResume( xfer );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -6046,6 +6051,7 @@ void GameLogic::resumePostProcess()
 	ThePartitionManager->resumePostProcess( putBack );
 	TheAI->resumeGroupsPostProcess( putBack );
 	TheAI->pathfinder()->resumePostProcess( putBack );
+	TheWeaponStore->resumePostProcess( putBack );
 	if( !putBack )
 		return;
 

@@ -369,11 +369,22 @@ void AIGuardInnerState::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void AIGuardInnerState::xfer( Xfer *xfer )
 {
-  // version
-  XferVersion currentVersion = 1;
+  // version (Tiberium Project @bugfix (15.12) 2, a full save only (Xfer::versionFor): its exit conditions and the attack it
+  // runs, kept as they are; a loaded game entered the state again, a new give-up time and its machine's goal at the enemy's
+  // place then)
+  const XferVersion currentVersion = xfer->versionFor( 1, 2 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
-
+	if( version >= 2 )
+	{
+		xfer->xferInt( &m_exitConditions.m_conditionsToConsider );
+		xfer->xferCoord3D( &m_exitConditions.m_center );
+		xfer->xferReal( &m_exitConditions.m_radiusSqr );
+		xfer->xferUnsignedInt( &m_exitConditions.m_attackGiveUpFrame );
+		xferGuardSubStates( xfer, getMachine(), &m_attackState, FALSE, &m_exitConditions, &m_enterState );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_xferFull = TRUE;
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -381,6 +392,13 @@ void AIGuardInnerState::xfer( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void AIGuardInnerState::loadPostProcess()
 {
+	// Tiberium Project @bugfix (15.12) a full save keeps the state as it was (every state of the machine, the current one too):
+	// none is entered again
+	if( m_xferFull )
+	{
+		m_xferFull = FALSE;
+		return;
+	}
 	onEnter();
 }
 
@@ -500,11 +518,19 @@ void AIGuardOuterState::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void AIGuardOuterState::xfer( Xfer *xfer )
 {
-  // version
-  XferVersion currentVersion = 1;
+  // version (Tiberium Project @bugfix (15.12) 2, a full save only (Xfer::versionFor): its exit conditions and the attack it
+  // runs, kept as they are; a loaded game had neither and left the state at once)
+  const XferVersion currentVersion = xfer->versionFor( 1, 2 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
-
+	if( version >= 2 )
+	{
+		xfer->xferInt( &m_exitConditions.m_conditionsToConsider );
+		xfer->xferCoord3D( &m_exitConditions.m_center );
+		xfer->xferReal( &m_exitConditions.m_radiusSqr );
+		xfer->xferUnsignedInt( &m_exitConditions.m_attackGiveUpFrame );
+		xferGuardSubStates( xfer, getMachine(), &m_attackState, FALSE, &m_exitConditions, nullptr );
+	}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -822,6 +848,7 @@ AIGuardAttackAggressorState::AIGuardAttackAggressorState( StateMachine *machine 
 	State( machine, "AIGuardAttackAggressorState" )
 {
 	m_attackState = nullptr;
+	m_xferFull = FALSE;	// Tiberium Project (15.12)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -910,16 +937,34 @@ void AIGuardAttackAggressorState::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void AIGuardAttackAggressorState::xfer( Xfer *xfer )
 {
-  // version
-  XferVersion currentVersion = 1;
+  // version (Tiberium Project @bugfix (15.12) 2, a full save only (Xfer::versionFor): its exit conditions and the attack it
+  // runs, kept as they are; a loaded game entered the state again, a new give-up time and its machine's goal at the enemy's
+  // place then)
+  const XferVersion currentVersion = xfer->versionFor( 1, 2 );
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
-
+	if( version >= 2 )
+	{
+		xfer->xferInt( &m_exitConditions.m_conditionsToConsider );
+		xfer->xferCoord3D( &m_exitConditions.m_center );
+		xfer->xferReal( &m_exitConditions.m_radiusSqr );
+		xfer->xferUnsignedInt( &m_exitConditions.m_attackGiveUpFrame );
+		xferGuardSubStates( xfer, getMachine(), &m_attackState, TRUE, &m_exitConditions, nullptr );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_xferFull = TRUE;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
 void AIGuardAttackAggressorState::loadPostProcess()
 {
+	// Tiberium Project @bugfix (15.12) a full save keeps the state as it was (every state of the machine, the current one too):
+	// none is entered again
+	if( m_xferFull )
+	{
+		m_xferFull = FALSE;
+		return;
+	}
 	onEnter();
 }
 

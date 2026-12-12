@@ -3403,13 +3403,15 @@ void AIPlayer::crc( Xfer *xfer )
 	* 2: added m_teamSeconds delay.
 	* 3: Added m_curWarehouseID.
 	* 1: Reset back to 1 with major save file changes.
+	* 2: Tiberium Project @bugfix (15.12) when it next looks whether its supply sources are under attack, and where its
+	*    repair dozer came from (a full save only: Xfer::versionFor)
 */
 // ------------------------------------------------------------------------------------------------
 void AIPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = xfer->versionFor( 1, 2 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -3569,6 +3571,15 @@ void AIPlayer::xfer( Xfer *xfer )
 	xfer->xferBool( &m_dozerQueuedForRepair );
 	xfer->xferBool( &m_dozerIsRepairing );
 	xfer->xferInt( &m_bridgeTimer );
+
+	// Tiberium Project @bugfix (15.12) a loaded game looked at its supply sources at once, where the game it was saved from
+	// waited for its next look
+	if( version >= 2 )
+	{
+		xfer->xferUnsignedInt( &m_supplySourceAttackCheckFrame );
+		xfer->xferObjectID( &m_attackedSupplyCenter );
+		xfer->xferCoord3D( &m_repairDozerOrigin );
+	}
 
 }
 

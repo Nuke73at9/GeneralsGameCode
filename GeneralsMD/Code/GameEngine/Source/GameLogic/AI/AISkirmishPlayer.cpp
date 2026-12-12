@@ -1268,10 +1268,12 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 11;	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
+	// Tiberium Project: 2 its command of its army and factories, 3 its powers, 4 the nodes it goes for and its base,
 	// 5 its squads' refills, 6 its money left unspent, 7 its units' health as last looked over (its fights), 8 what its
 	// construction yards build for its build list, 9 its opening, 10 the factories whose last work was an upgrade,
-	// 11 its garrisons
+	// 11 its garrisons, 12 @bugfix (15.12) the enemy it goes for and when it looks again (a full save only:
+	// Xfer::versionFor; a loaded game chose its enemy afresh, so its scripts' teams went for another player's base)
+	XferVersion currentVersion = xfer->versionFor( 11, 12 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1556,6 +1558,15 @@ void AISkirmishPlayer::xfer( Xfer *xfer )
 			if( xfer->getXferMode() == XFER_LOAD )
 				m_garrisons[ building ] = mission;
 		}
+	}
+	// Tiberium Project @bugfix (15.12) the enemy it goes for (by its player index, -1 for none) and when it looks again
+	if( version >= 12 )
+	{
+		xfer->xferUnsignedInt( &m_frameToCheckEnemy );
+		Int enemyIndex = m_currentEnemy ? m_currentEnemy->getPlayerIndex() : -1;
+		xfer->xferInt( &enemyIndex );
+		if( xfer->getXferMode() == XFER_LOAD )
+			m_currentEnemy = ( enemyIndex >= 0 && enemyIndex < ThePlayerList->getPlayerCount() ) ? ThePlayerList->getNthPlayer( enemyIndex ) : nullptr;
 	}
 
 }

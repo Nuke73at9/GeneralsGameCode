@@ -308,6 +308,7 @@ AIUpdateInterface::AIUpdateInterface( Thing *thing, const ModuleData* moduleData
 	m_isRecruitable = TRUE; // Things default to being recruitable.
 	m_executingWaypointQueue = FALSE;
 	m_retryPath = FALSE;
+	m_allowedToChase = FALSE;	// Tiberium Project @bugfix (15.12) was left unset: only a Troop Crawler's riders have it set
 	m_isInUpdate = FALSE;
 	m_fixLocoInPostProcess = FALSE;
 
@@ -5287,6 +5288,8 @@ void AIUpdateInterface::crc( Xfer *x )
 	* 5: TheSuperHackers @fix Fixed out-of-bounds xfer of m_guardTargetType
 	* 6: Tiberium Project @bugfix (15.12) the unit's blocking (frames, speed, blocked, stuck), its last path's frame, whether
 	*    it is moving, its guard mode and its speed limit after a bump
+	* 7: Tiberium Project @bugfix (15.12) whether its last path was the closest it could find (its move states try once more
+	*    after one), and whether it may chase (a Troop Crawler's riders)
 	*/
 // ------------------------------------------------------------------------------------------------
 void AIUpdateInterface::xfer( Xfer *xfer )
@@ -5294,9 +5297,9 @@ void AIUpdateInterface::xfer( Xfer *xfer )
   // version
 #if RETAIL_COMPATIBLE_CRC || RETAIL_COMPATIBLE_XFER_SAVE
 	// Tiberium Project @feature (15.12) a full save (Xfer::versionFor) writes the newest
-	const XferVersion currentVersion = xfer->versionFor( 4, 6 );
+	const XferVersion currentVersion = xfer->versionFor( 4, 7 );
 #else
-	const XferVersion currentVersion = 6;
+	const XferVersion currentVersion = 7;
 #endif
   XferVersion version = currentVersion;
   xfer->xferVersion( &version, currentVersion );
@@ -5548,6 +5551,13 @@ void AIUpdateInterface::xfer( Xfer *xfer )
 		xfer->xferBool(&m_isMoving);
 		xfer->xferUser(&m_guardMode, sizeof(m_guardMode));
 		xfer->xferReal(&m_bumpSpeedLimit);
+	}
+	// Tiberium Project @bugfix (15.12) 7: a loaded unit took its path for an exact one and gave up the repath the game played on
+	// made (a path worked out since by a straight line keeps the flag)
+	if (version >= 7)
+	{
+		xfer->xferBool(&m_retryPath);
+		xfer->xferBool(&m_allowedToChase);
 	}
 
 }

@@ -1119,6 +1119,12 @@ public:
 };
 EMPTY_DTOR(AIEnterState)
 
+/** Tiberium Project @bugfix (15.12) a guard state's attack (and entry) state in a full save (Xfer::versionFor): the one it runs
+	* now, made again on a load (an attack state with follow and the state's own exit conditions) and its data read, so a loaded
+	* guard goes on with it rather than entering the guard state afresh */
+void xferGuardSubStates( Xfer *xfer, StateMachine *machine, AIAttackState **attack, Bool follow,
+	AttackExitConditionsInterface *exitConditions, AIEnterState **enter );
+
 //-----------------------------------------------------------------------------------------------------------
 class AIExitState : public State
 {
