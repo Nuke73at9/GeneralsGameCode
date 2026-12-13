@@ -248,8 +248,9 @@ Bool OpenALAudioFileCache::freeEnoughSpaceForSample(const OpenAudioFile& sampleT
 	Int spaceRequired = m_currentlyUsedSize - m_maxSize;
 	Int runningTotal = 0;
 	// GeneralsX @bugfix fbraz3 16/04/2026 Handle cache entries without AudioEventInfo (filename-only loads).
+	// Tiberium Project @feature (17.17) by rank (SAGE's HIGHEST below CRITICAL)
 	const Int requestedPriority = sampleThatNeedsSpace.m_eventInfo
-		? sampleThatNeedsSpace.m_eventInfo->m_priority
+		? audioPriorityRank(sampleThatNeedsSpace.m_eventInfo->m_priority)
 		: std::numeric_limits<Int>::min();
 
 	std::list<AsciiString> filesToClose;
@@ -277,7 +278,7 @@ Bool OpenALAudioFileCache::freeEnoughSpaceForSample(const OpenAudioFile& sampleT
 		for (it = m_openFiles.begin(); it != m_openFiles.end(); ++it) {
 			if (it->second.m_openCount > 0) {
 				const Int candidatePriority = it->second.m_eventInfo
-					? it->second.m_eventInfo->m_priority
+					? audioPriorityRank(it->second.m_eventInfo->m_priority)
 					: std::numeric_limits<Int>::min();
 				if (candidatePriority < requestedPriority) {
 					filesToClose.push_back(it->first);

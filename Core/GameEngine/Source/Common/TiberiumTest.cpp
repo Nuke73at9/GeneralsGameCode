@@ -3959,6 +3959,23 @@ void TiberiumTest::update()
 			s_logSounds = atoi( step.arg.c_str() ) != 0;
 			log( "frame %d: ui: sound log %s", (int)s_frame, s_logSounds ? "on" : "off" );
 		}
+		else if ( step.action == "sound" && TheAudio != nullptr && ThePlayerList != nullptr && ThePlayerList->getLocalPlayer() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 17.17) "sound=Event[,k]": a sound event played for the local player as the game
+			// asks for one (a 2D sound), or at the k-th spawned object; the handle it got (0 to 5: none, culled, muted, not
+			// for this player; with soundlog=1 each file it starts is logged)
+			char name[128] = { 0 };
+			Int k = -1;
+			sscanf( step.arg.c_str(), "%127[^,],%d", name, &k );
+			const AsciiString eventName( name );
+			AudioEventRTS sound( eventName );
+			sound.setPlayerIndex( ThePlayerList->getLocalPlayer()->getPlayerIndex() );
+			Object *at = k >= 0 && k < (Int)s_spawned.size() && TheGameLogic != nullptr ? TheGameLogic->findObjectByID( s_spawned[ k ] ) : nullptr;
+			if ( at != nullptr )
+				sound.setObjectID( at->getID() );
+			const AudioHandle handle = TheAudio->addAudioEvent( &sound );
+			log( "frame %d: ui: sound %s: handle %u%s", (int)s_frame, name, (unsigned)handle, handle < AHSV_FirstHandle ? " (not played)" : "" );
+		}
 		else if ( step.action == "shotlog" )
 		{
 			// Tiberium Project @feature (the test, 04.03) "shotlog=1|0": each weapon's shot, logged (or not) with its logic

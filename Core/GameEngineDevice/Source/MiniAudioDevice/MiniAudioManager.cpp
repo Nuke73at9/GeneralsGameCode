@@ -383,6 +383,11 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 			if (!playing) continue;
 			if (playing->m_audioEventRTS && playing->m_audioEventRTS->getPlayingHandle() == handleToKill)
 			{
+				// Tiberium Project @feature (the test, 17.17) a sound that takes another's voice (its own kind's at its limit, or
+				// one of lower priority when none is free), logged
+				if (TiberiumTest::logsSounds())
+					TiberiumTest::log("frame %u: audio: %s takes the voice of %s", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+						event->getEventName().str(), playing->m_audioEventRTS->getEventName().str());
 				releasePlayingAudio(playing);
 				m_playingSounds.erase(it);
 				break;
@@ -1225,8 +1230,9 @@ AudioEventRTS *MiniAudioManager::findLowestPrioritySound(AudioEventRTS *event)
 		const AudioEventInfo *itInfo = itEvent->getAudioEventInfo();
 		if (!itInfo) continue;
 		AudioPriority itPriority = itInfo->m_priority;
-		if (itPriority < priority) {
-			if (!lowestPriorityEvent || lowestPriority > itPriority) {
+		// Tiberium Project @feature (17.17) by rank (SAGE's HIGHEST below CRITICAL)
+		if (audioPriorityRank(itPriority) < audioPriorityRank(priority)) {
+			if (!lowestPriorityEvent || audioPriorityRank(lowestPriority) > audioPriorityRank(itPriority)) {
 				lowestPriorityEvent = itEvent;
 				lowestPriority = itPriority;
 				if (lowestPriority == AP_LOWEST) return lowestPriorityEvent;
@@ -1248,7 +1254,7 @@ Bool MiniAudioManager::isPlayingLowerPriority(AudioEventRTS *event) const
 		if ((*it)->m_type != kind) continue;
 		if (!(*it)->m_audioEventRTS) continue;
 		const AudioEventInfo *info = (*it)->m_audioEventRTS->getAudioEventInfo();
-		if (info && info->m_priority < priority) {
+		if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
 			event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
 			return true;
 		}

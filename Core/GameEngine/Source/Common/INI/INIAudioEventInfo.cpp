@@ -188,6 +188,7 @@ const char *const theAudioPriorityNames[] =
 	"NORMAL",
 	"HIGH",
 	"CRITICAL",
+	"HIGHEST",		// Tiberium Project @feature (17.17) SAGE's, ranked below CRITICAL (audioPriorityRank)
 	nullptr
 };
 static_assert(ARRAY_SIZE(theAudioPriorityNames) == AP_COUNT + 1, "Incorrect array size");

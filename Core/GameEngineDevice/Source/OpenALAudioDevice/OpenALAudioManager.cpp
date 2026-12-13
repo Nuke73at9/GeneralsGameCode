@@ -2160,9 +2160,10 @@ AudioEventRTS* OpenALAudioManager::findLowestPrioritySound(AudioEventRTS* event)
 			const AudioEventInfo* itInfo = itEvent->getAudioEventInfo();
 			if (!itInfo) continue;
 			AudioPriority itPriority = itInfo->m_priority;
-			if (itPriority < priority)
+			// Tiberium Project @feature (17.17) by rank (SAGE's HIGHEST below CRITICAL)
+			if (audioPriorityRank(itPriority) < audioPriorityRank(priority))
 			{
-				if (!lowestPriorityEvent || lowestPriority > itPriority)
+				if (!lowestPriorityEvent || audioPriorityRank(lowestPriority) > audioPriorityRank(itPriority))
 				{
 					lowestPriorityEvent = itEvent;
 					lowestPriority = itPriority;
@@ -2184,9 +2185,10 @@ AudioEventRTS* OpenALAudioManager::findLowestPrioritySound(AudioEventRTS* event)
 			const AudioEventInfo* itInfo = itEvent->getAudioEventInfo();
 			if (!itInfo) continue;
 			AudioPriority itPriority = itInfo->m_priority;
-			if (itPriority < priority)
+			// Tiberium Project @feature (17.17) by rank (SAGE's HIGHEST below CRITICAL)
+			if (audioPriorityRank(itPriority) < audioPriorityRank(priority))
 			{
-				if (!lowestPriorityEvent || lowestPriority > itPriority)
+				if (!lowestPriorityEvent || audioPriorityRank(lowestPriority) > audioPriorityRank(itPriority))
 				{
 					lowestPriorityEvent = itEvent;
 					lowestPriority = itPriority;
@@ -2219,7 +2221,7 @@ Bool OpenALAudioManager::isPlayingLowerPriority(AudioEventRTS* event) const
 		for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
 			if (!(*it)->m_audioEventRTS) continue; // GeneralsX @bugfix BenderAI 11/03/2026
 			const AudioEventInfo* info = (*it)->m_audioEventRTS->getAudioEventInfo();
-			if (info && info->m_priority < priority) {
+			if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
 				event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
 				return true;
 			}
@@ -2230,7 +2232,7 @@ Bool OpenALAudioManager::isPlayingLowerPriority(AudioEventRTS* event) const
 		for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ++it) {
 			if (!(*it)->m_audioEventRTS) continue; // GeneralsX @bugfix BenderAI 11/03/2026
 			const AudioEventInfo* info = (*it)->m_audioEventRTS->getAudioEventInfo();
-			if (info && info->m_priority < priority) {
+			if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
 				event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
 				return true;
 			}

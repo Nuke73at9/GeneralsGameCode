@@ -54,9 +54,18 @@ enum AudioPriority CPP_11(: Int)
 	AP_NORMAL,
 	AP_HIGH,
 	AP_CRITICAL,
+	// Tiberium Project @feature (17.17) SAGE's sixth, between HIGH and CRITICAL (Kane's Wrath's unit responses, C&C4's announcer
+	// among others): last, so that the values saves and maps hold keep their meaning; compare by audioPriorityRank
+	AP_HIGHEST,
 
 	AP_COUNT
 };
+
+// Tiberium Project @feature (17.17) a priority's place in the order: AP_HIGHEST between AP_HIGH and AP_CRITICAL
+inline Int audioPriorityRank( AudioPriority priority )
+{
+	return priority == AP_HIGHEST ? (Int)AP_CRITICAL : ( priority == AP_CRITICAL ? (Int)AP_CRITICAL + 1 : (Int)priority );
+}
 
 extern const char *const theSoundTypeNames[];
 enum SoundType CPP_11(: Int)

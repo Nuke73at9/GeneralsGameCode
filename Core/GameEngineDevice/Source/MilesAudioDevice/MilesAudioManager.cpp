@@ -2059,7 +2059,8 @@ AudioEventRTS* MilesAudioManager::findLowestPrioritySound( AudioEventRTS *event 
 			}
 			AudioEventRTS *itEvent = (*it)->m_audioEventRTS.Peek();
 			const AudioPriority itPriority = itEvent->getAudioEventInfo()->m_priority;
-			if( itPriority < lowestPriority )
+			// Tiberium Project @feature (17.17) by rank (SAGE's HIGHEST below CRITICAL)
+			if( audioPriorityRank(itPriority) < audioPriorityRank(lowestPriority) )
 			{
 				lowestPriorityEvent = itEvent;
 				lowestPriority = itPriority;
@@ -2080,7 +2081,8 @@ AudioEventRTS* MilesAudioManager::findLowestPrioritySound( AudioEventRTS *event 
 			}
 			AudioEventRTS *itEvent = (*it)->m_audioEventRTS.Peek();
 			const AudioPriority itPriority = itEvent->getAudioEventInfo()->m_priority;
-			if( itPriority < lowestPriority )
+			// Tiberium Project @feature (17.17) by rank (SAGE's HIGHEST below CRITICAL)
+			if( audioPriorityRank(itPriority) < audioPriorityRank(lowestPriority) )
 			{
 				lowestPriorityEvent = itEvent;
 				lowestPriority = itPriority;
@@ -2113,7 +2115,7 @@ Bool MilesAudioManager::isPlayingLowerPriority( AudioEventRTS *event ) const
 			if (!(*it)->isPlaying()) {
 				continue;
 			}
-			if ((*it)->m_audioEventRTS->getAudioEventInfo()->m_priority < priority) {
+			if (audioPriorityRank((*it)->m_audioEventRTS->getAudioEventInfo()->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
 				//event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
 				return true;
 			}
@@ -2124,7 +2126,7 @@ Bool MilesAudioManager::isPlayingLowerPriority( AudioEventRTS *event ) const
 			if (!(*it)->isPlaying()) {
 				continue;
 			}
-			if ((*it)->m_audioEventRTS->getAudioEventInfo()->m_priority < priority) {
+			if (audioPriorityRank((*it)->m_audioEventRTS->getAudioEventInfo()->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
 				//event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
 				return true;
 			}
@@ -3305,7 +3307,7 @@ Bool AudioFileCache::freeEnoughSpaceForSample(const OpenAudioFile& sampleThatNee
 	if (runningTotal < spaceRequired) {
 		for (it = m_openFiles.begin(); it != m_openFiles.end(); ++it) {
 			if (it->second.m_openCount > 0) {
-				if (it->second.m_eventInfo->m_priority < sampleThatNeedsSpace.m_eventInfo->m_priority) {
+				if (audioPriorityRank(it->second.m_eventInfo->m_priority) < audioPriorityRank(sampleThatNeedsSpace.m_eventInfo->m_priority)) {	// (17.17 by rank)
 					filesToClose.push_back(it->first);
 					runningTotal += it->second.m_fileSize;
 
