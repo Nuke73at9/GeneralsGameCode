@@ -341,14 +341,14 @@ static void setPitchShift(ma_sound *sound, AudioEventRTS *event)
 }
 
 // Tiberium Project @feature (17.14, the test) each file a sound effect starts, with its part and pitch, when the test logs sounds
-static void logPortion(AudioEventRTS *event, const AsciiString &fileName)
+static void logPortion(AudioEventRTS *event, const AsciiString &fileName, Real volume)
 {
 	if (!TiberiumTest::logsSounds())
 		return;
 	static const char *const PARTS[] = { "attack", "sound", "decay", "done" };
 	const Int part = (Int)event->getNextPlayPortion();
-	TiberiumTest::log("frame %u: audio: %s plays its %s %s (pitch %.3f)", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
-		event->getEventName().str(), part >= 0 && part < 4 ? PARTS[part] : "?", fileName.str(), (double)event->getPitchShift());
+	TiberiumTest::log("frame %u: audio: %s plays its %s %s (pitch %.3f, volume %.3f)", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+		event->getEventName().str(), part >= 0 && part < 4 ? PARTS[part] : "?", fileName.str(), (double)event->getPitchShift(), (double)volume);
 }
 
 void MiniAudioManager::playAudioEvent(AudioRequest *req)
@@ -448,7 +448,7 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 
 		}
 		setPitchShift(sound, event);
-		logPortion(event, fileToPlay);
+		logPortion(event, fileToPlay, getEffectiveVolume(event));
 		// Tiberium Project @feature (17.16) SAGE's FADE_ON_START: in over the audio settings' fade time (TimeToFadeAudio)
 		if (info->m_control & AC_FADE_ON_START) {
 			const Real fadeMs = getAudioSettings()->m_fadeAudioFrames * MSEC_PER_LOGICFRAME_REAL;
@@ -674,11 +674,12 @@ void MiniAudioManager::adjustPlayingVolume(PlayingAudio *audio)
 	if (!audio || !audio->m_audioEventRTS || !audio->m_sound) return;
 
 	Real desiredVolume = audio->m_audioEventRTS->getVolume() * audio->m_audioEventRTS->getVolumeShift();
+	// Tiberium Project @feature (17.18) a sound effect's own slider where it names one (SubmixSlider)
 	if (audio->m_type == PAT_Sample) {
-		ma_sound_set_volume(audio->m_sound, m_soundVolume * desiredVolume);
+		ma_sound_set_volume(audio->m_sound, getSoundEffectSliderVolume(audio->m_audioEventRTS->getAudioEventInfo(), FALSE) * desiredVolume);
 	}
 	else if (audio->m_type == PAT_3DSample) {
-		ma_sound_set_volume(audio->m_sound, m_sound3DVolume * desiredVolume);
+		ma_sound_set_volume(audio->m_sound, getSoundEffectSliderVolume(audio->m_audioEventRTS->getAudioEventInfo(), TRUE) * desiredVolume);
 	}
 	else if (audio->m_type == PAT_Stream) {
 		const AudioEventInfo *info = audio->m_audioEventRTS->getAudioEventInfo();
@@ -1971,7 +1972,7 @@ Bool MiniAudioManager::playFileOn(PlayingAudio *playing, const AsciiString &file
 	}
 	if (info->m_soundType == AT_SoundEffect) {
 		setPitchShift(playing->m_sound, event);
-		logPortion(event, fileName);
+		logPortion(event, fileName, getEffectiveVolume(event));
 	}
 
 	// GeneralsX @bugfix Mr. Meeseeks 19/06/2026 - Initialize loop volume using adjustPlayingVolume
@@ -2017,8 +2018,7 @@ Real MiniAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 	const AudioEventInfo *evInfo = event->getAudioEventInfo();
 	if (evInfo && evInfo->m_soundType == AT_Music)           volume *= m_musicVolume;
 	else if (evInfo && evInfo->m_soundType == AT_Streaming)  volume *= m_speechVolume;
-	else if (event->isPositionalAudio())                     volume *= m_sound3DVolume;
-	else                                                     volume *= m_soundVolume;
+	else                                                     volume *= getSoundEffectSliderVolume(evInfo, event->isPositionalAudio());	// (17.18)
 	return volume;
 }
 

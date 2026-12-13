@@ -98,6 +98,22 @@ enum AudioControl CPP_11(: Int)
 	AC_ALLOW_KILL_MID_FILE			= 0x0100,
 };
 
+// Tiberium Project @feature (17.18) SAGE's SubmixSlider: which of the options' volume sliders a sound effect follows. DEFAULT
+// (0, as a pooled event starts): its kind's, the sound or 3D sound slider. Zero Hour has three sliders, so SAGE's ambient one
+// is the sound slider here and its movie one the voice slider, as the videos'
+enum AudioSubmixSlider CPP_11(: Int)
+{
+	SUBMIX_DEFAULT,
+	SUBMIX_SOUNDFX,
+	SUBMIX_VOICE,
+	SUBMIX_MUSIC,
+	SUBMIX_AMBIENT,
+	SUBMIX_MOVIE,
+
+	SUBMIX_COUNT
+};
+extern const char *const theAudioSubmixSliderNames[];
+
 class DynamicAudioEventInfo;
 
 struct AudioEventInfo : public MemoryPoolObject
@@ -139,6 +155,8 @@ public:
 	Real m_maxDistance;			// greater than this distance and the sound behaves as though it is muted
 
 	AudioType m_soundType;	// This should be either Music, Streaming or SoundEffect
+
+	Int m_submixSlider;			///< Tiberium Project @feature (17.18) the volume slider it follows (an AudioSubmixSlider)
 
 
   // DynamicAudioEventInfo interfacing functions

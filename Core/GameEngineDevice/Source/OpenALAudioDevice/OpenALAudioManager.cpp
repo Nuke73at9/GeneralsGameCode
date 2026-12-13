@@ -1362,12 +1362,13 @@ void OpenALAudioManager::adjustPlayingVolume(PlayingAudio* audio)
 	// Tiberium Project @feature (17.16) a sound effect fading in (FADE_ON_START)
 	if (audio->m_fadeInFrames > 0 && audio->m_fadeInDone < audio->m_fadeInFrames)
 		desiredVolume *= (Real)audio->m_fadeInDone / (Real)audio->m_fadeInFrames;
+	// Tiberium Project @feature (17.18) a sound effect's own slider where it names one (SubmixSlider; MiniAudio the same)
 	if (audio->m_type == PAT_Sample) {
-		alSourcef(audio->m_source, AL_GAIN, m_soundVolume * desiredVolume);
+		alSourcef(audio->m_source, AL_GAIN, getSoundEffectSliderVolume(audio->m_audioEventRTS->getAudioEventInfo(), FALSE) * desiredVolume);
 
 	}
 	else if (audio->m_type == PAT_3DSample) {
-		alSourcef(audio->m_source, AL_GAIN, m_sound3DVolume * desiredVolume);
+		alSourcef(audio->m_source, AL_GAIN, getSoundEffectSliderVolume(audio->m_audioEventRTS->getAudioEventInfo(), TRUE) * desiredVolume);
 
 	}
 	else if (audio->m_type == PAT_Stream) {
@@ -2967,14 +2968,8 @@ Real OpenALAudioManager::getEffectiveVolume(AudioEventRTS* event) const
 	}
 	else
 	{
-		if (event->isPositionalAudio())
-		{
-			volume *= m_sound3DVolume;
-		}
-		else
-		{
-			volume *= m_soundVolume;
-		}
+		// Tiberium Project @feature (17.18) its own slider where it names one (SubmixSlider)
+		volume *= getSoundEffectSliderVolume(evInfo, event->isPositionalAudio());
 	}
 
 	return volume;

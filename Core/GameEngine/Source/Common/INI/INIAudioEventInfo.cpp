@@ -146,6 +146,7 @@ const FieldParse AudioEventInfo::m_audioEventInfo[] =
 	{ "SoundsMorning",				INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_soundsMorning ) },
 	{ "Attack",								INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_attackSounds ) },
 	{ "Decay",								INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_decaySounds ) },
+	{ "SubmixSlider",					INI::parseIndexList,			theAudioSubmixSliderNames,	offsetof( AudioEventInfo, m_submixSlider ) },	// Tiberium Project @feature (17.18)
 	{ "AlsoPlay",							INI::parseAsciiStringVector,	nullptr,							offsetof( AudioEventInfo, m_alsoPlay ) },	// Tiberium Project @feature
 	{ "MinRange",							INI::parseReal,						nullptr,								offsetof( AudioEventInfo, m_minDistance) },
 	{ "MaxRange",							INI::parseReal,						nullptr,								offsetof( AudioEventInfo, m_maxDistance) },
@@ -180,6 +181,19 @@ static void parsePitchShift( INI* ini, void *instance, void *store, const void* 
 }
 
 // STATIC DEFINIITIONS ////////////////////////////////////////////////////////////////////////////
+
+// Tiberium Project @feature (17.18) SAGE's slider names (AudioSubmixSlider)
+const char *const theAudioSubmixSliderNames[] =
+{
+	"DEFAULT",
+	"SOUNDFX",
+	"VOICE",
+	"MUSIC",
+	"AMBIENT",
+	"MOVIE",
+	nullptr
+};
+static_assert(ARRAY_SIZE(theAudioSubmixSliderNames) == SUBMIX_COUNT + 1, "Incorrect array size");
 
 const char *const theAudioPriorityNames[] =
 {

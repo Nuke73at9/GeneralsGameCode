@@ -435,6 +435,13 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 				return AHSV_NoSound;
 			break;
 		case AT_SoundEffect:
+			// Tiberium Project @feature (17.18) one on the voice or music slider follows that slider's switch
+			if (getSoundEffectAffect(eventToAdd->getAudioEventInfo()) != AudioAffect_Sound)
+			{
+				if (!isOn(getSoundEffectAffect(eventToAdd->getAudioEventInfo())))
+					return AHSV_NoSound;
+				break;
+			}
 			if (!isOn(AudioAffect_Sound) || !isOn(AudioAffect_Sound3D))
 				return AHSV_NoSound;
 			break;
@@ -709,6 +716,36 @@ AsciiString AudioManager::translateUnsignedIntToSpeakerType( UnsignedInt speaker
 	}
 
 	return TheSpeakerTypes[speakerType];
+}
+
+//-------------------------------------------------------------------------------------------------
+Real AudioManager::getSoundEffectSliderVolume( const AudioEventInfo *info, Bool positional ) const
+{
+	switch ( info != nullptr ? info->m_submixSlider : (Int)SUBMIX_DEFAULT )
+	{
+		case SUBMIX_VOICE:
+		case SUBMIX_MOVIE:
+			return m_speechVolume;
+		case SUBMIX_MUSIC:
+			return m_musicVolume;
+		default:
+			return positional ? m_sound3DVolume : m_soundVolume;
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+AudioAffect AudioManager::getSoundEffectAffect( const AudioEventInfo *info ) const
+{
+	switch ( info != nullptr ? info->m_submixSlider : (Int)SUBMIX_DEFAULT )
+	{
+		case SUBMIX_VOICE:
+		case SUBMIX_MOVIE:
+			return AudioAffect_Speech;
+		case SUBMIX_MUSIC:
+			return AudioAffect_Music;
+		default:
+			return AudioAffect_Sound;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------

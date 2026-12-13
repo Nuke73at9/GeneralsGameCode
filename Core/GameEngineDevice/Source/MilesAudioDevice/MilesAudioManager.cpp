@@ -2706,7 +2706,8 @@ Real MilesAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 	{
 		if (event->isPositionalAudio())
 		{
-			volume *= m_sound3DVolume;
+			// Tiberium Project @feature (17.18) its own slider where it names one (SubmixSlider)
+			volume *= getSoundEffectSliderVolume(event->getAudioEventInfo(), TRUE);
 			const Coord3D *pos = event->getCurrentPosition();
 			if (pos)
 			{
@@ -2744,7 +2745,7 @@ Real MilesAudioManager::getEffectiveVolume(AudioEventRTS *event) const
 		}
 		else
 		{
-			volume *= m_soundVolume;
+			volume *= getSoundEffectSliderVolume(event->getAudioEventInfo(), FALSE);	// (17.18)
 		}
 		break;
 	}

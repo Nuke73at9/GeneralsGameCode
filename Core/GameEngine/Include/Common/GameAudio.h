@@ -248,6 +248,10 @@ class AudioManager : public SubsystemInterface
 
 		// Is the audio device on? We can skip a lot of audio processing if not.
 		virtual Bool isOn( AudioAffect whichToGet ) const;
+		// Tiberium Project @feature (17.18) the slider volume a sound effect follows (its SubmixSlider, else its kind's: 3D
+		// or 2D), and the switch that turns it on or off
+		Real getSoundEffectSliderVolume( const AudioEventInfo *info, Bool positional ) const;
+		AudioAffect getSoundEffectAffect( const AudioEventInfo *info ) const;
 		virtual void setOn( Bool turnOn, AudioAffect whichToAffect );
 
 		// Set and get the device Volume
