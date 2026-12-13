@@ -493,6 +493,9 @@ public:
 	Real getSecondaryDamageRadius(const WeaponBonus& bonus) const;
 	Int getPreAttackDelay(const WeaponBonus& bonus) const;	///< (Tiberium Project: a range's middle; draws no random number)
 	Int drawPreAttackDelay(const WeaponBonus& bonus) const;	///< Tiberium Project (R05): a pre-attack's frames as it starts, drawn within a range
+	Int sageWait(const Int next[2], Real scale, const WeaponBonus& bonus, Bool draw) const;	///< Tiberium Project (04.19): a shot's firing and the state after it
+	Int sageAim(const WeaponBonus& bonus, Bool draw) const;	///< Tiberium Project (04.19): the aim, SAGE's PreFire state
+	Bool hasSageStates() const { return m_sageStates; }	///< Tiberium Project (04.19): its waits as SAGE's weapon states
 	Bool isContactWeapon() const;
 
 	Real getShockWaveAmount() const { return m_shockWaveAmount; }
@@ -608,6 +611,7 @@ private:
 	static void parseShotDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );
 	static void parseClipReloadTime( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project (R05)
 	static void parsePreAttackDelay( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project (R05)
+	static void parseSageFrames( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project (04.19)
 	static void parseFollowUp( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project
 	static void parseUpgradedWeapon( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project
 	static void parseExtraLaser( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ );	///< Tiberium Project
@@ -738,6 +742,12 @@ private:
 	Int m_clipReloadTime;										///< when 'clip' is empty, how long it takes to reload (frames)
 	Int m_maxClipReloadTime;								///< Tiberium Project (R05): the most it takes, a range's ("Min:a Max:b"); else m_clipReloadTime
 	UnsignedInt m_firingDurationFrames;			///< Tiberium Project: how long a shot keeps the firer's firing look (FiringDuration)
+	Bool m_sageStates;										///< Tiberium Project (04.19): its waits as SAGE's weapon states (SageStates), below
+	Bool m_sageFiringHold;								///< Tiberium Project (04.19): the firing state a frame at least (Kane's Wrath's)
+	Int m_sageFiring[2];									///< Tiberium Project (04.19): FiringDuration, the game's frames (least, most)
+	Int m_sageCoolDown[2];								///< Tiberium Project (04.19): CoolDownDelayBetweenShots, the game's frames
+	Int m_sageReload[2];									///< Tiberium Project (04.19): ClipReloadTime, the game's frames
+	Int m_sageAim[2];										///< Tiberium Project (04.19): PreAttackDelay, the game's frames
 	Int m_minDelayBetweenShots;							///< min time allowed between firing single shots (frames)
 	Int m_maxDelayBetweenShots;							///< max time allowed between firing single shots (frames)
 	Int m_continuousFireOneShotsNeeded;			///< How many consecutive shots will give my owner the ContinuousFire Property

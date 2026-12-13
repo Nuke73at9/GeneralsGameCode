@@ -338,6 +338,12 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "AllowAttackGarrisonedBldgs", INI::parseBool,												nullptr,							offsetof(WeaponTemplate, m_allowAttackGarrisonedBldgs) },
 	{ "PlayFXWhenStealthed",			INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_playFXWhenStealthed) },
 	{ "PreAttackDelay",						WeaponTemplate::parsePreAttackDelay,		nullptr,							0 },	// Tiberium Project (R05): a time, or a range as DelayBetweenShots'
+	{ "SageStates",							INI::parseBool,										nullptr,							offsetof(WeaponTemplate, m_sageStates) },	// Tiberium Project (04.19)
+	{ "SageFiringHold",						INI::parseBool,										nullptr,							offsetof(WeaponTemplate, m_sageFiringHold) },	// Tiberium Project (04.19)
+	{ "SageFiringFrames",					WeaponTemplate::parseSageFrames,			nullptr,							offsetof(WeaponTemplate, m_sageFiring) },	// Tiberium Project (04.19)
+	{ "SageCoolDownFrames",				WeaponTemplate::parseSageFrames,			nullptr,							offsetof(WeaponTemplate, m_sageCoolDown) },	// Tiberium Project (04.19)
+	{ "SageReloadFrames",					WeaponTemplate::parseSageFrames,			nullptr,							offsetof(WeaponTemplate, m_sageReload) },	// Tiberium Project (04.19)
+	{ "SageAimFrames",						WeaponTemplate::parseSageFrames,			nullptr,							offsetof(WeaponTemplate, m_sageAim) },	// Tiberium Project (04.19)
 	{ "PreAttackType",						INI::parseIndexList,										TheWeaponPrefireNames, offsetof(WeaponTemplate, m_prefireType) },
 	{ "ContinueAttackRange",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_continueAttackRange) },
 	{ "SuspendFXDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_suspendFXDelay) },
@@ -452,6 +458,12 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_firingDurationFrames					= 0;	// Tiberium Project
 	m_minDelayBetweenShots					= 0;
 	m_maxDelayBetweenShots					= 0;
+	m_sageStates									= FALSE;	// Tiberium Project (04.19)
+	m_sageFiringHold							= FALSE;
+	m_sageFiring[0] = m_sageFiring[1] = 0;
+	m_sageCoolDown[0] = m_sageCoolDown[1] = 0;
+	m_sageReload[0] = m_sageReload[1] = 0;
+	m_sageAim[0] = m_sageAim[1] = 0;
 	m_fireSoundLoopTime							= 0;
 	m_extraBonus										= nullptr;
 	m_shotsPerBarrel								= 1;
@@ -601,6 +613,30 @@ static void parseDurationRange( INI* ini, Int &lo, Int &hi )
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (04.19) one of SAGE's weapon states in the game's own frames (15 a second), one count or
+// "Min:a Max:b": SageFiringFrames (FiringDuration), SageCoolDownFrames, SageReloadFrames, SageAimFrames (PreAttackDelay)
+/*static*/ void WeaponTemplate::parseSageFrames( INI* ini, void * /*instance*/, void *store, const void* /*userData*/ )
+{
+	Int *range = (Int *)store;
+	const char* token = ini->getNextToken(ini->getSepsColon());
+	if( stricmp(token, "Min") == 0 )
+	{
+		range[0] = INI::scanInt(ini->getNextToken(ini->getSepsColon()));
+		token = ini->getNextToken(ini->getSepsColon());
+		range[1] = stricmp(token, "Max") == 0 ? INI::scanInt(ini->getNextToken(ini->getSepsColon())) : range[0];
+	}
+	else
+	{
+		range[0] = INI::scanInt(token);
+		range[1] = range[0];
+	}
+	if( range[0] < 0 )
+		range[0] = 0;
+	if( range[1] < range[0] )
+		range[1] = range[0];
+}
+
+//-------------------------------------------------------------------------------------------------
 void WeaponTemplate::postProcessLoad()
 {
 	if (!TheThingFactory)
@@ -714,8 +750,56 @@ Real WeaponTemplate::getUnmodifiedAttackRange() const
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (04.19) SAGE's logic runs 15 frames a second, each of its weapon states lasting a whole number of
+// them: two of Zero Hour's each
+static const Int SAGE_FRAME = LOGICFRAMES_PER_SECOND / 15;
+
+// Tiberium Project @feature (04.19) one of SAGE's weapon states in the game's frames: a whole number between its two (drawn as
+// the game draws it; one count draws nothing; the middle for a reckoning), times its modifier and cut down, then divided by
+// the rate of fire and cut down, each state on its own (Kane's Wrath 0x64861E, C&C4 0x729280)
+static Int sageStateFrames( const Int range[2], Real rateOfFire, Real scale, Bool draw )
+{
+	Int frames = range[0];
+	if( range[1] > range[0] )
+		frames = draw ? GameLogicRandomValue( range[0], range[1] ) : ( range[0] + range[1] ) / 2;
+	if( scale != 1.0f && scale >= 0.0f )
+		frames = REAL_TO_INT_FLOOR( (Real)frames * scale );
+	if( rateOfFire > 0.0f )
+		frames = REAL_TO_INT_FLOOR( (Real)frames / rateOfFire );
+	return frames;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (04.19) a wait after a shot as SAGE's states make it, in Zero Hour's frames: the shot's firing time
+// (Kane's Wrath's a frame at least: its firing state holds to the next frame), then the state that follows it, the cool-down
+// or, after a clip's last shot, the reload (C&C4 multiplies that by the clip reload modifier first)
+Int WeaponTemplate::sageWait( const Int next[2], Real scale, const WeaponBonus& bonus, Bool draw ) const
+{
+	const Real rateOfFire = bonus.getField( WeaponBonus::RATE_OF_FIRE );
+	Int firing = sageStateFrames( m_sageFiring, rateOfFire, 1.0f, draw );
+	if( m_sageFiringHold && firing < 1 )
+		firing = 1;
+	const Int after = sageStateFrames( next, rateOfFire, scale, draw );
+	return ( firing + after ) * SAGE_FRAME;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (04.19) the aim as SAGE's PreFire state makes it, and one of Zero Hour's frames more: its pre-attack
+// starts as the fire state comes round a frame before the weapon is ready, SAGE's PreFire after it. None without an aim
+Int WeaponTemplate::sageAim( const WeaponBonus& bonus, Bool draw ) const
+{
+	if( m_sageAim[1] <= 0 )
+		return 0;
+	return sageStateFrames( m_sageAim, bonus.getField( WeaponBonus::RATE_OF_FIRE ), bonus.getField( WeaponBonus::PRE_ATTACK ), draw ) * SAGE_FRAME + 1;
+}
+
+//-------------------------------------------------------------------------------------------------
 Int WeaponTemplate::getDelayBetweenShots(const WeaponBonus& bonus) const
 {
+	// Tiberium Project @feature (04.19) SAGE's states: the firing time and the cool-down, each on its own
+	if( m_sageStates )
+		return sageWait( m_sageCoolDown, 1.0f, bonus, TRUE );
+
 	// yes, divide, not multiply; the larger the rate-of-fire bonus, the shorter
 	// we want the delay time to be.
 	Int delayToUse;
@@ -738,6 +822,8 @@ Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 	// we want the reload time to be.
 	// Tiberium Project @feature and times the clip reload bonus (SAGE's CLIP_RELOAD_TIME: C&C4's reload upgrades halve it)
 	// (Tiberium Project, R05: a range's middle, for a reckoning or the look; a reload as it starts is drawn, drawClipReloadTime)
+	if( m_sageStates )
+		return sageWait( m_sageReload, bonus.getField( WeaponBonus::CLIP_RELOAD ), bonus, FALSE );	// Tiberium Project (04.19)
 	const Int reload = m_maxClipReloadTime > m_clipReloadTime ? ( m_clipReloadTime + m_maxClipReloadTime ) / 2 : m_clipReloadTime;
 	return REAL_TO_INT_FLOOR(reload / bonus.getField(WeaponBonus::RATE_OF_FIRE) * bonus.getField(WeaponBonus::CLIP_RELOAD));
 }
@@ -747,6 +833,8 @@ Int WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 // (GameLogicRandomValue); one time draws nothing, as before
 Int WeaponTemplate::drawClipReloadTime(const WeaponBonus& bonus) const
 {
+	if( m_sageStates )
+		return sageWait( m_sageReload, bonus.getField( WeaponBonus::CLIP_RELOAD ), bonus, TRUE );	// Tiberium Project (04.19)
 	if( m_maxClipReloadTime <= m_clipReloadTime )
 		return getClipReloadTime( bonus );
 	const Int reload = GameLogicRandomValue( m_clipReloadTime, m_maxClipReloadTime );
@@ -757,6 +845,8 @@ Int WeaponTemplate::drawClipReloadTime(const WeaponBonus& bonus) const
 Int WeaponTemplate::getPreAttackDelay( const WeaponBonus& bonus ) const
 {
 	// (Tiberium Project, R05: a range's middle; a pre-attack as it starts is drawn, drawPreAttackDelay)
+	if( m_sageStates )
+		return sageAim( bonus, FALSE );	// Tiberium Project (04.19)
 	const Int delay = m_maxPreAttackDelay > m_preAttackDelay ? ( m_preAttackDelay + m_maxPreAttackDelay ) / 2 : m_preAttackDelay;
 	return delay * bonus.getField( WeaponBonus::PRE_ATTACK );
 }
@@ -766,6 +856,8 @@ Int WeaponTemplate::getPreAttackDelay( const WeaponBonus& bonus ) const
 // one time draws nothing, as before
 Int WeaponTemplate::drawPreAttackDelay( const WeaponBonus& bonus ) const
 {
+	if( m_sageStates )
+		return sageAim( bonus, TRUE );	// Tiberium Project (04.19)
 	if( m_maxPreAttackDelay <= m_preAttackDelay )
 		return getPreAttackDelay( bonus );
 	return GameLogicRandomValue( m_preAttackDelay, m_maxPreAttackDelay ) * bonus.getField( WeaponBonus::PRE_ATTACK );
