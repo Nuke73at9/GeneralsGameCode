@@ -79,6 +79,9 @@ struct PlayingAudio
 	RefCountPtr<DynamicAudioEventRTS> m_audioEventRTS;
 	Bool m_requestStop;
 	Int m_framesFaded;
+	// Tiberium Project @bugfix (17.14) a voice whose next loop waits out its delay as a new request: let go at once (a stop
+	// request lets a sound effect's file play out, as Miles has it)
+	Bool m_retire;
 
 	PlayingAudio() :
 		m_sound(NULL),
@@ -91,7 +94,8 @@ struct PlayingAudio
 		m_type(PAT_INVALID),
 		m_audioEventRTS(NULL),
 		m_requestStop(false),
-		m_framesFaded(0)
+		m_framesFaded(0),
+		m_retire(false)
 	{ }
 };
 
@@ -202,6 +206,8 @@ protected:
 
 	// Looping functions
 	Bool startNextLoop(PlayingAudio *looping);
+	// Tiberium Project @bugfix (17.14) a file started on a voice that has played its last: its range, place, pitch and volume
+	Bool playFileOn(PlayingAudio *playing, const AsciiString &fileName);
 
 	void playStream(AudioEventRTS *event, ma_sound *sound);
 

@@ -320,6 +320,37 @@ void MiniAudioManager::stopAllAmbientsBy(Drawable *draw)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @bugfix (17.14) the file of the part an event plays next (its attack, a sound or its decay), as Miles opens it
+static AsciiString fileOfNextPortion(AudioEventRTS *event)
+{
+	switch (event->getNextPlayPortion())
+	{
+	case PP_Attack: return event->getAttackFilename();
+	case PP_Decay: return event->getDecayFilename();
+	default: return event->getFilename();
+	}
+}
+
+// Tiberium Project @bugfix (17.14) a sound effect's pitch shift (PitchShift, drawn as the sound was asked for), as Miles sets it on
+// each file it plays; MiniAudio played every sound at its recorded pitch
+static void setPitchShift(ma_sound *sound, AudioEventRTS *event)
+{
+	const Real shift = event->getPitchShift();
+	if (sound != NULL && shift > 0.0f && shift != 1.0f)
+		ma_sound_set_pitch(sound, shift);
+}
+
+// Tiberium Project @feature (17.14, the test) each file a sound effect starts, with its part and pitch, when the test logs sounds
+static void logPortion(AudioEventRTS *event, const AsciiString &fileName)
+{
+	if (!TiberiumTest::logsSounds())
+		return;
+	static const char *const PARTS[] = { "attack", "sound", "decay", "done" };
+	const Int part = (Int)event->getNextPlayPortion();
+	TiberiumTest::log("frame %u: audio: %s plays its %s %s (pitch %.3f)", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+		event->getEventName().str(), part >= 0 && part < 4 ? PARTS[part] : "?", fileName.str(), (double)event->getPitchShift());
+}
+
 void MiniAudioManager::playAudioEvent(AudioRequest *req)
 {
 	AudioEventRTS *event = req->m_pendingEvent.Peek();
@@ -332,7 +363,8 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 		return;
 	}
 
-	AsciiString fileToPlay = event->getFilename();
+	// Tiberium Project @bugfix (17.14) its attack first where it has one (Miles's openFile by the part to play)
+	AsciiString fileToPlay = info->m_soundType == AT_SoundEffect ? fileOfNextPortion(event) : event->getFilename();
 	DEBUG_LOG(("MINIAUDIO: playAudioEvent '%s' type=%d file='%s'\n",
 		event->getEventName().str(), info->m_soundType, fileToPlay.str()));
 
@@ -341,6 +373,8 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 	AudioHandle handleToKill = event->getHandleToKill();
 	PlayingAudio *audio = allocatePlayingAudio();
 	audio->m_audioEventRTS = req->m_pendingEvent;
+	// Tiberium Project @bugfix (17.14) a stop asked for while the sound waited to start: it plays once, as Miles has it
+	audio->m_requestStop = req->m_requestStop;
 
 	// Kill existing sound if handleToKill is set
 	if (handleToKill) {
@@ -408,6 +442,8 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 			audio->m_type = PAT_Sample;
 
 		}
+		setPitchShift(sound, event);
+		logPortion(event, fileToPlay);
 		break;
 	}
 	}
@@ -451,12 +487,30 @@ void MiniAudioManager::stopAudioEvent(AudioHandle handle)
 		}
 	}
 
+	// Tiberium Project @bugfix (17.14) one still waiting to start is stopped there, as Miles does: a sound effect still plays
+	// once (no loop), anything else is dropped
+	for (auto rit = m_audioRequests.begin(); rit != m_audioRequests.end(); ++rit) {
+		AudioRequest *req = (*rit);
+		if (req && req->m_request == AR_Play && req->m_pendingEvent && req->m_pendingEvent->getPlayingHandle() == handle) {
+			if (req->m_pendingEvent->getAudioEventInfo() && req->m_pendingEvent->getAudioEventInfo()->m_soundType == AT_SoundEffect) {
+				req->m_requestStop = true;
+			} else {
+				deleteInstance(req);
+				m_audioRequests.erase(rit);
+			}
+			return;
+		}
+	}
+
 	// Find and mark the audio event for stopping
 	for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
 		PlayingAudio *audio = (*it);
 		if (!audio || !audio->m_audioEventRTS) continue;
 		if (audio->m_audioEventRTS->getPlayingHandle() == handle) {
 			audio->m_requestStop = true;
+			if (TiberiumTest::logsSounds())
+				TiberiumTest::log("frame %u: audio: %s asked to stop", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+					audio->m_audioEventRTS->getEventName().str());
 			break;
 		}
 	}
@@ -1292,7 +1346,11 @@ void MiniAudioManager::processPlayingList(void)
 		}
 
 		// Check if sound was explicitly marked to stop
-		if (playing->m_requestStop) {
+		// Tiberium Project @bugfix (17.14) a stream stops at once; a sound effect plays its file out and then its decay, with
+		// no loop more (AudioRequest's "let the audio play and finish but stop looping", as Miles has it); a voice retired for a
+		// delayed loop goes at once. MiniAudio cut every sound at once and played no decay
+		const Bool playsOut = playing->m_type == PAT_Sample || playing->m_type == PAT_3DSample;
+		if (playing->m_retire || (playing->m_requestStop && !playsOut) || playing->m_sound == NULL) {
 			if (playing->m_sound) ma_sound_stop(playing->m_sound);
 			it = m_playingSounds.erase(it);
 			releasePlayingAudio(playing);
@@ -1641,6 +1699,8 @@ void MiniAudioManager::selectGroupAndFlags(AudioEventRTS *event, const AudioEven
 		}
 		else {
 			*group = &m_soundGroup;
+			// Tiberium Project @bugfix (17.14) its pitch shift applies (setPitchShift)
+			*flags = MA_SOUND_FLAG_NO_SPATIALIZATION;
 		}
 		break;
 	}
@@ -1735,8 +1795,18 @@ Bool MiniAudioManager::handleFinishedAudio(PlayingAudio *playing)
 			playing->m_audioEventRTS->setNextPlayPortion(PP_Sound);
 		if (playing->m_audioEventRTS->getNextPlayPortion() == PP_Sound) {
 			playing->m_audioEventRTS->decreaseLoopCount();
-			return startNextLoop(playing);
+			if (startNextLoop(playing))
+				return TRUE;
 		}
+	}
+
+	// Tiberium Project @bugfix (17.14) a sound effect goes on to its next part, an attack's sound or a sound's decay, on the
+	// same voice (Miles's notifyOfAudioCompletion); MiniAudio played neither an event's attack nor its decay
+	if (info->m_soundType == AT_SoundEffect && (playing->m_type == PAT_Sample || playing->m_type == PAT_3DSample)) {
+		playing->m_audioEventRTS->advanceNextPlayPortion();
+		if (playing->m_audioEventRTS->getNextPlayPortion() != PP_Done
+			&& playFileOn(playing, fileOfNextPortion(playing->m_audioEventRTS.Peek())))
+			return TRUE;
 	}
 	return FALSE;
 }
@@ -1794,7 +1864,8 @@ Bool MiniAudioManager::startNextLoop(PlayingAudio *looping)
 	looping->m_audioEventRTS->generateFilename();
 
 	if (looping->m_audioEventRTS->getDelay() > MSEC_PER_LOGICFRAME_REAL) {
-		looping->m_requestStop = true;
+		// Tiberium Project @bugfix (17.14) let go at once (a stop request now lets a sound effect play out)
+		looping->m_retire = true;
 
 		AudioRequest *req = allocateAudioRequest();
 		req->m_pendingEvent = looping->m_audioEventRTS;
@@ -1806,41 +1877,51 @@ Bool MiniAudioManager::startNextLoop(PlayingAudio *looping)
 	// Abram's Personal Test @bugfix Re-create the sound from the sample cache. ma_sound_init_from_file
 	// decoded the whole file again and initialized a new sound over the old one while the old audio
 	// buffer was still attached.
-	const PlayingAudioType loopType = looping->m_type;
-	releaseMiniAudioHandles(looping);
-	looping->m_type = loopType;
+	return playFileOn(looping, looping->m_audioEventRTS->getFilename());
+}
 
-	AsciiString fileToPlay = looping->m_audioEventRTS->getFilename();
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @bugfix (17.14) a file started on a voice that has played its last (a loop's next pass, an attack's sound, a
+// sound's decay): its range and place for a 3D sound, its pitch shift and volume, as each Miles sample has them
+Bool MiniAudioManager::playFileOn(PlayingAudio *playing, const AsciiString &fileName)
+{
+	AudioEventRTS *event = playing->m_audioEventRTS.Peek();
+	const AudioEventInfo *info = event->getAudioEventInfo();
+	const PlayingAudioType type = playing->m_type;
+	releaseMiniAudioHandles(playing);
+	playing->m_type = type;
+	if (fileName.isEmpty())
+		return false;
+
 	ma_sound_group *group = NULL;
 	ma_uint32 flags = 0;
-	selectGroupAndFlags(looping->m_audioEventRTS.Peek(), looping->m_audioEventRTS->getAudioEventInfo(), &group, &flags);
+	selectGroupAndFlags(event, info, &group, &flags);
+	if (!createSoundForEvent(info, fileName, flags, group, playing))
+		return false;
 
-	ma_result result = createSoundForEvent(looping->m_audioEventRTS->getAudioEventInfo(), fileToPlay, flags, group, looping)
-		? MA_SUCCESS : MA_ERROR;
-
-	if (result == MA_SUCCESS && loopType == PAT_3DSample) {
-		const AudioEventInfo *loopInfo = looping->m_audioEventRTS->getAudioEventInfo();
-		if (loopInfo->m_type & ST_GLOBAL) {
-			ma_sound_set_min_distance(looping->m_sound, TheAudio->getAudioSettings()->m_globalMinRange);
-			ma_sound_set_max_distance(looping->m_sound, TheAudio->getAudioSettings()->m_globalMaxRange);
+	if (type == PAT_3DSample) {
+		if (info->m_type & ST_GLOBAL) {
+			ma_sound_set_min_distance(playing->m_sound, TheAudio->getAudioSettings()->m_globalMinRange);
+			ma_sound_set_max_distance(playing->m_sound, TheAudio->getAudioSettings()->m_globalMaxRange);
 		}
 		else {
-			ma_sound_set_min_distance(looping->m_sound, loopInfo->m_minDistance);
-			ma_sound_set_max_distance(looping->m_sound, loopInfo->m_maxDistance);
+			ma_sound_set_min_distance(playing->m_sound, info->m_minDistance);
+			ma_sound_set_max_distance(playing->m_sound, info->m_maxDistance);
 		}
-		const Coord3D *pos = getCurrentPositionFromEvent(looping->m_audioEventRTS.Peek());
+		const Coord3D *pos = getCurrentPositionFromEvent(event);
 		if (pos) {
-			ma_sound_set_position(looping->m_sound, pos->x, pos->y, pos->z);
+			ma_sound_set_position(playing->m_sound, pos->x, pos->y, pos->z);
 		}
+	}
+	if (info->m_soundType == AT_SoundEffect) {
+		setPitchShift(playing->m_sound, event);
+		logPortion(event, fileName);
 	}
 
-	if (result == MA_SUCCESS) {
-		// GeneralsX @bugfix Mr. Meeseeks 19/06/2026 - Initialize loop volume using adjustPlayingVolume
-		adjustPlayingVolume(looping);
-		ma_sound_start(looping->m_sound);
-		return true;
-	}
-	return false;
+	// GeneralsX @bugfix Mr. Meeseeks 19/06/2026 - Initialize loop volume using adjustPlayingVolume
+	adjustPlayingVolume(playing);
+	ma_sound_start(playing->m_sound);
+	return true;
 }
 
 //-------------------------------------------------------------------------------------------------

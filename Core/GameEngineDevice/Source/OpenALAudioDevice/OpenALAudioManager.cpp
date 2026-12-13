@@ -742,6 +742,8 @@ void OpenALAudioManager::playAudioEvent(AudioRequest* req)
 
 	AsciiString fileToPlay = event->getFilename();
 	PlayingAudio* audio = allocatePlayingAudio();
+	// Tiberium Project @bugfix (17.14) a stop asked for while the sound waited to start: it plays once, as Miles has it
+	audio->m_requestStop = req->m_requestStop;
 	switch (info->m_soundType)
 	{
 	case AT_Music:
@@ -1014,6 +1016,24 @@ void OpenALAudioManager::stopAudioEvent(AudioHandle handle)
 #endif
 
 	std::list<PlayingAudio*>::iterator it;
+
+	// Tiberium Project @bugfix (17.14) one still waiting to start is stopped there, as Miles does: a sound effect still plays
+	// once (no loop), anything else is dropped (MiniAudio the same)
+	if (handle != AHSV_StopTheMusic && handle != AHSV_StopTheMusicFade) {
+		for (std::list<AudioRequest*>::iterator rit = m_audioRequests.begin(); rit != m_audioRequests.end(); ++rit) {
+			AudioRequest* req = (*rit);
+			if (req && req->m_request == AR_Play && req->m_pendingEvent && req->m_pendingEvent->getPlayingHandle() == handle) {
+				if (req->m_pendingEvent->getAudioEventInfo() && req->m_pendingEvent->getAudioEventInfo()->m_soundType == AT_SoundEffect) {
+					req->m_requestStop = true;
+				} else {
+					deleteInstance(req);
+					m_audioRequests.erase(rit);
+				}
+				return;
+			}
+		}
+	}
+
 	if (handle == AHSV_StopTheMusic || handle == AHSV_StopTheMusicFade) {
 		// for music, just find the currently playing music stream and kill it.
 		for (it = m_playingStreams.begin(); it != m_playingStreams.end(); ++it) {
@@ -2456,8 +2476,9 @@ void OpenALAudioManager::processPlayingList(void)
 			// GeneralsX @bugfix BenderAI 09/05/2026 - Advance through Attack/Sound/Decay portions.
 			// Miles used EOS callbacks; OpenAL requires polling. Without this call the Attack
 			// (static/intro) portion plays but Sound (voice) is never started.
-			if (!playing->m_requestStop)
-				notifyOfAudioCompletion(playing->m_source, PAT_Sample);
+			// Tiberium Project @bugfix (17.14) a sound asked to stop goes on to its decay too, as Miles has it (no loop more:
+			// startNextLoop); its decay was skipped
+			notifyOfAudioCompletion(playing->m_source, PAT_Sample);
 			// If notifyOfAudioCompletion started the next portion the source is now playing;
 			// only erase when it is still stopped (done or failed to start next portion).
 			if (sourceIsStopped(playing->m_source))
@@ -2494,8 +2515,8 @@ void OpenALAudioManager::processPlayingList(void)
 		{
 			// GeneralsX @bugfix BenderAI 09/05/2026 - Same fix as for 2D samples: advance
 			// Attack→Sound→Decay before releasing. Miles used EOS callbacks; we must poll.
-			if (!playing->m_requestStop)
-				notifyOfAudioCompletion(playing->m_source, PAT_3DSample);
+			// Tiberium Project @bugfix (17.14) and on to its decay after a stop request, as above
+			notifyOfAudioCompletion(playing->m_source, PAT_3DSample);
 			if (sourceIsStopped(playing->m_source))
 			{
 				//m_stoppedAudio.push_back(playing);
@@ -2628,6 +2649,7 @@ void OpenALAudioManager::processFadingList(void)
 			it = m_fadingAudio.erase(it);
 			continue;
 		}
+
 
 		++playing->m_framesFaded;
 		Real volume = getEffectiveVolume(playing->m_audioEventRTS.Peek());
@@ -2959,6 +2981,8 @@ ALuint OpenALAudioManager::playSample(AudioEventRTS* event, PlayingAudio* audio)
 	if (bufferHandle) {
 		alSourcei(audio->m_source, AL_SOURCE_RELATIVE, AL_TRUE);
 		alSourcei(audio->m_source, AL_BUFFER, (ALuint)(uintptr_t)bufferHandle);
+		// Tiberium Project @bugfix (17.14) a 2D sound's pitch shift too, as Miles's sample filters set it (3D sounds had it)
+		alSourcef(audio->m_source, AL_PITCH, event->getPitchShift() > 0.0f ? event->getPitchShift() : 1.0f);
 		// GeneralsX @bugfix Mr. Meeseeks 19/06/2026 - Initialize sample volume
 		adjustPlayingVolume(audio);
 		alSourcePlay(audio->m_source);
