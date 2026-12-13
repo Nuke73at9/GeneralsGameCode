@@ -78,6 +78,8 @@ AudioEventRTS::AudioEventRTS()
 										m_allCount(0),
 										m_playerIndex(-1),
 										m_delay(0.0f),
+										m_fileVolumeShift(1.0f),
+										m_filePitchShift(1.0f),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -105,6 +107,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName )
 										m_allCount(0),
 										m_playerIndex(-1),
 										m_delay(0.0f),
+										m_fileVolumeShift(1.0f),
+										m_filePitchShift(1.0f),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -133,6 +137,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName, ObjectID ownerID )
 										m_allCount(0),
 										m_playerIndex(-1),
 										m_delay(0.0f),
+										m_fileVolumeShift(1.0f),
+										m_filePitchShift(1.0f),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -169,6 +175,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName, DrawableID drawableI
 										m_allCount(0),
 										m_playerIndex(-1),
 										m_delay(0.0f),
+										m_fileVolumeShift(1.0f),
+										m_filePitchShift(1.0f),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -204,6 +212,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName, const Coord3D *posit
 										m_allCount(0),
 										m_playerIndex(-1),
 										m_delay(0.0f),
+										m_fileVolumeShift(1.0f),
+										m_filePitchShift(1.0f),
 										m_uninterruptible(FALSE)
 {
 	m_positionOfAudio.set( *positionOfAudio );
@@ -232,6 +242,8 @@ AudioEventRTS::AudioEventRTS( const AudioEventRTS& right )
 	m_allCount						= right.m_allCount;
 	m_playerIndex					= right.m_playerIndex;
 	m_delay								= right.m_delay;
+	m_fileVolumeShift			= right.m_fileVolumeShift;
+	m_filePitchShift			= right.m_filePitchShift;
 	m_attackName					= right.m_attackName;
 	m_decayName						= right.m_decayName;
 	m_portionToPlayNext		= right.m_portionToPlayNext;
@@ -273,6 +285,8 @@ AudioEventRTS& AudioEventRTS::operator=( const AudioEventRTS& right )
 	m_allCount						= right.m_allCount;
 	m_playerIndex					= right.m_playerIndex;
 	m_delay								= right.m_delay;
+	m_fileVolumeShift			= right.m_fileVolumeShift;
+	m_filePitchShift			= right.m_filePitchShift;
 	m_attackName					= right.m_attackName;
 	m_decayName						= right.m_decayName;
 	m_portionToPlayNext		= right.m_portionToPlayNext;
@@ -366,6 +380,12 @@ void AudioEventRTS::generateFilename()
 	// Note: Also generate Delay when generating a filename, cause
 	// we want delay to apply between every loop of a sound.
 	m_delay = GameAudioRandomValueReal(m_eventInfo->m_delayMin, m_eventInfo->m_delayMax);
+
+	// Tiberium Project @feature (17.20) SAGE's shifts drawn again for each file (PerFileVolumeShift, PerFilePitchShift), on top of
+	// the event's own (VolumeShift and PitchShift, drawn once)
+	m_fileVolumeShift = m_eventInfo->m_perFileVolumeShift < 0.0f ? GameAudioRandomValueReal(1.0f + m_eventInfo->m_perFileVolumeShift, 1.0f) : 1.0f;
+	m_filePitchShift = m_eventInfo->m_perFilePitchShiftMax > 0.0f
+		? GameAudioRandomValueReal(m_eventInfo->m_perFilePitchShiftMin, m_eventInfo->m_perFilePitchShiftMax) : 1.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -380,6 +400,10 @@ void AudioEventRTS::generatePlayInfo()
 	m_pitchShift = GameAudioRandomValueReal(m_eventInfo->m_pitchShiftMin, m_eventInfo->m_pitchShiftMax);
 	m_volumeShift = GameAudioRandomValueReal(1.0f + m_eventInfo->m_volumeShift, 1.0f);	// volume shifts are between 0 and 1
 	m_loopCount = m_eventInfo->m_loopCount;
+
+	// Tiberium Project @feature (17.20) SAGE's InitialDelay, ms: before its first file only, on top of its Delay
+	if (m_eventInfo->m_initialDelayMax > 0)
+		m_delay += GameAudioRandomValueReal((Real)m_eventInfo->m_initialDelayMin, (Real)m_eventInfo->m_initialDelayMax);
 
 	m_portionToPlayNext = PP_Attack;
 	Int attackSize = m_eventInfo->m_attackSounds.size();
@@ -422,13 +446,13 @@ void AudioEventRTS::generatePlayInfo()
 //-------------------------------------------------------------------------------------------------
 Real AudioEventRTS::getPitchShift() const
 {
-	return m_pitchShift;
+	return m_pitchShift * m_filePitchShift;	// Tiberium Project @feature (17.20) the file's own shift too (1 by default)
 }
 
 //-------------------------------------------------------------------------------------------------
 Real AudioEventRTS::getVolumeShift() const
 {
-	return m_volumeShift;
+	return m_volumeShift * m_fileVolumeShift;	// Tiberium Project @feature (17.20) the file's own shift too (1 by default)
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -190,6 +190,9 @@ protected:
 	Real m_pitchShift;							///< Pitch shift that should occur on this piece of audio
 	Real m_volumeShift;							///< Volume shift that should occur on this piece of audio
 	Real m_delay;										///< Amount to delay before playing this sound
+	// Tiberium Project @feature (17.20) SAGE's PerFileVolumeShift and PerFilePitchShift, drawn again for each file it plays
+	Real m_fileVolumeShift;
+	Real m_filePitchShift;
 	Int m_loopCount;								///< The current loop count value. Only valid if this is a looping type event or the override has been set.
 	mutable Int m_playingAudioIndex;	///< The sound index we are currently playing. In the case of non-random, we increment this to move to the next sound
 	Int m_allCount;									///< If this sound is an ALL type, then this is how many sounds we have played so far.

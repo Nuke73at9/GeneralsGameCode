@@ -125,6 +125,9 @@ void INI::parseDialogDefinition( INI* ini )
 //-------------------------------------------------------------------------------------------------
 static void parseDelay( INI* ini, void *instance, void *store, const void* /*userData*/ );
 static void parseNonInterruptibleTime( INI* ini, void *instance, void *store, const void* /*userData*/ );
+static void parsePlayPercent( INI* ini, void *instance, void *store, const void* /*userData*/ );
+static void parsePerFilePitchShift( INI* ini, void *instance, void *store, const void* /*userData*/ );
+static void parseInitialDelay( INI* ini, void *instance, void *store, const void* /*userData*/ );
 static void parsePitchShift( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 //-------------------------------------------------------------------------------------------------
@@ -148,6 +151,10 @@ const FieldParse AudioEventInfo::m_audioEventInfo[] =
 	{ "Attack",								INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_attackSounds ) },
 	{ "Decay",								INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_decaySounds ) },
 	{ "NonInterruptibleTime",	parseNonInterruptibleTime,	nullptr,							0 },	// Tiberium Project @feature (17.19)
+	{ "PlayPercent",					parsePlayPercent,					nullptr,								0 },	// Tiberium Project @feature (17.20)
+	{ "PerFileVolumeShift",		INI::parsePercentToReal,	nullptr,								offsetof( AudioEventInfo, m_perFileVolumeShift ) },
+	{ "PerFilePitchShift",		parsePerFilePitchShift,		nullptr,								0 },
+	{ "InitialDelay",					parseInitialDelay,				nullptr,								0 },
 	{ "SubmixSlider",					INI::parseIndexList,			theAudioSubmixSliderNames,	offsetof( AudioEventInfo, m_submixSlider ) },	// Tiberium Project @feature (17.18)
 	{ "AlsoPlay",							INI::parseAsciiStringVector,	nullptr,							offsetof( AudioEventInfo, m_alsoPlay ) },	// Tiberium Project @feature
 	{ "MinRange",							INI::parseReal,						nullptr,								offsetof( AudioEventInfo, m_minDistance) },
@@ -181,6 +188,39 @@ static void parseNonInterruptibleTime( INI* ini, void *instance, void *store, co
 	DEBUG_ASSERTCRASH( lo >= 0 && hi >= lo, ("Bad non-interruptible time for audio event %s", attribs->m_audioName.str()));
 	attribs->m_nonInterruptibleMin = lo > 0 ? lo : 0;
 	attribs->m_nonInterruptibleMax = hi > attribs->m_nonInterruptibleMin ? hi : attribs->m_nonInterruptibleMin;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.20) "PlayPercent = n": the share of requests that play (SAGE's), kept as the share that does not
+static void parsePlayPercent( INI* ini, void *instance, void *store, const void* /*userData*/ )
+{
+	AudioEventInfo *attribs = (AudioEventInfo*) store;
+	const Int percent = ini->scanInt(ini->getNextToken());
+	attribs->m_skipPercent = percent >= 100 ? 0 : ( percent <= 0 ? 100 : 100 - percent );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.20) "PerFilePitchShift = low high", percent (SAGE's; as PitchShift, drawn for each file)
+static void parsePerFilePitchShift( INI* ini, void *instance, void *store, const void* /*userData*/ )
+{
+	AudioEventInfo *attribs = (AudioEventInfo*) store;
+	const Real lo = ini->scanReal(ini->getNextToken());
+	const Real hi = ini->scanReal(ini->getNextToken());
+	DEBUG_ASSERTCRASH( lo > -100 && hi >= lo, ("Bad per-file pitch shift values for audio event %s", attribs->m_audioName.str()));
+	attribs->m_perFilePitchShiftMin = 1.0f + lo / 100;
+	attribs->m_perFilePitchShiftMax = 1.0f + hi / 100;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.20) "InitialDelay = min max", ms (SAGE's: before the first file only)
+static void parseInitialDelay( INI* ini, void *instance, void *store, const void* /*userData*/ )
+{
+	AudioEventInfo *attribs = (AudioEventInfo*) store;
+	const Int lo = ini->scanInt(ini->getNextToken());
+	const Int hi = ini->scanInt(ini->getNextToken());
+	DEBUG_ASSERTCRASH( lo >= 0 && hi >= lo, ("Bad initial delay values for audio event %s", attribs->m_audioName.str()));
+	attribs->m_initialDelayMin = lo > 0 ? lo : 0;
+	attribs->m_initialDelayMax = hi > attribs->m_initialDelayMin ? hi : attribs->m_initialDelayMin;
 }
 
 //-------------------------------------------------------------------------------------------------

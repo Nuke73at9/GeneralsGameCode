@@ -161,6 +161,14 @@ public:
 	// the two) an INTERRUPT sound at its limit is not cut for a new one of its kind, which then goes unplayed
 	Int m_nonInterruptibleMin;
 	Int m_nonInterruptibleMax;
+	// Tiberium Project @feature (17.20) SAGE's PlayPercent as the share not played (0: always played, as an event starts), its
+	// PerFileVolumeShift and PerFilePitchShift (drawn for each file it plays; 0: none) and InitialDelay (ms, before its first)
+	Int m_skipPercent;
+	Real m_perFileVolumeShift;
+	Real m_perFilePitchShiftMin;
+	Real m_perFilePitchShiftMax;
+	Int m_initialDelayMin;
+	Int m_initialDelayMax;
 
 
   // DynamicAudioEventInfo interfacing functions

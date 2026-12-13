@@ -67,6 +67,7 @@
 
 #include "GameLogic/GameLogic.h"
 #include "Common/TiberiumTest.h"	// Tiberium Project (the test's sound log)
+#include "Common/AudioRandomValue.h"	// Tiberium Project (17.20) a sound's play chance
 #include "GameLogic/TerrainLogic.h"
 
 #include "WWMath/matrix3d.h"
@@ -421,6 +422,16 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 			addAudioEvent(&also);
 		}
 		--m_alsoPlayDepth;
+	}
+
+	// Tiberium Project @feature (17.20) SAGE's PlayPercent: a share of the requests goes unplayed (the parts it plays with draw
+	// their own, above), drawn from the client's numbers
+	if (eventToAdd->getAudioEventInfo()->m_skipPercent > 0 && GameAudioRandomValue(0, 99) < eventToAdd->getAudioEventInfo()->m_skipPercent)
+	{
+		if (TiberiumTest::logsSounds())
+			TiberiumTest::log("frame %u: audio: %s left unplayed (PlayPercent)", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u,
+				eventToAdd->getEventName().str());
+		return AHSV_NoSound;
 	}
 
 	const AudioType soundType = eventToAdd->getAudioEventInfo()->m_soundType;
