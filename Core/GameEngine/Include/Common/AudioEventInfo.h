@@ -157,6 +157,10 @@ public:
 	AudioType m_soundType;	// This should be either Music, Streaming or SoundEffect
 
 	Int m_submixSlider;			///< Tiberium Project @feature (17.18) the volume slider it follows (an AudioSubmixSlider)
+	// Tiberium Project @feature (17.19) SAGE's NonInterruptibleTime, ms (0: none): for that long after it starts (drawn between
+	// the two) an INTERRUPT sound at its limit is not cut for a new one of its kind, which then goes unplayed
+	Int m_nonInterruptibleMin;
+	Int m_nonInterruptibleMax;
 
 
   // DynamicAudioEventInfo interfacing functions

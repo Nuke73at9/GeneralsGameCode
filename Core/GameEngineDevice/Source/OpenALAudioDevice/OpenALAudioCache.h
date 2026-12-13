@@ -49,6 +49,8 @@ struct PlayingAudio
 	Bool m_killHandled = false;
 	Int m_fadeInFrames = 0;
 	Int m_fadeInDone = 0;
+	// Tiberium Project @feature (17.19) how long it may not be cut for a new sound of its kind (SAGE's NonInterruptibleTime), s
+	Real m_nonInterruptibleSec = 0.0f;
 
 	PlayingAudio() :
 		m_type(PAT_INVALID),

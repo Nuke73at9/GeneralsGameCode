@@ -46,6 +46,7 @@
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioRequest.h"
+#include "Common/AudioRandomValue.h"	// Tiberium Project (17.19) a voice's time not to be cut
 #include "Common/AudioSettings.h"
 #include "Common/AsciiString.h"
 #include "Common/AudioEventInfo.h"
@@ -747,6 +748,9 @@ void OpenALAudioManager::playAudioEvent(AudioRequest* req)
 	// Tiberium Project @feature (17.16) SAGE's FADE_ON_START: in over the audio settings' fade time (MiniAudio the same)
 	if (info->m_soundType == AT_SoundEffect && (info->m_control & AC_FADE_ON_START))
 		audio->m_fadeInFrames = getAudioSettings()->m_fadeAudioFrames;
+	// Tiberium Project @feature (17.19) its time not to be cut (SAGE's NonInterruptibleTime), drawn as it starts (MiniAudio the same)
+	if (info->m_nonInterruptibleMax > 0)
+		audio->m_nonInterruptibleSec = GameAudioRandomValueReal((Real)info->m_nonInterruptibleMin, (Real)info->m_nonInterruptibleMax) / 1000.0f;
 	switch (info->m_soundType)
 	{
 	case AT_Music:
@@ -2005,6 +2009,9 @@ Bool OpenALAudioManager::doesViolateLimit(AudioEventRTS* event) const
 
 	Int totalCount = 0;
 	Int totalRequestCount = 0;
+	// Tiberium Project @feature (17.19) the oldest that an interrupting sound may cut: past its NonInterruptibleTime (SAGE's;
+	// none set, the oldest of all, as before; MiniAudio the same)
+	AudioHandle interruptible = 0;
 
 	std::list<PlayingAudio*>::const_iterator it;
 	if (!event->isPositionalAudio()) {
@@ -2015,6 +2022,13 @@ Bool OpenALAudioManager::doesViolateLimit(AudioEventRTS* event) const
 				if (totalCount == 0) {
 					// This is the oldest audio of this type playing.
 					event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+				}
+				if (interruptible == 0) {
+					ALfloat played = 0.0f;
+					if ((*it)->m_nonInterruptibleSec > 0.0f)
+						alGetSourcef((*it)->m_source, AL_SEC_OFFSET, &played);
+					if ((*it)->m_nonInterruptibleSec <= 0.0f || played >= (*it)->m_nonInterruptibleSec)
+						interruptible = (*it)->m_audioEventRTS->getPlayingHandle();
 				}
 				++totalCount;
 			}
@@ -2028,6 +2042,13 @@ Bool OpenALAudioManager::doesViolateLimit(AudioEventRTS* event) const
 				if (totalCount == 0) {
 					// This is the oldest audio of this type playing.
 					event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+				}
+				if (interruptible == 0) {
+					ALfloat played = 0.0f;
+					if ((*it)->m_nonInterruptibleSec > 0.0f)
+						alGetSourcef((*it)->m_source, AL_SEC_OFFSET, &played);
+					if ((*it)->m_nonInterruptibleSec <= 0.0f || played >= (*it)->m_nonInterruptibleSec)
+						interruptible = (*it)->m_audioEventRTS->getPlayingHandle();
 				}
 				++totalCount;
 			}
@@ -2069,6 +2090,10 @@ Bool OpenALAudioManager::doesViolateLimit(AudioEventRTS* event) const
 
 			//We are exceeding the limit - the kill handle will kill the
 			//oldest playing sound to enforce the actual limit.
+			// Tiberium Project @feature (17.19) the oldest past its time not to be cut; none, this one goes unplayed
+			if (interruptible == 0)
+				return true;
+			event->setHandleToKill(interruptible);
 			return false;
 		}
 	}

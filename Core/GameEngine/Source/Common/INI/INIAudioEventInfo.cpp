@@ -124,6 +124,7 @@ void INI::parseDialogDefinition( INI* ini )
 
 //-------------------------------------------------------------------------------------------------
 static void parseDelay( INI* ini, void *instance, void *store, const void* /*userData*/ );
+static void parseNonInterruptibleTime( INI* ini, void *instance, void *store, const void* /*userData*/ );
 static void parsePitchShift( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 //-------------------------------------------------------------------------------------------------
@@ -146,6 +147,7 @@ const FieldParse AudioEventInfo::m_audioEventInfo[] =
 	{ "SoundsMorning",				INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_soundsMorning ) },
 	{ "Attack",								INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_attackSounds ) },
 	{ "Decay",								INI::parseSoundsList,			nullptr,								offsetof( AudioEventInfo, m_decaySounds ) },
+	{ "NonInterruptibleTime",	parseNonInterruptibleTime,	nullptr,							0 },	// Tiberium Project @feature (17.19)
 	{ "SubmixSlider",					INI::parseIndexList,			theAudioSubmixSliderNames,	offsetof( AudioEventInfo, m_submixSlider ) },	// Tiberium Project @feature (17.18)
 	{ "AlsoPlay",							INI::parseAsciiStringVector,	nullptr,							offsetof( AudioEventInfo, m_alsoPlay ) },	// Tiberium Project @feature
 	{ "MinRange",							INI::parseReal,						nullptr,								offsetof( AudioEventInfo, m_minDistance) },
@@ -165,6 +167,20 @@ static void parseDelay( INI* ini, void *instance, void *store, const void* /*use
 	DEBUG_ASSERTCRASH( min >= 0 && max >= min, ("Bad delay values for audio event %s", attribs->m_audioName.str()));
 	attribs->m_delayMax = max;
 	attribs->m_delayMin = min;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.19) "NonInterruptibleTime = min max", ms (SAGE's, AudioEventInfo.h)
+static void parseNonInterruptibleTime( INI* ini, void *instance, void *store, const void* /*userData*/ )
+{
+	AudioEventInfo *attribs = (AudioEventInfo*) store;
+
+	const Int lo = ini->scanInt(ini->getNextToken());
+	const Int hi = ini->scanInt(ini->getNextToken());
+
+	DEBUG_ASSERTCRASH( lo >= 0 && hi >= lo, ("Bad non-interruptible time for audio event %s", attribs->m_audioName.str()));
+	attribs->m_nonInterruptibleMin = lo > 0 ? lo : 0;
+	attribs->m_nonInterruptibleMax = hi > attribs->m_nonInterruptibleMin ? hi : attribs->m_nonInterruptibleMin;
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -84,6 +84,8 @@ struct PlayingAudio
 	Bool m_retire;
 	// Tiberium Project @feature (17.16) a stop request's own handling (SAGE's FADE_ON_KILL and the rest) done
 	Bool m_killHandled;
+	// Tiberium Project @feature (17.19) how long it may not be cut for a new sound of its kind (SAGE's NonInterruptibleTime), s
+	Real m_nonInterruptibleSec;
 
 	PlayingAudio() :
 		m_sound(NULL),
@@ -98,7 +100,8 @@ struct PlayingAudio
 		m_requestStop(false),
 		m_framesFaded(0),
 		m_retire(false),
-		m_killHandled(false)
+		m_killHandled(false),
+		m_nonInterruptibleSec(0.0f)
 	{ }
 };
 

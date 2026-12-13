@@ -42,6 +42,7 @@
 #include "Common/AudioAffect.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioRequest.h"
+#include "Common/AudioRandomValue.h"	// Tiberium Project (17.19) a voice's time not to be cut
 #include "Common/AudioSettings.h"
 #include "Common/AsciiString.h"
 #include "Common/AudioEventInfo.h"
@@ -375,6 +376,9 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 	audio->m_audioEventRTS = req->m_pendingEvent;
 	// Tiberium Project @bugfix (17.14) a stop asked for while the sound waited to start: it plays once, as Miles has it
 	audio->m_requestStop = req->m_requestStop;
+	// Tiberium Project @feature (17.19) its time not to be cut (SAGE's NonInterruptibleTime), drawn as it starts
+	if (info->m_nonInterruptibleMax > 0)
+		audio->m_nonInterruptibleSec = GameAudioRandomValueReal((Real)info->m_nonInterruptibleMin, (Real)info->m_nonInterruptibleMax) / 1000.0f;
 
 	// Kill existing sound if handleToKill is set
 	if (handleToKill) {
@@ -1151,12 +1155,22 @@ Bool MiniAudioManager::doesViolateLimit(AudioEventRTS *event) const
 
 	Int totalCount = 0;
 	Int totalRequestCount = 0;
+	// Tiberium Project @feature (17.19) the oldest that an interrupting sound may cut: past its NonInterruptibleTime (SAGE's;
+	// none set, the oldest of all, as before)
+	AudioHandle interruptible = 0;
 
 	for (auto it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
 		if (!(*it)->m_audioEventRTS) continue;
 		if ((*it)->m_audioEventRTS->getEventName() == event->getEventName()) {
 			if (totalCount == 0)
 				event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+			if (interruptible == 0) {
+				float played = 0.0f;
+				if ((*it)->m_nonInterruptibleSec > 0.0f && (*it)->m_sound != NULL)
+					ma_sound_get_cursor_in_seconds((*it)->m_sound, &played);
+				if ((*it)->m_nonInterruptibleSec <= 0.0f || played >= (*it)->m_nonInterruptibleSec)
+					interruptible = (*it)->m_audioEventRTS->getPlayingHandle();
+			}
 			++totalCount;
 		}
 	}
@@ -1176,6 +1190,10 @@ Bool MiniAudioManager::doesViolateLimit(AudioEventRTS *event) const
 				event->setHandleToKill(0);
 				return false;
 			}
+			// Tiberium Project @feature (17.19) none past its time not to be cut: this one goes unplayed
+			if (interruptible == 0)
+				return true;
+			event->setHandleToKill(interruptible);
 			return false;
 		}
 	}
