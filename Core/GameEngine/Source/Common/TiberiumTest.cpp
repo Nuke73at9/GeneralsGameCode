@@ -226,6 +226,9 @@ namespace
 	// Tiberium Project (15.12) the save data's CRCs, an object dump and the random draws, by logic frame
 	Int s_stateFrom = -1, s_stateTo = -1;
 	Int s_stateEvery = 1;	// (-testStateEvery) the save data's blocks every this many frames
+#if RTS_ZEROHOUR
+	Bool s_stateBlocksNow = FALSE;	// (15.12) the blocks at the next state line too: the frame a game is saved at
+#endif
 	Int s_stateLastFrame = -1;
 	UnsignedInt s_stateLastDraws = 0;
 	Int s_objectsFrame = -1;
@@ -1234,10 +1237,12 @@ static void logStateWhenDue()
 			players.close();
 			ai.close();
 		}
-		// (-testStateEvery N: the save data's blocks every N frames from the first, the rest every frame)
+		// (-testStateEvery N: the save data's blocks every N frames from the first, the rest every frame; and at a run's first
+		// line, a loaded game's first frame, and at the frame a game is saved at, so the two are compared as they part)
 		std::vector< std::pair< AsciiString, Snapshot * > > blocks;
-		if ( ( frame - s_stateFrom ) % s_stateEvery == 0 )
+		if ( ( frame - s_stateFrom ) % s_stateEvery == 0 || s_stateLastFrame < 0 || s_stateBlocksNow )
 			logicBlocks( blocks );
+		s_stateBlocksNow = FALSE;
 		for ( size_t i = 0; i < blocks.size(); ++i )
 		{
 			snprintf( part, sizeof( part ), ", %s %08X", blocks[i].first.str(), (unsigned)saveCRCOf( blocks[i].second ) );
@@ -1409,6 +1414,7 @@ void TiberiumTest::beforeLogic()
 		log( "frame %d: ui: saved %s at logic frame %u (code %d), commands %s", (int)s_frame, s_preSave.c_str(),
 			(unsigned)TheGameLogic->getFrame(), (int)r.saveCode, waiting.c_str() );
 		s_preSave.clear();
+		s_stateBlocksNow = TRUE;
 	}
 #endif
 	if ( s_active )
@@ -2655,6 +2661,7 @@ void TiberiumTest::update()
 			const std::string file = step.arg.empty() ? std::string( "tibtest.sav" ) : step.arg + ".sav";
 			const SaveResult r = TheGameState->saveGame( AsciiString( file.c_str() ), UnicodeString( L"Tiberium test" ), SAVE_FILE_TYPE_NORMAL );
 			log( "frame %d: ui: saved %s at logic frame %u (code %d)", (int)s_frame, file.c_str(), (unsigned)TheGameLogic->getFrame(), (int)r.saveCode );
+			s_stateBlocksNow = TRUE;
 		}
 		else if ( step.action == "presave" )
 		{
@@ -4448,6 +4455,28 @@ void TiberiumTest::update()
 			}
 		}
 #endif
+		else if ( step.action == "queueorder" && TheGameLogic != nullptr && TheMessageStream != nullptr && TheThingFactory != nullptr
+			&& ThePlayerList != nullptr && TheBuildAssistant != nullptr )
+		{
+			// Tiberium Project @feature (the test, 15.12) "queueorder=Template": one of that kind queued at the local player's
+			// first producer that can make it now, by the command its build button sends (the producer named, as the sidebar's)
+			const ThingTemplate *kind = TheThingFactory->findTemplate( step.arg.c_str() );
+			Object *producer = nullptr;
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr && kind != nullptr && producer == nullptr; o = o->getNextObject() )
+				if ( o->getControllingPlayer() == ThePlayerList->getLocalPlayer() && !o->isEffectivelyDead()
+					&& o->getProductionUpdateInterface() != nullptr && TheBuildAssistant->canMakeUnit( o, kind ) == CANMAKE_OK
+					&& o->getProductionUpdateInterface()->canQueueCreateUnit( kind ) == CANMAKE_OK )
+					producer = o;
+			if ( producer != nullptr )
+			{
+				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_QUEUE_UNIT_CREATE );
+				msg->appendIntegerArgument( kind->getTemplateID() );
+				msg->appendIntegerArgument( producer->getProductionUpdateInterface()->requestUniqueUnitID() );
+				msg->appendObjectIDArgument( producer->getID() );
+			}
+			log( "frame %d: ui: queue order %s%s%s", (int)s_frame, step.arg.c_str(), producer != nullptr ? " at " : ": no producer can make it now",
+				producer != nullptr ? producer->getTemplate()->getName().str() : "" );
+		}
 		else if ( step.action == "attackorder" && TheGameLogic != nullptr && TheMessageStream != nullptr )
 		{
 			// Tiberium Project @feature (the test, 15.12) "attackorder=k": the selection sent to attack the k-th spawned object,

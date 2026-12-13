@@ -5460,6 +5460,71 @@ void GameLogic::prepareLogicForObjectLoad()
 
 }
 
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (15.12) each object's transform cache as a full save's load read it (Object 15), put back by
+// the resume block after the load's own post-processing: that asks objects their height (the pathfinder's footprints) and so
+// works out what an object had not, and a height kept moves with its object where one not kept is worked out anew
+//-------------------------------------------------------------------------------------------------
+namespace
+{
+	/// an Xfer that copies the values it is given to memory (save) or from it (load)
+	class XferMemory : public XferCRC
+	{
+	public:
+		XferMemory( std::vector< UnsignedByte > &bytes, XferMode mode ) : m_bytes( bytes ), m_at( 0 ) { m_xferMode = mode; }
+	protected:
+		virtual void xferImplementation( void *data, Int dataSize ) override
+		{
+			UnsignedByte *p = (UnsignedByte *)data;
+			if( dataSize <= 0 )
+				return;
+			if( m_xferMode != XFER_LOAD )
+				m_bytes.insert( m_bytes.end(), p, p + dataSize );
+			else if( m_at + (size_t)dataSize <= m_bytes.size() )
+			{
+				memcpy( p, &m_bytes[m_at], dataSize );
+				m_at += (size_t)dataSize;
+			}
+		}
+	private:
+		std::vector< UnsignedByte > &m_bytes;
+		size_t m_at;
+	};
+
+	struct LoadedTransformCache
+	{
+		ObjectID id;
+		Matrix3D transform;
+		std::vector< UnsignedByte > cache;
+	};
+	std::vector< LoadedTransformCache > s_loadedTransformCaches;
+
+	void noteLoadedTransformCache( Object *obj )
+	{
+		LoadedTransformCache c;
+		c.id = obj->getID();
+		c.transform = *obj->getTransformMatrix();
+		XferMemory out( c.cache, XFER_SAVE );
+		obj->friend_xferTransformCache( &out );
+		s_loadedTransformCaches.push_back( c );
+	}
+
+	/// where the object still stands as it was loaded
+	void putBackLoadedTransformCaches()
+	{
+		std::vector< LoadedTransformCache > caches;
+		caches.swap( s_loadedTransformCaches );
+		for( size_t i = 0; i < caches.size(); ++i )
+		{
+			Object *obj = TheGameLogic->findObjectByID( caches[i].id );
+			if( obj == nullptr || memcmp( obj->getTransformMatrix(), &caches[i].transform, sizeof( Matrix3D ) ) != 0 )
+				continue;
+			XferMemory in( caches[i].cache, XFER_LOAD );
+			obj->friend_xferTransformCache( &in );
+		}
+	}
+}
+
 // ------------------------------------------------------------------------------------------------
 /** Load/Save game logic to xfer
 	*	Version Info:
@@ -5559,6 +5624,7 @@ void GameLogic::xfer( Xfer *xfer )
 		Int objectDataSize;
 		UnsignedShort tocID;
 		ObjectTOCEntry *tocEntry;
+		s_loadedTransformCaches.clear();	// Tiberium Project (15.12)
 		for( UnsignedInt i = 0; i < objectCount; ++i )
 		{
 
@@ -5595,6 +5661,7 @@ void GameLogic::xfer( Xfer *xfer )
 
 			// xfer the rest of the object data
 			xfer->xferSnapshot( obj );
+			noteLoadedTransformCache( obj );	// Tiberium Project (15.12)
 
 			// end of block of data (not necessary in a load, but looks symettrically nice)
 			xfer->endBlock();
@@ -6221,10 +6288,16 @@ void GameLogic::resumePostProcess()
 	TheAI->pathfinder()->resumePostProcess( putBack );
 	TheWeaponStore->resumePostProcess( putBack );
 	if( !putBack )
+	{
+		s_loadedTransformCaches.clear();
 		return;
+	}
 
 	SetGameLogicRandomState( m_resumeSeeds, m_resumeBaseSeed );
 	SetGameClientRandomState( m_resumeClientSeeds );
+
+	// the objects' transform caches as loaded, over what the load's own post-processing worked out
+	putBackLoadedTransformCaches();
 
 	// the commands that were waiting (a save without them leaves the command list as the load found it)
 	if( commandsLoaded )
