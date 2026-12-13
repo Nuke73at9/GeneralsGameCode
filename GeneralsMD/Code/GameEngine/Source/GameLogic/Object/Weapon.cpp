@@ -37,6 +37,7 @@
 #define DEFINE_WEAPONAFFECTSMASK_NAMES
 #define DEFINE_WEAPONRELOAD_NAMES
 #define DEFINE_WEAPONPREFIRE_NAMES
+#define DEFINE_WEAPONREACQUIREDETAIL_NAMES	// Tiberium Project (07.39)
 
 #include "Common/crc.h"
 #include "Common/CRCDebug.h"
@@ -345,6 +346,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "SageReloadFrames",					WeaponTemplate::parseSageFrames,			nullptr,							offsetof(WeaponTemplate, m_sageReload) },	// Tiberium Project (04.19)
 	{ "SageAimFrames",						WeaponTemplate::parseSageFrames,			nullptr,							offsetof(WeaponTemplate, m_sageAim) },	// Tiberium Project (04.19)
 	{ "PreAttackType",						INI::parseIndexList,										TheWeaponPrefireNames, offsetof(WeaponTemplate, m_prefireType) },
+	{ "ReAcquireDetailType",			INI::parseIndexList,										TheWeaponReAcquireDetailNames, offsetof(WeaponTemplate, m_reAcquireDetailType) },	// Tiberium Project (07.39)
 	{ "ContinueAttackRange",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_continueAttackRange) },
 	{ "SuspendFXDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_suspendFXDelay) },
 	{ "MissileCallsOnDie",			INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_dieOnDetonate) },
@@ -448,6 +450,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_collideMask										= (WEAPON_COLLIDE_STRUCTURES);
 	m_reloadType										= AUTO_RELOAD;
 	m_prefireType										= PREFIRE_PER_SHOT;
+	m_reAcquireDetailType						= REACQUIRE_DETAIL_NONE;	// Tiberium Project (07.39): Zero Hour's, the target itself
 	m_clipSize											= 0;
 	m_continuousFireOneShotsNeeded	= INT_MAX;
 	m_continuousFireTwoShotsNeeded	= INT_MAX;
@@ -1272,6 +1275,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 	ObjectID victimID;
 	TBridgeAttackInfo info;
 	Coord3D victimPosStorage;
+	Bool atDetail = FALSE;	// Tiberium Project (07.39): victimPos is the point on the target the weapon goes for
 	if (victimObj)
 	{
 		DEBUG_ASSERTLOG(sourceObj != victimObj, ("*** firing weapon at self -- is this really what you want?"));
@@ -1312,6 +1316,13 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 			else
 			{
 				distSqr = ThePartitionManager->getDistanceSquared(sourceObj, victimObj, ATTACK_RANGE_CALC_TYPE);
+				// Tiberium Project @feature (07.39) the point on the target the weapon goes for, where it has one
+				// (ReAcquireDetailType: SAGE's weapons'); the range is still the target's
+				if( firingWeapon != nullptr && !isProjectileDetonation && firingWeapon->getDetailPosition( victimObj, &victimPosStorage ) )
+				{
+					victimPos = &victimPosStorage;
+					atDetail = TRUE;
+				}
 			}
 		}
 	}
@@ -1369,7 +1380,7 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 	if (sourceObj && sourceObj->getDrawable())
 	{
 		Coord3D targetPos;
-		if( victimObj )
+		if( victimObj && !atDetail )	// (Tiberium Project, 07.39: at the point on it the weapon goes for)
 		{
 			victimObj->getGeometryInfo().getCenterPosition( *victimObj->getPosition(), targetPos );
 		}
@@ -1598,12 +1609,13 @@ UnsignedInt WeaponTemplate::fireWeaponTemplate
 				//adjust the laser's position to prevent it from hitting the ground.
 				if( victimObj )
 				{
-					projectileDestination.set( *victimObj->getPosition() );
+					// (Tiberium Project, 07.39: the point on it the weapon goes for, where it has one)
+					projectileDestination.set( atDetail ? *victimPos : *victimObj->getPosition() );
 				}
-				firingWeapon->createLaser( sourceObj, victimObj, &projectileDestination, this );
+				firingWeapon->createLaser( sourceObj, victimObj, &projectileDestination, this, nullptr, atDetail );
 				// Tiberium Project @feature its other beams (ExtraLaser)
 				for( size_t x = 0; x < m_extraLasers.size(); ++x )
-					firingWeapon->createLaser( sourceObj, victimObj, &projectileDestination, this, &m_extraLasers[x] );
+					firingWeapon->createLaser( sourceObj, victimObj, &projectileDestination, this, &m_extraLasers[x], atDetail );
 			}
 			else
 			{
@@ -3322,6 +3334,10 @@ Weapon::Weapon(const WeaponTemplate* tmpl, WeaponSlotType wslot)
 	m_numShotsForCurBarrel = 	m_template->getShotsPerBarrel();
 	m_lastFireFrame = 0;
 	m_suspendFXFrame = TheGameLogic->getFrame() + m_template->getSuspendFXDelay();
+	m_detailVictimID = INVALID_ID;	// Tiberium Project (07.39)
+	m_detailLocal.zero();
+	m_detailValid = FALSE;
+	m_detailPreShot = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3344,6 +3360,10 @@ Weapon::Weapon(const Weapon& that)
 	this->m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 	this->m_lastFireFrame = 0;
 	this->m_suspendFXFrame = that.getSuspendFXFrame();
+	this->m_detailVictimID = INVALID_ID;	// Tiberium Project (07.39)
+	this->m_detailLocal.zero();
+	this->m_detailValid = FALSE;
+	this->m_detailPreShot = FALSE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -3368,6 +3388,10 @@ Weapon& Weapon::operator=(const Weapon& that)
 		this->m_numShotsForCurBarrel = m_template->getShotsPerBarrel();
 		this->m_projectileStreamID = INVALID_ID;
 		this->m_renewLaserID = INVALID_ID;	// Tiberium Project
+		this->m_detailVictimID = INVALID_ID;	// Tiberium Project (07.39)
+		this->m_detailLocal.zero();
+		this->m_detailValid = FALSE;
+		this->m_detailPreShot = FALSE;
 	}
 	return *this;
 }
@@ -3375,6 +3399,189 @@ Weapon& Weapon::operator=(const Weapon& that)
 //-------------------------------------------------------------------------------------------------
 Weapon::~Weapon()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (07.39) the point a weapon goes for on its target, as SAGE's weapons pick it (its
+// ReAcquireDetailType; read in Kane's Wrath's binary, `claude/tiberium-research.md` R39): a point at random on the target
+// as its firer sees it, where the line from the firer to it meets the target's collision mesh, kept in the target's own
+// frame so it moves with it. Zero Hour's objects have their geometry for a mesh: a point at random within it, and where
+// the line from the firer's middle to that point first enters it (inferred: how SAGE spreads its points over the mesh
+// was not read through). Its shots, beams and fire effects go there; projectiles fly as before and burst where they
+// meet the target
+//-------------------------------------------------------------------------------------------------
+
+/// one slab of a segment's way through a box (f + t d within lo..hi), narrowing tEnter..tExit; FALSE when it misses
+static Bool clipSegmentToSlab( Real f, Real d, Real lo, Real hi, Real& tEnter, Real& tExit )
+{
+	if( fabs( d ) < 1.0e-6f )
+		return f >= lo && f <= hi;
+	Real t1 = ( lo - f ) / d;
+	Real t2 = ( hi - f ) / d;
+	if( t1 > t2 )
+	{
+		const Real t = t1;
+		t1 = t2;
+		t2 = t;
+	}
+	if( t1 > tEnter )
+		tEnter = t1;
+	if( t2 < tExit )
+		tExit = t2;
+	return tEnter <= tExit;
+}
+
+/// a segment's way through a round shape (a t^2 + b t + c <= 0), narrowing tEnter..tExit; FALSE when it misses
+static Bool clipSegmentToRound( Real a, Real b, Real c, Real& tEnter, Real& tExit )
+{
+	if( a < 1.0e-6f )
+		return c <= 0.0f;
+	const Real disc = b * b - 4.0f * a * c;
+	if( disc < 0.0f )
+		return false;
+	const Real root = WWMath::Sqrt( disc );
+	const Real t1 = ( -b - root ) / ( 2.0f * a );
+	const Real t2 = ( -b + root ) / ( 2.0f * a );
+	if( t1 > tEnter )
+		tEnter = t1;
+	if( t2 < tExit )
+		tExit = t2;
+	return tEnter <= tExit;
+}
+
+/// where the segment from 'from' to 'to' (in the object's own frame: x along its facing, y to its left, z up from its
+/// position) first enters its geometry, as a fraction along it; FALSE when it starts inside it or misses it
+static Bool enterGeometryAlong( const GeometryInfo& geom, const Coord3D& from, const Coord3D& to, Real& along )
+{
+	const Real dx = to.x - from.x;
+	const Real dy = to.y - from.y;
+	const Real dz = to.z - from.z;
+	const Real major = geom.getMajorRadius();
+	Real tEnter = 0.0f;
+	Real tExit = 1.0f;
+	Bool through = false;
+	switch( geom.getGeomType() )
+	{
+		case GEOMETRY_BOX:
+			through = clipSegmentToSlab( from.x, dx, -major, major, tEnter, tExit )
+				&& clipSegmentToSlab( from.y, dy, -geom.getMinorRadius(), geom.getMinorRadius(), tEnter, tExit )
+				&& clipSegmentToSlab( from.z, dz, 0.0f, geom.getMaxHeightAbovePosition(), tEnter, tExit );
+			break;
+		case GEOMETRY_CYLINDER:
+			through = clipSegmentToSlab( from.z, dz, 0.0f, geom.getMaxHeightAbovePosition(), tEnter, tExit )
+				&& clipSegmentToRound( dx * dx + dy * dy, 2.0f * ( from.x * dx + from.y * dy ),
+					from.x * from.x + from.y * from.y - major * major, tEnter, tExit );
+			break;
+		case GEOMETRY_SPHERE:
+			through = clipSegmentToRound( dx * dx + dy * dy + dz * dz, 2.0f * ( from.x * dx + from.y * dy + from.z * dz ),
+				from.x * from.x + from.y * from.y + from.z * from.z - major * major, tEnter, tExit );
+			break;
+	}
+	if( !through || tEnter <= 0.0f )
+		return false;
+	along = tEnter;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Weapon::acquireDetailPosition( const Object *source, const Object *victim )
+{
+	m_detailValid = FALSE;
+	m_detailVictimID = INVALID_ID;
+	if( source == nullptr || victim == nullptr || victim->isEffectivelyDead() )
+		return;
+	const GeometryInfo& geom = victim->getGeometryInfo();
+
+	// a point at random within the target's geometry, in its own frame
+	Coord3D point;
+	point.zero();
+	geom.makeRandomOffsetWithinFootprint( point );
+	if( geom.getGeomType() == GEOMETRY_SPHERE )
+	{
+		const Real rest = sqr( geom.getMajorRadius() ) - sqr( point.x ) - sqr( point.y );
+		const Real half = rest > 0.0f ? WWMath::Sqrt( rest ) : 0.0f;
+		point.z = GameLogicRandomValueReal( -half, half );
+	}
+	else
+	{
+		point.z = GameLogicRandomValueReal( 0.0f, geom.getMaxHeightAbovePosition() );
+	}
+
+	// the firer's middle in the target's frame (x along its facing)
+	const Coord3D* victimPos = victim->getPosition();
+	const Real angle = victim->getOrientation();
+	const Real c = (Real)Cos( angle );
+	const Real sn = (Real)Sin( angle );
+	Coord3D from;
+	source->getGeometryInfo().getCenterPosition( *source->getPosition(), from );
+	const Real wx = from.x - victimPos->x;
+	const Real wy = from.y - victimPos->y;
+	from.x = wx * c + wy * sn;
+	from.y = -wx * sn + wy * c;
+	from.z = from.z - victimPos->z;
+
+	// where the line from it to that point enters the target: the side the firer sees
+	Real along;
+	if( enterGeometryAlong( geom, from, point, along ) )
+	{
+		point.x = from.x + ( point.x - from.x ) * along;
+		point.y = from.y + ( point.y - from.y ) * along;
+		point.z = from.z + ( point.z - from.z ) * along;
+	}
+	m_detailLocal = point;
+	m_detailVictimID = victim->getID();
+	m_detailValid = TRUE;
+
+	if( TiberiumTest::logsShots() )
+	{
+		Coord3D world;
+		getDetailPosition( victim, &world );
+		TiberiumTest::log( "frame %u: detail %s #%u/%d %s on %s #%u (%s): %.1f %.1f %.1f in its frame, %.1f %.1f %.1f",
+			TheGameLogic->getFrame(), source->getTemplate()->getName().str(), (UnsignedInt)source->getID(), (Int)m_wslot,
+			getName().str(), victim->getTemplate()->getName().str(), (UnsignedInt)victim->getID(),
+			TheWeaponReAcquireDetailNames[m_template->getReAcquireDetailType()], point.x, point.y, point.z, world.x, world.y, world.z );
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
+Bool Weapon::getDetailPosition( const Object *victim, Coord3D *world ) const
+{
+	if( !m_detailValid || victim == nullptr || victim->getID() != m_detailVictimID )
+		return false;
+	const Coord3D* victimPos = victim->getPosition();
+	const Real angle = victim->getOrientation();
+	const Real c = (Real)Cos( angle );
+	const Real sn = (Real)Sin( angle );
+	world->x = victimPos->x + m_detailLocal.x * c - m_detailLocal.y * sn;
+	world->y = victimPos->y + m_detailLocal.x * sn + m_detailLocal.y * c;
+	world->z = victimPos->z + m_detailLocal.z;
+	return true;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Weapon::prepareDetailPositionForShot( const Object *source, const Object *victim )
+{
+	const WeaponReAcquireDetailType type = m_template->getReAcquireDetailType();
+	if( type == REACQUIRE_DETAIL_NONE || victim == nullptr )
+		return;
+	// anew for a new target, as SAGE's attacks begin with one; PER_ATTACK keeps its point while the target is the same (an
+	// attack begun again on the same target is not told apart: the firer's count of its shots at it is the object's, of all
+	// its weapons, and goes back to none as a continuous fire cools down)
+	const Bool newTarget = !m_detailValid || m_detailVictimID != victim->getID();
+	if( newTarget || type == REACQUIRE_DETAIL_PRE_FIRE || ( type == REACQUIRE_DETAIL_PRE_SHOT && !m_detailPreShot ) )
+		acquireDetailPosition( source, victim );
+	m_detailPreShot = FALSE;
+}
+
+//-------------------------------------------------------------------------------------------------
+void Weapon::detailPositionAfterShot( const Object *source, const Object *victim, Bool clipEmptied )
+{
+	const WeaponReAcquireDetailType type = m_template->getReAcquireDetailType();
+	if( victim == nullptr || victim->isEffectivelyDead() )
+		return;
+	// PER_SHOT just after the shot, POST_FIRE as its firing ends (the next shot's either way), PER_CLIP as the clip runs out
+	if( type == REACQUIRE_DETAIL_PER_SHOT || type == REACQUIRE_DETAIL_POST_FIRE || ( type == REACQUIRE_DETAIL_PER_CLIP && clipEmptied ) )
+		acquireDetailPosition( source, victim );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -4042,7 +4249,7 @@ void Weapon::newProjectileFired(const Object *sourceObj, const Object *projectil
 
 //-------------------------------------------------------------------------------------------------
 void Weapon::createLaser( const Object *sourceObj, const Object *victimObj, const Coord3D *victimPos, const WeaponTemplate *laserTemplate,
-	const WeaponExtraLaser *extra )
+	const WeaponExtraLaser *extra, Bool atDetail )
 {
 	// Tiberium Project: the laser of the weapon fired (one fired in this one's place with an upgrade: UpgradedWeapon)
 	const WeaponTemplate *tmpl = laserTemplate != nullptr ? laserTemplate : m_template;
@@ -4101,7 +4308,8 @@ void Weapon::createLaser( const Object *sourceObj, const Object *victimObj, cons
 		if( update )
 		{
 			Coord3D pos = *victimPos;
-			if( victimObj && !victimObj->isKindOf( KINDOF_PROJECTILE ) && !victimObj->isAirborneTarget() )
+			// (Tiberium Project, 07.39: a point on the target the weapon goes for is where the beam ends)
+			if( victimObj && !atDetail && !victimObj->isKindOf( KINDOF_PROJECTILE ) && !victimObj->isAirborneTarget() )
 			{
 				//Targets are positioned on the ground, so raise the beam up so we're not shooting their feet.
 				//Projectiles are a different story, target their exact position.
@@ -4311,6 +4519,9 @@ Bool Weapon::privateFireWeapon(
 		}
 		else
 		{
+			// Tiberium Project @feature (07.39) the point on the target this shot goes for (ReAcquireDetailType)
+			if( !isProjectileDetonation )
+				prepareDetailPositionForShot( sourceObj, victimObj );
 			firedTemplate->fireWeaponTemplate(sourceObj, m_wslot, m_curBarrel, victimObj, victimPos, bonus, isProjectileDetonation, ignoreRanges, this, projectileID, inflictDamage );
 		}
 
@@ -4373,6 +4584,10 @@ Bool Weapon::privateFireWeapon(
 			TiberiumTest::log( "frame %u: shot %s #%u/%d %s at %s, clip %d, ready %u", now, sourceObj->getTemplate()->getName().str(),
 				(UnsignedInt)sourceObj->getID(), (Int)m_wslot, getName().str(), victimObj != nullptr ? victimObj->getTemplate()->getName().str() : "a place",
 				m_ammoInClip == 0x7fffffff ? -1 : (Int)m_ammoInClip, m_whenWeCanFireAgain );
+		// Tiberium Project @feature (07.39) the point the next shot goes for, as the weapon picks it after a shot
+		// (a shot at a scatter target's place has no target object by now)
+		if( !isProjectileDetonation && m_template->getReAcquireDetailType() != REACQUIRE_DETAIL_NONE )
+			detailPositionAfterShot( sourceObj, victimObj, reloaded || getStatus() == OUT_OF_AMMO );
 	}
 
 	return reloaded;
@@ -4387,6 +4602,12 @@ void Weapon::preFireWeapon( const Object *source, const Object *victim )
 	{
 		setStatus( PRE_ATTACK );
 		setPreAttackFinishedFrame( TheGameLogic->getFrame() + delay );
+		// Tiberium Project @feature (07.39) PRE_SHOT: a new point on the target as the aim for a shot begins
+		if( m_template->getReAcquireDetailType() == REACQUIRE_DETAIL_PRE_SHOT && victim != nullptr )
+		{
+			acquireDetailPosition( source, victim );
+			m_detailPreShot = m_detailValid;
+		}
 		if( m_template->isLeechRangeWeapon() )
 		{
 			setLeechRangeActive( TRUE );
@@ -5079,8 +5300,8 @@ void Weapon::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 void Weapon::xfer( Xfer *xfer )
 {
-	// version
-	const XferVersion currentVersion = 3;
+	// version (Tiberium Project, 07.39: 4, the point on its target the weapon goes for, a full save only: Xfer::versionFor)
+	const XferVersion currentVersion = xfer->versionFor( 3, 4 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -5177,6 +5398,22 @@ void Weapon::xfer( Xfer *xfer )
 
 	// leech weapon range active
 	xfer->xferBool( &m_leechWeaponRangeActive );
+
+	// Tiberium Project @feature (07.39) the point on its target the weapon goes for (ReAcquireDetailType)
+	if( version >= 4 )
+	{
+		xfer->xferObjectID( &m_detailVictimID );
+		xfer->xferCoord3D( &m_detailLocal );
+		xfer->xferBool( &m_detailValid );
+		xfer->xferBool( &m_detailPreShot );
+	}
+	else if( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_detailVictimID = INVALID_ID;
+		m_detailLocal.zero();
+		m_detailValid = FALSE;
+		m_detailPreShot = FALSE;
+	}
 
 }
 

@@ -97,6 +97,40 @@ static_assert(ARRAY_SIZE(TheWeaponPrefireNames) == PREFIRE_COUNT + 1, "Incorrect
 #endif
 
 //-------------------------------------------------------------------------------------------------
+/// Tiberium Project @feature (07.39) when a weapon picks a new point on its target to go for (SAGE's
+/// ReAcquireDetailType): NONE, Zero Hour's, aims at the target itself; the others are SAGE's, read in Kane's Wrath's
+/// weapon states: PRE_SHOT as the aim before a shot begins, PER_SHOT after each shot, PER_CLIP as a clip runs out,
+/// PER_ATTACK once an attack, PRE_FIRE just before each shot, POST_FIRE as a shot's firing ends. Each picks anew for a
+/// new target (an attack begun again on the same target keeps its point)
+enum WeaponReAcquireDetailType CPP_11(: Int)
+{
+	REACQUIRE_DETAIL_NONE,
+	REACQUIRE_DETAIL_PRE_SHOT,
+	REACQUIRE_DETAIL_PER_SHOT,
+	REACQUIRE_DETAIL_PER_CLIP,
+	REACQUIRE_DETAIL_PER_ATTACK,
+	REACQUIRE_DETAIL_PRE_FIRE,
+	REACQUIRE_DETAIL_POST_FIRE,
+
+	REACQUIRE_DETAIL_COUNT
+};
+
+#ifdef DEFINE_WEAPONREACQUIREDETAIL_NAMES
+static const char *const TheWeaponReAcquireDetailNames[] =
+{
+	"NONE",
+	"PRE_SHOT",
+	"PER_SHOT",
+	"PER_CLIP",
+	"PER_ATTACK",
+	"PRE_FIRE",
+	"POST_FIRE",
+	nullptr
+};
+static_assert(ARRAY_SIZE(TheWeaponReAcquireDetailNames) == REACQUIRE_DETAIL_COUNT + 1, "Incorrect array size");
+#endif
+
+//-------------------------------------------------------------------------------------------------
 enum WeaponAntiMaskType CPP_11(: Int)
 {
 	WEAPON_ANTI_AIRBORNE_VEHICLE	= 0x01,
@@ -543,6 +577,7 @@ public:
 	Int getProjectileCollideMask() const { return m_collideMask; }
 	WeaponReloadType getReloadType() const { return m_reloadType; }
 	WeaponPrefireType getPrefireType() const { return m_prefireType; }
+	WeaponReAcquireDetailType getReAcquireDetailType() const { return m_reAcquireDetailType; }	///< Tiberium Project (07.39)
 	Bool getAutoReloadsClip() const { return m_reloadType == AUTO_RELOAD; }
 	Int getClipSize() const { return m_clipSize; }
 	Int getContinuousFireOneShotsNeeded() const { return m_continuousFireOneShotsNeeded; }
@@ -761,6 +796,7 @@ private:
 	Bool m_damageDealtAtSelfPosition;				///< if T, weapon damage is done at source's position, not victim's pos. (useful for suicide weapons.)
 	WeaponReloadType m_reloadType;					///< does the weapon auto-reload a clip when empty?
 	WeaponPrefireType m_prefireType;				///< The way this weapon handles its prefire delay
+	WeaponReAcquireDetailType m_reAcquireDetailType;	///< Tiberium Project (07.39) when it picks a new point on its target
 	UnsignedInt m_historicBonusTime;				///< if 'count' instances of this weapon do damage within 'time' and 'radius' from each other, fire the historic bonus weapon
 	Real m_historicBonusRadius;							///< see above
 	Int m_historicBonusCount;								///< see above
@@ -910,7 +946,12 @@ public:
 	/// (Tiberium Project: laserTemplate, the weapon fired, whose laser it is: the one fired in this weapon's place with an
 	/// upgrade, UpgradedWeapon; none: this weapon's)
 	void createLaser( const Object *sourceObj, const Object *victimObj, const Coord3D *victimPos, const WeaponTemplate *laserTemplate = nullptr,
-		const WeaponExtraLaser *extra = nullptr );	///< Tiberium Project: extra, one more beam of the weapon's (ExtraLaser)
+		const WeaponExtraLaser *extra = nullptr,	///< Tiberium Project: extra, one more beam of the weapon's (ExtraLaser)
+		Bool atDetail = FALSE );	///< Tiberium Project (07.39): victimPos is the point on the target the shot goes for
+
+	/// Tiberium Project @feature (07.39) the point on victim the weapon goes for, in the world, when it has one for it
+	/// (ReAcquireDetailType)
+	Bool getDetailPosition( const Object *victim, Coord3D *world ) const;
 
 	const WeaponTemplate* getTemplate() const { return m_template; }
 	WeaponSlotType getWeaponSlot() const { return m_wslot; }
@@ -1021,6 +1062,13 @@ protected:
 
 	void rebuildScatterTargets();
 
+	/// Tiberium Project @feature (07.39) a new point on victim to go for, as SAGE's weapons pick one (ReAcquireDetailType)
+	void acquireDetailPosition( const Object *source, const Object *victim );
+	/// Tiberium Project @feature (07.39) the point picked before a shot, as its ReAcquireDetailType has it
+	void prepareDetailPositionForShot( const Object *source, const Object *victim );
+	/// Tiberium Project @feature (07.39) the point picked after a shot (clipEmptied: it was the clip's last)
+	void detailPositionAfterShot( const Object *source, const Object *victim, Bool clipEmptied );
+
 
 private:
 	const WeaponTemplate*			m_template;									///< the kind of weapon this is
@@ -1040,6 +1088,12 @@ private:
 	std::vector<Int>					m_scatterTargetsUnused;			///< A running memory of which targets I've used, so I can shoot them all at random
 	Bool											m_pitchLimited;
 	Bool											m_leechWeaponRangeActive;		///< This weapon has unlimited range until attack state is aborted!
+	// Tiberium Project @feature (07.39) the point on its target the weapon goes for (ReAcquireDetailType), in the target's
+	// own frame (x along its facing, z up from its position), so it moves with the target
+	ObjectID									m_detailVictimID;						///< the target it was picked on
+	Coord3D										m_detailLocal;							///< the point, in that target's frame
+	Bool											m_detailValid;							///< there is one
+	Bool											m_detailPreShot;						///< picked as this shot's aim began (PRE_SHOT)
 
 	// setter function for status that should not be used outside this class
 	void setStatus( WeaponStatus status) { m_status = status; }
