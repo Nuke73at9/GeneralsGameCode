@@ -23,6 +23,7 @@
 #include "Common/FramePacer.h"	// Tiberium Project (the test: the frame phase)
 #include "Common/TiberiumTest.h"
 #include "GameClient/CommandXlat.h"	// Tiberium Project (the test, 14.01)
+#include "GameClient/Eva.h"	// Tiberium Project (the test, 17.13) the announcer's messages
 
 #include <chrono>
 #if defined(__linux__) && defined(__GLIBC__)
@@ -3976,6 +3977,22 @@ void TiberiumTest::update()
 			const AudioHandle handle = TheAudio->addAudioEvent( &sound );
 			log( "frame %d: ui: sound %s: handle %u%s", (int)s_frame, name, (unsigned)handle, handle < AHSV_FirstHandle ? " (not played)" : "" );
 		}
+#if RTS_ZEROHOUR
+		else if ( step.action == "eva" && TheEva != nullptr )
+		{
+			// Tiberium Project @feature (the test, 17.13) "eva=Message[,Event]": the announcer asked for a message as the game asks
+			// (its side's line), or with a line of its own (setShouldPlayLine, as an upgrade's engineer's line is)
+			char name[64] = { 0 };
+			char line[128] = { 0 };
+			sscanf( step.arg.c_str(), "%63[^,],%127s", name, line );
+			const EvaMessage message = Eva::nameToMessage( AsciiString( name ) );
+			if ( message != EVA_Invalid && line[0] != 0 )
+				TheEva->setShouldPlayLine( message, AsciiString( line ) );
+			else if ( message != EVA_Invalid )
+				TheEva->setShouldPlay( message );
+			log( "frame %d: ui: eva %s%s%s", (int)s_frame, name, line[0] != 0 ? " with " : "", line );
+		}
+#endif
 		else if ( step.action == "shotlog" )
 		{
 			// Tiberium Project @feature (the test, 04.03) "shotlog=1|0": each weapon's shot, logged (or not) with its logic

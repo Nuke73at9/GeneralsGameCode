@@ -129,6 +129,9 @@ enum EvaMessage CPP_11(: Int)
 	EVA_GenericEnemyUnitSighted,
 	EVA_EnemyCommandoDetected,
 	EVA_EnemyCrawlerDetected,
+	// Tiberium Project @feature (17.13) an upgrade's own line for the side (C&C4's engineers naming it: SideResearchSound), said
+	// by the announcer with C&C4's own timing for its upgrade announcements (a mod's Eva event gives it)
+	EVA_SideUpgradeComplete,
 
 	EVA_COUNT,
 	EVA_FIRST = 0,
@@ -175,6 +178,7 @@ struct EvaCheck
 	UnsignedInt m_triggeredOnFrame;
 	UnsignedInt m_timeForNextCheck;
 	Bool m_alreadyPlayed;
+	AsciiString m_line;	///< Tiberium Project @feature (17.13) a line of its own to say in place of the side's (setShouldPlayLine)
 
 		EvaCheck();
 };
@@ -209,6 +213,7 @@ class Eva : public SubsystemInterface
 		Int m_previousUnitCount;
 		mutable EvaMessage m_messageBeingTested;	// Used by the generic hooks so they can figure out which flag to test.
 		Bool m_shouldPlay[EVA_COUNT];	// These aren't all used, but some of them are.
+		std::vector<AsciiString> m_linesFor[EVA_COUNT];	// Tiberium Project @feature (17.13) the lines asked for with a message, each its own
 
 		Bool m_enabled;
 
@@ -231,6 +236,10 @@ class Eva : public SubsystemInterface
 		void addSideSounds(AsciiString name, const std::vector<EvaSideSounds> &sounds);
 
 		void setShouldPlay(EvaMessage messageToPlay);
+		// Tiberium Project @feature (17.13) a message said with a line of its own (an upgrade's engineer naming it, C&C4's
+		// SideResearchSound), queued and timed as the message: never over another announcement
+		// FALSE where no Eva event gives the message (the caller plays the line itself)
+		Bool setShouldPlayLine(EvaMessage messageToPlay, const AsciiString &line);
 		// Tiberium Project @feature (14.03) whether the side the player hears has a line for the message (a mod's message
 		// asked for in place of Zero Hour's more general one only where the side has it: a harvester lost, not a unit)
 		Bool hasSideSound(EvaMessage message) const;
@@ -242,13 +251,16 @@ class Eva : public SubsystemInterface
 
 	protected: 	// Note: These are all protected. They should *NEVER* be made public. They are for internal use only
 		Bool isTimeForCheck(EvaMessage messageToTest, UnsignedInt currentFrame) const;
+		// Tiberium Project @feature (17.13) whether a message may be asked for with this line: only the same line waits (each
+		// upgrade's line its own event, as C&C4's are)
+		Bool isTimeForLine(EvaMessage messageToTest, const AsciiString &line) const;
 		Bool messageShouldPlay(EvaMessage messageToTest, UnsignedInt currentFrame) const;
 
 		// As soon as you want the logic of these to be public, make a logical representation and have these call that instead.
 		static Bool shouldPlayLowPower( Player *localPlayer );
 		static Bool shouldPlayGenericHandler( Player * );
 
-		void playMessage(EvaMessage messageToTest, UnsignedInt currentFrame);
+		void playMessage(EvaMessage messageToTest, UnsignedInt currentFrame, const AsciiString &line = AsciiString::TheEmptyString);	// Tiberium Project (17.13) line
 		void processPlayingMessages(UnsignedInt currentFrame);
 
 

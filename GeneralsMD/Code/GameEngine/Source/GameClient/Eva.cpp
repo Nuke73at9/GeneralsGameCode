@@ -121,6 +121,7 @@ const char *const TheEvaMessageNames[] =
 	"GENERICENEMYUNITSIGHTED",	// Tiberium Project @feature (14.03) an enemy's object come into sight
 	"ENEMYCOMMANDODETECTED",
 	"ENEMYCRAWLERDETECTED",
+	"SIDEUPGRADECOMPLETE",	// Tiberium Project @feature (17.13) an upgrade's own line, said by the announcer
 
 	//****************************************************************************
 	//Kris: Don't forget to add another handler below -- it's ghey-ly implemented.
@@ -214,6 +215,7 @@ const ShouldPlayFunc Eva::s_shouldPlayFuncs[] =
 	Eva::shouldPlayGenericHandler,	// Tiberium Project @feature (14.03) an enemy's object come into sight
 	Eva::shouldPlayGenericHandler,
 	Eva::shouldPlayGenericHandler,
+	Eva::shouldPlayGenericHandler,	// Tiberium Project @feature (17.13) SideUpgradeComplete
 };
 
 
@@ -340,6 +342,7 @@ void Eva::reset()
 	// remove all things flagged as "need to play"
 	for (Int i = 0; i < EVA_COUNT; ++i) {
 		m_shouldPlay[i] = FALSE;
+		m_linesFor[i].clear();	// Tiberium Project (17.13)
 	}
 
 	// If we were previously disabled, re-enable ourselves.
@@ -363,6 +366,18 @@ void Eva::update()
 	}
 
 	for (Int mesg = (Int)EVA_FIRST; mesg < (Int)EVA_COUNT; ++mesg) {
+		// Tiberium Project @feature (17.13) a message asked for with lines of its own (setShouldPlayLine): each line its own
+		// check, waiting only for the same line
+		if (!m_linesFor[mesg].empty()) {
+			if (messageShouldPlay((EvaMessage)mesg, frame)) {
+				for (size_t i = 0; i < m_linesFor[mesg].size(); ++i) {
+					if (isTimeForLine((EvaMessage)mesg, m_linesFor[mesg][i])) {
+						playMessage((EvaMessage)mesg, frame, m_linesFor[mesg][i]);
+					}
+				}
+			}
+			continue;
+		}
 		if (isTimeForCheck((EvaMessage)mesg, frame)) {
 			if (messageShouldPlay((EvaMessage)mesg, frame)) {
 				playMessage((EvaMessage)mesg, frame);
@@ -377,6 +392,7 @@ void Eva::update()
 	// they will need to trigger again to be valid messages.
 	for (Int i = EVA_FIRST; i < EVA_COUNT; ++i) {
 		m_shouldPlay[i] = FALSE;
+		m_linesFor[i].clear();	// Tiberium Project (17.13)
 	}
 }
 
@@ -451,6 +467,19 @@ const EvaCheckInfo *Eva::getEvaCheckInfo(AsciiString name)
 }
 
 //-------------------------------------------------------------------------------------------------
+Bool Eva::setShouldPlayLine(EvaMessage messageToPlay, const AsciiString &line)
+{
+	if (messageToPlay < EVA_FIRST || messageToPlay >= EVA_COUNT || getEvaCheckInfo(messageToName(messageToPlay)) == nullptr)
+		return FALSE;
+	// (the announcer turned off by the map's script: said by no one, as its other messages)
+	if (!m_enabled)
+		return TRUE;
+	m_linesFor[messageToPlay].push_back(line);
+	setShouldPlay(messageToPlay);
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
 void Eva::setShouldPlay(EvaMessage messageToPlay)
 {
 	m_shouldPlay[messageToPlay] = TRUE;
@@ -490,6 +519,7 @@ void Eva::setEvaEnabled(Bool enabled)
 	// clear out any waiting messages.
 	for (Int i = EVA_FIRST; i < EVA_COUNT; ++i) {
 		m_shouldPlay[i] = FALSE;
+		m_linesFor[i].clear();	// Tiberium Project (17.13)
 	}
 	m_enabled = enabled;
 }
@@ -500,6 +530,21 @@ Bool Eva::isTimeForCheck(EvaMessage messageToTest, UnsignedInt currentFrame) con
 	EvaCheckVec::const_iterator it;
 	for (it = m_checks.begin(); it != m_checks.end(); ++it) {
 		if (it->m_evaInfo->m_message == messageToTest) {
+			return FALSE;
+		}
+	}
+
+	return TRUE;
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.13)
+//-------------------------------------------------------------------------------------------------
+Bool Eva::isTimeForLine(EvaMessage messageToTest, const AsciiString &line) const
+{
+	EvaCheckVec::const_iterator it;
+	for (it = m_checks.begin(); it != m_checks.end(); ++it) {
+		if (it->m_evaInfo->m_message == messageToTest && it->m_line.compareNoCase(line) == 0) {
 			return FALSE;
 		}
 	}
@@ -549,7 +594,7 @@ Bool Eva::shouldPlayGenericHandler( Player * )
 }
 
 //-------------------------------------------------------------------------------------------------
-void Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame)
+void Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame, const AsciiString &line)
 {
 	EvaCheck check;
 	check.m_evaInfo = getEvaCheckInfo(Eva::messageToName(messageToTest));
@@ -560,6 +605,7 @@ void Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame)
 	check.m_timeForNextCheck = currentFrame + check.m_evaInfo->m_framesBetweenChecks;
 	check.m_triggeredOnFrame = currentFrame;
 	check.m_alreadyPlayed = FALSE;
+	check.m_line = line;	// Tiberium Project (17.13) a line of its own, if asked with one
 
 	m_checks.push_back(check);
 }
@@ -617,6 +663,12 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 
   // clear it. If we can't find the side we want, don't play anything
   m_evaSpeech.setEventName(AsciiString::TheEmptyString);
+
+	// Tiberium Project @feature (17.13) a line of its own in place of the side's (setShouldPlayLine)
+	if (!storedIt->m_line.isEmpty()) {
+		m_evaSpeech.setEventName(storedIt->m_line);
+		numSides = 0;
+	}
 
 	for (Int i = 0; i < numSides; ++i) {
 		if (side.compareNoCase(storedIt->m_evaInfo->m_evaSideSounds[i].m_side) == 0) {

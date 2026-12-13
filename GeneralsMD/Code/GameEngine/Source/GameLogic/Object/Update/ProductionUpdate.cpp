@@ -970,13 +970,19 @@ UpdateSleepTime ProductionUpdate::update()
 				//Play the sound for the upgrade, because we just built it!
 				// Tiberium Project @feature the one for the player's side if it has one (C&C4's engineers)
 				AudioEventRTS sound = *upgrade->getResearchCompleteSound( player->getSide(), player->getBaseSide() );
-				if( TheAudio->isValidAudioEvent( &sound ) )
+				// Tiberium Project @feature (17.13) a side's own line (SideResearchSound: C&C4's engineer naming the upgrade, its
+				// ResearchCompleteEvaEvent an announcer's event) is said by the announcer, queued as its upgrade message, so it
+				// never sounds over another announcement; Zero Hour's ResearchSound (a unit's voice) plays as before
+				// (its own message, with C&C4's timing for these; where no Eva event gives it, the line plays at once as before)
+				const Bool sideLine = upgrade->getResearchCompleteSound( player->getSide(), player->getBaseSide() ) != upgrade->getResearchCompleteSound();
+				const Bool announced = sideLine && TheAudio->isValidAudioEvent( &sound ) && TheEva->setShouldPlayLine( EVA_SideUpgradeComplete, sound.getEventName() );
+				if( !announced && TheAudio->isValidAudioEvent( &sound ) )
 				{
 					//We have a custom upgrade complete sound.
 					sound.setObjectID( us->getID() );
 					TheAudio->addAudioEvent( &sound );
 				}
-				else
+				else if( !announced )
 				{
 					//Use a generic EVA event.
 					TheEva->setShouldPlay(EVA_UpgradeComplete);
