@@ -166,6 +166,9 @@ public:
 	/// went through keeps the one it was given: releaseInfo leaves it), given back whatever holds it, and taken again
 	void friend_dropInfo();
 	Bool friend_holdInfo( const ICoord2D &pos ) { return allocateInfo( pos ); }
+	/// Tiberium Project @feature (15.12) the same: the cell's type and the obstacle that holds it as saved (of objects whose
+	/// footprints overlap, the first to mark a cell holds it, and a load marks them in another order)
+	void friend_setObstacle( CellType type, ObjectID obstacle, Bool isFence, Bool isTransparent, const ICoord2D &pos );
 
 	inline ObjectID getObstacleID() const;
 

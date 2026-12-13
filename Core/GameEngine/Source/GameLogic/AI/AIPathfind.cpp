@@ -1569,6 +1569,35 @@ Bool PathfindCell::friend_setUnitMarks( Int flags, ObjectID goalUnit, ObjectID p
 	return true;
 }
 
+void PathfindCell::friend_setObstacle( CellType type, ObjectID obstacle, Bool isFence, Bool isTransparent, const ICoord2D &pos )
+{
+	m_type = type;
+	m_obstacleID = obstacle;
+	m_obstacleIsFence = obstacle != INVALID_ID && isFence;
+	m_obstacleIsTransparent = obstacle != INVALID_ID && isTransparent;
+#if RETAIL_COMPATIBLE_PATHFINDING_ALLOCATION
+	if (s_useFixedPathfinding) {
+		return;
+	}
+	if (obstacle == INVALID_ID) {
+		if (m_info) {
+			m_info->m_obstacleID = INVALID_ID;
+			releaseInfo();
+		}
+		return;
+	}
+	if (!m_info) {
+		m_info = PathfindCellInfo::getACellInfo(this, pos);
+		if (!m_info) {
+			return;
+		}
+	}
+	m_info->m_obstacleID = obstacle;
+	m_info->m_obstacleIsFence = isFence;
+	m_info->m_obstacleIsTransparent = isTransparent;
+#endif
+}
+
 
 /**
  * Return the relevant obstacle ID.
@@ -11631,7 +11660,10 @@ void Pathfinder::loadPostProcess()
 	*    cells' as runs, each layer's)
 	* 2: the ground cells' kinds (each one's type, and 0x100 when pinched) as runs: a structure taken away left its cells as it
 	*    worked them out then (cells by a cliff no longer pinched), which the map's own classing on a load did not; the count of
-	*    cells the searches took in the frame (the logic CRC has it: a loaded game had 0) */
+	*    cells the searches took in the frame (the logic CRC has it: a loaded game had 0)
+	* 3: the ground cells' obstacles as runs (the object that holds each cell, whether a fence, whether seen through): of objects
+	*    whose footprints overlap, the first to mark a cell holds it, and a load marks them newest first (Golden Oasis: a
+	*    building's cells held by another, a fence's by the next fence), so a cell was cleared or kept as another left */
 //-----------------------------------------------------------------------------
 PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 {
@@ -11646,7 +11678,7 @@ PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 
 void Pathfinder::xferResume( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -11695,6 +11727,7 @@ void Pathfinder::xferResume( Xfer *xfer )
 		xferResumeZones( xfer, m_resumeZones, m_resumeGroundZones, m_resumeLayerZones );
 		m_resumeHasZones = TRUE;
 		m_resumeKinds.clear();
+		m_resumeOwners.clear();
 		m_resumeCellsAllocated = -1;
 		if( version >= 2 )
 		{
@@ -11706,6 +11739,18 @@ void Pathfinder::xferResume( Xfer *xfer )
 			{
 				xfer->xferUnsignedInt( &m_resumeKinds[r].first );
 				xfer->xferUnsignedShort( &m_resumeKinds[r].second );
+			}
+		}
+		if( version >= 3 )
+		{
+			UnsignedInt runs = 0;
+			xfer->xferUnsignedInt( &runs );
+			m_resumeOwners.resize( runs );
+			for( UnsignedInt r = 0; r < runs; ++r )
+			{
+				xfer->xferUnsignedInt( &m_resumeOwners[r].count );
+				xfer->xferObjectID( &m_resumeOwners[r].id );
+				xfer->xferUnsignedByte( &m_resumeOwners[r].bits );
 			}
 		}
 		m_resumeLoaded = TRUE;
@@ -11852,6 +11897,39 @@ void Pathfinder::xferResume( Xfer *xfer )
 		xfer->xferUnsignedInt( &kinds[r].first );
 		xfer->xferUnsignedShort( &kinds[r].second );
 	}
+
+	// 3: the ground cells' obstacles as they are
+	std::vector< ResumeOwner > owners;
+	if( m_map != nullptr )
+	{
+		for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+		{
+			for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+			{
+				const ObjectID id = m_map[i][j].getObstacleID();
+				const UnsignedByte bits = id == INVALID_ID ? 0
+					: (UnsignedByte)( ( m_map[i][j].isObstacleFence() ? 1 : 0 ) | ( m_map[i][j].isObstacleTransparent() ? 2 : 0 ) );
+				if( !owners.empty() && owners.back().id == id && owners.back().bits == bits )
+					++owners.back().count;
+				else
+				{
+					ResumeOwner owner;
+					owner.count = 1;
+					owner.id = id;
+					owner.bits = bits;
+					owners.push_back( owner );
+				}
+			}
+		}
+	}
+	UnsignedInt ownerRuns = (UnsignedInt)owners.size();
+	xfer->xferUnsignedInt( &ownerRuns );
+	for( UnsignedInt r = 0; r < ownerRuns; ++r )
+	{
+		xfer->xferUnsignedInt( &owners[r].count );
+		xfer->xferObjectID( &owners[r].id );
+		xfer->xferUnsignedByte( &owners[r].bits );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -11935,6 +12013,8 @@ void Pathfinder::resumePostProcess( Bool putBack )
 	layerZones.swap( m_resumeLayerZones );
 	std::vector< std::pair< UnsignedInt, UnsignedShort > > kinds;
 	kinds.swap( m_resumeKinds );
+	std::vector< ResumeOwner > owners;
+	owners.swap( m_resumeOwners );
 	const Int cellsAllocated = m_resumeCellsAllocated;
 	m_resumeCellsAllocated = -1;
 	if( !putBack || !loaded )
@@ -11967,6 +12047,40 @@ void Pathfinder::resumePostProcess( Bool putBack )
 					if( type != cell.getType() && type != PathfindCell::CELL_OBSTACLE && cell.getType() != PathfindCell::CELL_OBSTACLE )
 						cell.setType( type );
 					cell.setPinched( ( kinds[run].second & 0x100 ) != 0 );
+				}
+			}
+
+			// each cell's obstacle as saved (3), with the type it had: where footprints overlap the load marked them in its own
+			// order (a structure's cells left held by another, or as rubble); a saved obstacle that is gone leaves the cell
+			UnsignedInt ownerTotal = 0;
+			for( size_t r = 0; r < owners.size(); ++r )
+				ownerTotal += owners[r].count;
+			if( !owners.empty() && ownerTotal == cells )
+			{
+				size_t kindRun = 0, ownerRun = 0;
+				UnsignedInt kindLeft = kinds[0].first, ownerLeft = owners[0].count;
+				for( Int i = m_extent.lo.x; i <= m_extent.hi.x; ++i )
+				{
+					for( Int j = m_extent.lo.y; j <= m_extent.hi.y; ++j )
+					{
+						while( kindLeft == 0 && kindRun + 1 < kinds.size() )
+							kindLeft = kinds[++kindRun].first;
+						while( ownerLeft == 0 && ownerRun + 1 < owners.size() )
+							ownerLeft = owners[++ownerRun].count;
+						--kindLeft;
+						--ownerLeft;
+						PathfindCell &cell = m_map[i][j];
+						const ResumeOwner &owner = owners[ownerRun];
+						const PathfindCell::CellType type = (PathfindCell::CellType)( kinds[kindRun].second & 0xFF );
+						if( owner.id == cell.getObstacleID() && type == cell.getType() )
+							continue;
+						if( owner.id != INVALID_ID && TheGameLogic->findObjectByID( owner.id ) == nullptr )
+							continue;
+						ICoord2D at;
+						at.x = i;
+						at.y = j;
+						cell.friend_setObstacle( type, owner.id, ( owner.bits & 1 ) != 0, ( owner.bits & 2 ) != 0, at );
+					}
 				}
 			}
 		}

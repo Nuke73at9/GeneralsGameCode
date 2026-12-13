@@ -320,8 +320,9 @@ public:
 	void clearTeamFlags(); ///< Hack for dustin.
 	void clearFlag(const AsciiString &name); ///< Hack for dustin.
 
-	TFade getFade() {return m_fade;}
-	Real	getFadeValue() {return m_curFadeValue;}
+	// Tiberium Project @feature (15.12) while a full save's fade-in after its load runs (m_loadFadeFrame), the screen shows it
+	TFade getFade() {return m_loadFadeFrame >= 0 ? FADE_MULTIPLY : m_fade;}
+	Real	getFadeValue() {return m_loadFadeFrame >= 0 ? m_loadFadeValue : m_curFadeValue;}
 
 	AsciiString getCurrentTrackName() const { return m_currentTrackName; }
 	void setCurrentTrackName(AsciiString a) { m_currentTrackName = a; }
@@ -451,6 +452,10 @@ protected:
 	Int								m_fadeFramesIncrease;
 	Int								m_fadeFramesHold;
 	Int								m_fadeFramesDecrease;
+	// Tiberium Project @feature (15.12) the black fade-in after a full save's load, the screen's alone and never saved: the fade
+	// the game was saved with goes on as saved (a retail save's load sets that fade to the fade-in itself, as before)
+	Int								m_loadFadeFrame;	///< the frames it has run; -1 when none runs
+	Real							m_loadFadeValue;
 
 	UnsignedInt				m_frameObjectCountChanged;
 

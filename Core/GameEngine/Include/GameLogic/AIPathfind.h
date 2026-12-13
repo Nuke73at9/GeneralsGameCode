@@ -442,6 +442,13 @@ private:
 	std::vector< std::pair< UnsignedInt, zoneStorageType > > m_resumeGroundZones;	///< the ground cells' zones by column, as runs
 	std::vector< Int > m_resumeLayerZones;			///< each layer's zone after the ground's (-1: not in use)
 	std::vector< std::pair< UnsignedInt, UnsignedShort > > m_resumeKinds;	///< the ground cells' type and pinch by column, as runs
+	struct ResumeOwner
+	{
+		UnsignedInt count;			///< cells in the run
+		ObjectID id;				///< the obstacle that holds them (INVALID_ID: none)
+		UnsignedByte bits;			///< 1 a fence, 2 one seen through
+	};
+	std::vector< ResumeOwner > m_resumeOwners;	///< (3) the ground cells' obstacles by column, as runs
 	Int m_resumeCellsAllocated;			///< the search's count of cells this frame (in the logic CRC)
 	PathfindCell *resumeCell( Int layer, Int x, Int y );	///< a cell of the ground or a layer in use, or null
 	void xferResumeZones( Xfer *xfer, PathfindResumeZones &zones, std::vector< std::pair< UnsignedInt, zoneStorageType > > &groundZones,

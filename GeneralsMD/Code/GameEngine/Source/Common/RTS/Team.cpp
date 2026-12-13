@@ -1212,15 +1212,45 @@ void TeamPrototype::crc( Xfer *xfer )
 }
 
 // ------------------------------------------------------------------------
+/** Tiberium Project @feature (15.12) a prototype's own copy of a named script (TeamPrototype::xfer): whether it has one, and
+	* its state; a load makes it again from the map's script, as it was first made, and puts its state back */
+// ------------------------------------------------------------------------
+static void xferScriptCopy( Xfer *xfer, Script *&copy, const AsciiString &name )
+{
+	Bool has = copy != nullptr;
+	xfer->xferBool( &has );
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		deleteInstance( copy );
+		copy = nullptr;
+		if( !has )
+			return;
+		const Script *script = TheScriptEngine->findScriptByName( name );
+		if( script == nullptr )
+		{
+			DEBUG_CRASH(( "TeamPrototype::xfer - its script '%s' is not in the map", name.str() ));
+			throw SC_INVALID_DATA;
+		}
+		copy = script->duplicate();
+	}
+	if( has )
+		xfer->xferSnapshot( copy );
+}
+
+// ------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: the attack priority set's name
+	* 3: Tiberium Project @feature (15.12), in a full save (Xfer::versionFor): the copies the prototype made of its production
+	*    condition and generic scripts as they were first asked for, each with when it is next evaluated and its conditions'
+	*    cached answers (a load made them afresh, so on Golden Oasis an AI chose a team 25 frames before the saved game did) */
 // ------------------------------------------------------------------------
 void TeamPrototype::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = xfer->versionFor( 2, 3 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1308,6 +1338,15 @@ void TeamPrototype::xfer( Xfer *xfer )
 
 		}
 
+	}
+
+	// Tiberium Project @feature (15.12) its scripts' copies (3)
+	if( version >= 3 )
+	{
+		xferScriptCopy( xfer, m_productionConditionScript, m_teamTemplate.m_productionCondition );
+		xfer->xferBool( &m_retrievedGenericScripts );
+		for( Int i = 0; i < MAX_GENERIC_SCRIPTS; ++i )
+			xferScriptCopy( xfer, m_genericScriptsToRun[i], m_teamTemplate.m_teamGenericScripts[i] );
 	}
 
 }

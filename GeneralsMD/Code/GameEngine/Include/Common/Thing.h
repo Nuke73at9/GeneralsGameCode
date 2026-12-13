@@ -63,6 +63,7 @@
 //-----------------------------------------------------------------------------
 
 class Object;
+class Xfer;
 class AIObject;
 class Drawable;
 class Team;
@@ -140,6 +141,11 @@ public:
 	const Matrix3D* getTransformMatrix() const { return &m_transform; }		///< return the world transformation matrix
 
 	void transformPoint( const Coord3D *in, Coord3D *out );								///< transform this point using the m_transform matrix of this thing
+
+	/// Tiberium Project @feature (15.12) a full save's (Object::xfer 15): the values the transform carries worked out as they were
+	/// (the angle as last turned, the direction, the heights above the ground and water, kept by moves, which are known); setting
+	/// the transform on a load works them out afresh, an ulp off
+	void friend_xferTransformCache( Xfer *xfer );
 
 protected:
 

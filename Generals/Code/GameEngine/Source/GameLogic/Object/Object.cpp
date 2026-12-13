@@ -3600,7 +3600,11 @@ void Object::xfer( Xfer *xfer )
 	{
 		Matrix3D mtx = *getTransformMatrix();
 		xfer->xferMatrix3D(&mtx);
-		setTransformMatrix(&mtx);
+		// Tiberium Project @bugfix (15.12) set only on a load: set again as a save wrote it, it worked out its cached angle anew
+		// from the matrix (an ulp off the angle it was turned to), forgot its heights and moved it in the partition, so a game
+		// went on otherwise for having been saved
+		if( xfer->getXferMode() == XFER_LOAD )
+			setTransformMatrix(&mtx);
 	}
 	else
 	{

@@ -452,6 +452,8 @@ m_endGameTimer(0),
 m_fadeFramesDecrease(0),
 m_fadeFramesHold(0),
 m_fadeFramesIncrease(0),
+m_loadFadeFrame(-1),
+m_loadFadeValue(0.0f),
 m_firstUpdate(TRUE),
 m_maxFade(0.0f),
 m_minFade(0.0f),
@@ -5284,6 +5286,7 @@ void ScriptEngine::reset()
 	m_currentPlayer = nullptr;
 	m_skirmishHumanPlayer = nullptr;
 	m_frameObjectCountChanged = 0;
+	m_loadFadeFrame = -1;	// Tiberium Project (15.12)
 
 	m_shownMPLocalDefeatWindow = FALSE;
 
@@ -5480,6 +5483,7 @@ void ScriptEngine::newMap()
 	}
 	m_firstUpdate = true;
 
+	m_loadFadeFrame = -1;	// Tiberium Project (15.12)
 	m_fade = FADE_MULTIPLY; //default to a fade in from black.
 	m_curFadeFrame = 0;
 	m_minFade = 1.0f;
@@ -5545,6 +5549,15 @@ void ScriptEngine::update()
 
 	if (m_fade!=FADE_NONE) {
 		updateFades();
+	}
+	// Tiberium Project @feature (15.12) a full save's fade-in after its load, stepped as updateFades steps the fade a retail
+	// load sets: from black up over FRAMES_TO_FADE_IN_AT_START frames
+	if (m_loadFadeFrame >= 0) {
+		if (++m_loadFadeFrame > FRAMES_TO_FADE_IN_AT_START) {
+			m_loadFadeFrame = -1;
+		} else {
+			m_loadFadeValue = (Real)m_loadFadeFrame/(FRAMES_TO_FADE_IN_AT_START+1);
+		}
 	}
 
 	if (m_endGameTimer>=0) {
@@ -6371,6 +6384,7 @@ void ScriptEngine::setCounter( ScriptAction *pAction )
 //-------------------------------------------------------------------------------------------------
 void ScriptEngine::setFade( ScriptAction *pAction )
 {
+	m_loadFadeFrame = -1;	// Tiberium Project (15.12) a script's fade ends the fade-in after a full save's load, as it ended a retail load's
 #if defined(RTS_DEBUG)
 	if (TheGlobalData->m_disableCameraFade)
 	{
@@ -9321,7 +9335,12 @@ void ScriptEngine::xfer( Xfer *xfer )
 
 	if( xfer->getXferMode() == XFER_LOAD ) {
 		// We are doing a load.  If there is no fade active, do a black fade in to start.
-		if (m_fade == FADE_NONE) {
+		// Tiberium Project @feature (15.12) a full save's (6) the screen's alone: the fade the game was saved with goes on as saved
+		if (m_fade == FADE_NONE && version >= 6) {
+			m_loadFadeFrame = 0;
+			m_loadFadeValue = 0.0f;
+		}
+		else if (m_fade == FADE_NONE) {
 			m_fade = FADE_MULTIPLY; //default to a fade in from black.
 			m_curFadeFrame = 0;
 			m_minFade = 1.0f;

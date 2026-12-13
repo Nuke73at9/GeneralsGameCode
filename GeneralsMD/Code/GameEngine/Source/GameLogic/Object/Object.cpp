@@ -4297,7 +4297,9 @@ void Object::xfer( Xfer *xfer )
 	// version
 	// Tiberium Project @feature version 10: the attribute modifiers; 11: eight weapon slots' last
 	// conditions (three before)
-	const XferVersion currentVersion = 14;	// Tiberium Project @feature 12: 32 players (vision spied by); 13: what the attribute modifiers set and scale; 14: the special state's condition
+	// Tiberium Project @feature 12: 32 players (vision spied by); 13: what the attribute modifiers set and scale; 14: the special state's
+	// condition; 15, in a full save (Xfer::versionFor): the transform's cached values (Thing::friend_xferTransformCache)
+	const XferVersion currentVersion = xfer->versionFor( 14, 15 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -4312,7 +4314,11 @@ void Object::xfer( Xfer *xfer )
 	{
 		Matrix3D mtx = *getTransformMatrix();
 		xfer->xferMatrix3D(&mtx);
-		setTransformMatrix(&mtx);
+		// Tiberium Project @bugfix (15.12) set only on a load: set again as a save wrote it, it worked out its cached angle anew
+		// from the matrix (an ulp off the angle it was turned to), forgot its heights and moved it in the partition, so a game
+		// went on otherwise for having been saved
+		if( xfer->getXferMode() == XFER_LOAD )
+			setTransformMatrix(&mtx);
 	}
 	else
 	{
@@ -4326,6 +4332,9 @@ void Object::xfer( Xfer *xfer )
 		xfer->xferReal( &orientation );
 		setOrientation( orientation );
 	}
+	// Tiberium Project @feature (15.12) 15: its cached values as they were, over those setting it worked out
+	if( version >= 15 )
+		friend_xferTransformCache( xfer );
 
 	// team
 	TeamID teamID = m_team ? m_team->getID() : TEAM_ID_INVALID;

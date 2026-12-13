@@ -43,6 +43,7 @@
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/Team.h"
+#include "Common/Xfer.h"
 #include "Lib/trig.h"
 #include "GameLogic/TerrainLogic.h"
 
@@ -370,6 +371,18 @@ void Thing::convertBonePosToWorldPos(const Coord3D* bonePos, const Matrix3D* bon
 // ------------------------------------------------------------------------------------------------
 /** Push the 'in' parameter through our transformation matrix and store in 'out' */
 // ------------------------------------------------------------------------------------------------
+//=============================================================================
+// Tiberium Project @feature (15.12) a full save's cached values of the transform (see Thing.h), after the transform itself
+void Thing::friend_xferTransformCache( Xfer *xfer )
+{
+	xfer->xferReal( &m_cachedAngle );
+	xfer->xferCoord3D( &m_cachedDirVector );
+	xfer->xferReal( &m_cachedAltitudeAboveTerrain );
+	xfer->xferReal( &m_cachedAltitudeAboveTerrainOrWater );
+	xfer->xferInt( &m_cacheFlags );
+}
+
+//=============================================================================
 void Thing::transformPoint( const Coord3D *in, Coord3D *out )
 {
 
