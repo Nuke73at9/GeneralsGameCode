@@ -6293,6 +6293,20 @@ void GameLogic::resumePostProcess()
 		return;
 	}
 
+	// Tiberium Project @bugfix (15.12) the interface's selection as the logic has it: the save keeps the local player's
+	// selection in the logic and nothing of the interface's, so a loaded game showed nothing selected, and the logic's code that
+	// reads what the interface has selected (a rider getting on or off a bike, a spawner's units, a unit made on another's
+	// death, a script's condition) went otherwise than in the game that was saved. Shown in the objects' order: exact for one
+	// selected alone (the interface's own order of several is not in the save)
+	Player *localPlayer = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
+	if( localPlayer != nullptr && TheInGameUI != nullptr )
+	{
+		// (the load left the interface with nothing selected; no message is sent: the logic has its selection)
+		for( Object *obj = getFirstObject(); obj != nullptr; obj = obj->getNextObject() )
+			if( obj->getDrawable() != nullptr && !obj->isEffectivelyDead() && localPlayer->isInCurrentSelection( obj ) )
+				TheInGameUI->selectDrawable( obj->getDrawable() );
+	}
+
 	SetGameLogicRandomState( m_resumeSeeds, m_resumeBaseSeed );
 	SetGameClientRandomState( m_resumeClientSeeds );
 
