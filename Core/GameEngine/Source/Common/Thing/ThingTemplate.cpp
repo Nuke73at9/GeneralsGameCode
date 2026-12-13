@@ -169,6 +169,8 @@ const FieldParse ThingTemplate::s_objectFieldParseTable[] =
 	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
 	{ "AIOpening",	ThingTemplate::parseAIOpening,	nullptr,	0 },	// Tiberium Project @feature (12.16)
 	{ "AIUpgrades",	ThingTemplate::parseAIUpgrades,	nullptr,	0 },	// Tiberium Project @feature (12.02)
+	{ "VeterancyBonuses",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_veterancyBonuses ) },	// Tiberium Project @feature (04.21)
+	{ "VeterancyModifier",	ThingTemplate::parseVeterancyModifier,	nullptr,	0 },	// Tiberium Project @feature (04.21)
 	{ "RefundValue",					INI::parseUnsignedShort,						nullptr,   offsetof( ThingTemplate, m_refundValue ) },
 	{ "BuildCompletion",			INI::parseByteSizedIndexList,				BuildCompletionNames,		offsetof( ThingTemplate, m_buildCompletion ) },
 	{ "EnergyProduction",			INI::parseInt,											nullptr,   offsetof( ThingTemplate, m_energyProduction ) },
@@ -315,6 +317,8 @@ const FieldParse ThingTemplate::s_objectReskinFieldParseTable[] =
 	{ "AIWorthAntiAir",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_aiWorthAntiAir ) },	// Tiberium Project @feature (12.16)
 	{ "AIOpening",	ThingTemplate::parseAIOpening,	nullptr,	0 },	// Tiberium Project @feature (12.16)
 	{ "AIUpgrades",	ThingTemplate::parseAIUpgrades,	nullptr,	0 },	// Tiberium Project @feature (12.02)
+	{ "VeterancyBonuses",	INI::parseBool,	nullptr,	offsetof( ThingTemplate, m_veterancyBonuses ) },	// Tiberium Project @feature (04.21)
+	{ "VeterancyModifier",	ThingTemplate::parseVeterancyModifier,	nullptr,	0 },	// Tiberium Project @feature (04.21)
 
 	{ nullptr, nullptr, nullptr, 0 }
 
@@ -1035,6 +1039,18 @@ void ThingTemplate::parseVeterancyIcons( INI* ini, void *instance, void * /*stor
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (04.21) "VeterancyModifier = ELITE KWAM_Unit_Elite": an attribute modifier the rank adds, a line
+// each (SAGE's ExperienceLevelTemplate AttributeModifier), found by its name as the rank is reached
+void ThingTemplate::parseVeterancyModifier( INI* ini, void *instance, void * /*store*/, const void* /*userData*/ )
+{
+	ThingTemplate *self = (ThingTemplate *)instance;
+	const Int level = INI::scanIndexList( ini->getNextToken(), TheVeterancyNames );
+	if( level <= LEVEL_REGULAR || level >= LEVEL_COUNT )
+		throw INI_INVALID_DATA;
+	self->m_veterancyModifiers[ level ].push_back( AsciiString( ini->getNextToken() ) );
+}
+
+//-------------------------------------------------------------------------------------------------
 // Tiberium Project @feature (12.16) "AIOpening = HARD 50 C4_GDIVehicleA C4_GDIVehicleA 35": one of the skirmish AI's openings
 // for a factory of this kind (C&C4's SkirmishOpeningMove): its difficulty (EASY, MEDIUM or HARD), its weight among that
 // difficulty's, then its orders in turn, a unit to build or a whole second of the match to wait for; each line one more
@@ -1273,6 +1289,7 @@ ThingTemplate::ThingTemplate() :
 		m_veterancyIcons[ level ] = nullptr;	// Tiberium Project @feature
 	m_levelUpFX = nullptr;
 	m_hasVeterancyIcons = FALSE;
+	m_veterancyBonuses = TRUE;	// Tiberium Project @feature (04.21) Zero Hour's rank bonuses unless it says otherwise
 	m_minimapIcon = nullptr;	// Tiberium Project @feature
 #if RTS_ZEROHOUR
 	// Tiberium Project @feature (14.03) no announcements of its own

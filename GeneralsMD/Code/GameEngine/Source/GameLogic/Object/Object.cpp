@@ -3330,6 +3330,33 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 	if (body)
 		body->onVeterancyLevelChanged( oldLevel, newLevel, provideFeedback );
 
+	// Tiberium Project @feature (04.21) the template's own rank modifiers (SAGE's ExperienceLevelTemplate AttributeModifier):
+	// each rank reached adds its own to those of the ranks below it, a unit jumping ranks taking each one's in turn, as
+	// Kane's Wrath does (0x634bc9, 0x50194f; their LEVEL category replaces nothing), and a rank lost takes its own off
+	const ThingTemplate *rankTemplate = getTemplate();
+	if (TheAttributeModifierStore != nullptr)
+	{
+		for (Int level = oldLevel + 1; level <= newLevel; ++level)
+		{
+			const std::vector<AsciiString> &names = rankTemplate->getVeterancyModifiers((VeterancyLevel)level);
+			for (size_t i = 0; i < names.size(); ++i)
+				applyAttributeModifier(TheAttributeModifierStore->find(names[i]), getID());
+		}
+		for (Int level = oldLevel; level > newLevel; --level)
+		{
+			const std::vector<AsciiString> &names = rankTemplate->getVeterancyModifiers((VeterancyLevel)level);
+			for (size_t i = 0; i < names.size(); ++i)
+			{
+				const AttributeModifierTemplate *modifier = TheAttributeModifierStore->find(names[i]);
+				if (modifier != nullptr)
+					removeAttributeModifier(modifier, getID());
+			}
+		}
+	}
+	// (Tiberium Project @feature (04.21) Zero Hour's rank weapon bonuses only where the template takes them: SAGE's ranks
+	// give only their own modifiers)
+	const Bool rankBonuses = rankTemplate->takesVeterancyBonuses();
+
 	switch (newLevel)
 	{
 		case LEVEL_REGULAR:
@@ -3344,7 +3371,8 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 			setWeaponSetFlag(WEAPONSET_VETERAN);
 			clearWeaponSetFlag(WEAPONSET_ELITE);
 			clearWeaponSetFlag(WEAPONSET_HERO);
-			setWeaponBonusCondition(WEAPONBONUSCONDITION_VETERAN);
+			if (rankBonuses)
+				setWeaponBonusCondition(WEAPONBONUSCONDITION_VETERAN);
 			clearWeaponBonusCondition(WEAPONBONUSCONDITION_ELITE);
 			clearWeaponBonusCondition(WEAPONBONUSCONDITION_HERO);
 			break;
@@ -3353,7 +3381,8 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 			setWeaponSetFlag(WEAPONSET_ELITE);
 			clearWeaponSetFlag(WEAPONSET_HERO);
 			clearWeaponBonusCondition(WEAPONBONUSCONDITION_VETERAN);
-			setWeaponBonusCondition(WEAPONBONUSCONDITION_ELITE);
+			if (rankBonuses)
+				setWeaponBonusCondition(WEAPONBONUSCONDITION_ELITE);
 			clearWeaponBonusCondition(WEAPONBONUSCONDITION_HERO);
 			break;
 		case LEVEL_HEROIC:
@@ -3362,7 +3391,8 @@ void Object::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLevel ne
 			setWeaponSetFlag(WEAPONSET_HERO);
 			clearWeaponBonusCondition(WEAPONBONUSCONDITION_VETERAN);
 			clearWeaponBonusCondition(WEAPONBONUSCONDITION_ELITE);
-			setWeaponBonusCondition(WEAPONBONUSCONDITION_HERO);
+			if (rankBonuses)
+				setWeaponBonusCondition(WEAPONBONUSCONDITION_HERO);
 			break;
 	}
 

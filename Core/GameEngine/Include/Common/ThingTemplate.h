@@ -637,6 +637,12 @@ public:
 	/// Tiberium Project @feature C&C4's promotion effect (LevelUpFX: its badge, flash and sound), played on every promotion in
 	/// place of Zero Hour's rising star and promotion sound (Object::createVeterancyLevelFX)
 	const FXList* getLevelUpFX() const { return m_levelUpFX; }
+	/// Tiberium Project @feature (04.21) whether it takes Zero Hour's rank bonuses (GameData's VETERAN, ELITE and HERO weapon
+	/// bonuses and its HealthBonus_ values); SAGE's ranks give only what their own modifiers do (VeterancyBonuses = No)
+	Bool takesVeterancyBonuses() const { return m_veterancyBonuses; }
+	/// Tiberium Project @feature (04.21) what a rank adds (VeterancyModifier = ELITE name, a line each): SAGE's
+	/// ExperienceLevelTemplate AttributeModifier, each rank reached adding its own to those of the ranks below it
+	const std::vector<AsciiString>& getVeterancyModifiers( VeterancyLevel level ) const { return m_veterancyModifiers[ ( level > LEVEL_REGULAR && level < LEVEL_COUNT ) ? level : LEVEL_REGULAR ]; }
 	/// Tiberium Project @feature its mark on C&C4's minimap (MinimapIcon, a mapped image drawn in its side's colour: C&C4's
 	/// special icons, a Crawler, a hub, a tower, a pad, a crystal), in place of its square (TiberiumMinimap)
 	const Image* getMinimapIcon() const { return m_minimapIcon; }
@@ -714,6 +720,7 @@ protected:
 	static void parseArmorTemplateSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
 	static void parseCommandPoints( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
 	static void parseVeterancyIcons( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project
+	static void parseVeterancyModifier( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project (04.21)
 	static void parseAIOpening( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project (12.16)
 	static void parseAIUpgrades( INI* ini, void *instance, void *store, const void* /*userData*/ );	///< Tiberium Project (12.02)
 	static void parseWeaponTemplateSet( INI* ini, void *instance, void *store, const void* /*userData*/ );
@@ -843,7 +850,9 @@ private:
 	Bool						m_aiWorthAntiAir;							///< Tiberium Project @feature (12.16) AIWorthAntiAir
 	std::vector<AIOpening>	m_aiOpenings;					///< Tiberium Project @feature (12.16) AIOpening, each line one
 	std::vector<AsciiString>	m_aiUpgrades;				///< Tiberium Project @feature (12.02) AIUpgrades, in order
+	std::vector<AsciiString>	m_veterancyModifiers[LEVEL_COUNT];	///< Tiberium Project @feature (04.21) VeterancyModifier, by rank
 	Bool						m_hasVeterancyIcons;					///< Tiberium Project @feature one or more of VeterancyIcons found
+	Bool						m_veterancyBonuses;						///< Tiberium Project @feature (04.21) VeterancyBonuses (Yes: Zero Hour's)
 
 	// ---- Bool-sized things
   Bool          m_maxSimultaneousDeterminedBySuperweaponRestriction; ///< If true, override value in m_maxSimultaneousOfType with value from GameInfo::getSuperweaponRestriction()

@@ -1706,15 +1706,20 @@ void ActiveBody::onVeterancyLevelChanged( VeterancyLevel oldLevel, VeterancyLeve
 		}
 	}
 
-	Real oldBonus = TheGlobalData->m_healthBonus[oldLevel];
-	Real newBonus = TheGlobalData->m_healthBonus[newLevel];
-	Real mult = newBonus / oldBonus;
+	// Tiberium Project @feature (04.21) Zero Hour's rank health (GameData's HealthBonus_ values) only where the template takes
+	// Zero Hour's rank bonuses: SAGE's ranks change health only through their own modifiers
+	if (getObject()->getTemplate()->takesVeterancyBonuses())
+	{
+		Real oldBonus = TheGlobalData->m_healthBonus[oldLevel];
+		Real newBonus = TheGlobalData->m_healthBonus[newLevel];
+		Real mult = newBonus / oldBonus;
 
-	// get this before calling setMaxHealth, since it can clip curHealth
-	//Real newHealth = m_currentHealth * mult;
+		// get this before calling setMaxHealth, since it can clip curHealth
+		//Real newHealth = m_currentHealth * mult;
 
-	// change the max
-	setMaxHealth(m_maxHealth * mult, PRESERVE_RATIO );
+		// change the max
+		setMaxHealth(m_maxHealth * mult, PRESERVE_RATIO );
+	}
 
 	// now change the cur (setMaxHealth now handles it)
 	//internalChangeHealth( newHealth - m_currentHealth );

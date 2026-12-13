@@ -4497,6 +4497,27 @@ void TiberiumTest::update()
 			log( "frame %d: ui: powers of object %d (logic frame %u):%s", (int)s_frame, (int)index, (unsigned)TheGameLogic->getFrame(),
 				obj == nullptr ? " no such object" : text.c_str() );
 		}
+#if RTS_ZEROHOUR
+		else if ( step.action == "rank" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 04.21) "rank=k,level": the k-th spawned object made that rank (0 regular to 3
+			// heroic), then what its modifiers make of its damage, rate of fire and armor, its health, and its weapon bonus
+			// conditions (Zero Hour's VETERAN, ELITE and HERO among them)
+			Int k = -1, level = 0;
+			sscanf( step.arg.c_str(), "%d,%d", &k, &level );
+			Object *obj = k >= 0 && k < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[k] ) : nullptr;
+			if ( obj != nullptr && obj->getExperienceTracker() != nullptr && level >= LEVEL_REGULAR && level < LEVEL_COUNT )
+				obj->getExperienceTracker()->setVeterancyLevel( (VeterancyLevel)level, FALSE );
+			BodyModuleInterface *body = obj != nullptr ? obj->getBodyModule() : nullptr;
+			log( "frame %d: ui: rank %s: level %d damage %.4f rate of fire %.4f armor %.4f health %.1f of %.1f bonus conditions %X",
+				(int)s_frame, step.arg.c_str(), obj != nullptr ? (int)obj->getVeterancyLevel() : -1,
+				obj != nullptr ? obj->getAttributeModifierScalar( MODIFIER_DAMAGE ) : 0.0f,
+				obj != nullptr ? obj->getAttributeModifierScalar( MODIFIER_RATE_OF_FIRE ) : 0.0f,
+				obj != nullptr ? obj->getAttributeModifierScalar( MODIFIER_ARMOR ) : 0.0f,
+				body != nullptr ? body->getHealth() : 0.0f, body != nullptr ? body->getMaxHealth() : 0.0f,
+				obj != nullptr ? (unsigned)obj->getWeaponBonusCondition() : 0u );
+		}
+#endif
 		else if ( step.action == "attackorder" && TheGameLogic != nullptr && TheMessageStream != nullptr )
 		{
 			// Tiberium Project @feature (the test, 15.12) "attackorder=k": the selection sent to attack the k-th spawned object,
