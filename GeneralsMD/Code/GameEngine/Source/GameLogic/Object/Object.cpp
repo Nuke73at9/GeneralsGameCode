@@ -4865,14 +4865,24 @@ Real Object::getAttributeModifierScalar(AttributeModifierAttribute what) const
 	if (m_attributeModifiers.empty())
 		return 1.0f;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	Real scalar = 1.0f;
+	// Tiberium Project @bugfix (04.22) as SAGE's: a modifier that raises the attribute adds what it raises, one that lowers
+	// it multiplies, and the sum times the product is the attribute's (Kane's Wrath 0x5013d2 and 0x501345, C&C4 0x5710a0
+	// and 0x559640). +50% and +25% make +75%, not +87.5%; Kane's Wrath's heroic damage, its three ranks', 165%
+	Real raised = 0.0f;
+	Real lowered = 1.0f;
 	for (size_t i = 0; i < m_attributeModifiers.size(); ++i)
 	{
 		const AttributeModifierEntry &entry = m_attributeModifiers[i];
 		if (entry.expireFrame == 0 || entry.expireFrame > now)
-			scalar *= entry.tmpl->getScalar(what);
+		{
+			const Real scalar = entry.tmpl->getScalar(what);
+			if (scalar >= 1.0f)
+				raised += scalar - 1.0f;
+			else
+				lowered *= scalar;
+		}
 	}
-	return scalar;
+	return (1.0f + raised) * lowered;
 }
 
 //-------------------------------------------------------------------------------------------------
