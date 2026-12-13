@@ -444,6 +444,12 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 		}
 		setPitchShift(sound, event);
 		logPortion(event, fileToPlay);
+		// Tiberium Project @feature (17.16) SAGE's FADE_ON_START: in over the audio settings' fade time (TimeToFadeAudio)
+		if (info->m_control & AC_FADE_ON_START) {
+			const Real fadeMs = getAudioSettings()->m_fadeAudioFrames * MSEC_PER_LOGICFRAME_REAL;
+			if (fadeMs > 0.0f)
+				ma_sound_set_fade_in_milliseconds(sound, 0.0f, 1.0f, (ma_uint64)fadeMs);
+		}
 		break;
 	}
 	}
@@ -1357,6 +1363,30 @@ void MiniAudioManager::processPlayingList(void)
 			continue;
 		}
 
+		// Tiberium Project @feature (17.16) SAGE's other ways a sound effect ends when asked to stop: faded out, looping on as it
+		// fades (FADE_ON_KILL), or its file cut and its decay at once (IMMEDIATE_DECAY_ON_KILL, ALLOW_KILL_MID_FILE)
+		if (playing->m_requestStop && !playing->m_killHandled && playing->m_audioEventRTS && playing->m_audioEventRTS->getAudioEventInfo()) {
+			playing->m_killHandled = true;
+			const Int control = playing->m_audioEventRTS->getAudioEventInfo()->m_control;
+			if (control & AC_FADE_ON_KILL) {
+				if (TiberiumTest::logsSounds())
+					TiberiumTest::log("frame %u: audio: %s fades out", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+						playing->m_audioEventRTS->getEventName().str());
+				playing->m_framesFaded = 0;
+				m_fadingAudio.push_back(playing);
+				it = m_playingSounds.erase(it);
+				continue;
+			}
+			if (control & (AC_IMMEDIATE_DECAY_ON_KILL | AC_ALLOW_KILL_MID_FILE)) {
+				if (TiberiumTest::logsSounds())
+					TiberiumTest::log("frame %u: audio: %s cut for its decay", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+						playing->m_audioEventRTS->getEventName().str());
+				if (playing->m_audioEventRTS->getNextPlayPortion() == PP_Attack)
+					playing->m_audioEventRTS->setNextPlayPortion(PP_Sound);
+				ma_sound_stop(playing->m_sound);
+			}
+		}
+
 		// Check if sound has finished playing
 		if (playing->m_sound && !ma_sound_is_playing(playing->m_sound)) {
 			// Tiberium Project: a test run tells how far a music track got (a track cut short shows here)
@@ -1425,10 +1455,30 @@ void MiniAudioManager::processFadingList(void)
 		// m_framesFaded counts milliseconds here (the fade's frames are the original game's, 30 a second)
 		const Real fadeMs = getAudioSettings()->m_fadeAudioFrames * MSEC_PER_LOGICFRAME_REAL;
 		if (playing->m_framesFaded >= fadeMs) {
+			if (TiberiumTest::logsSounds() && playing->m_audioEventRTS)
+				TiberiumTest::log("frame %u: audio: %s faded out", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+					playing->m_audioEventRTS->getEventName().str());
 			playing->m_requestStop = true;
 			it = m_fadingAudio.erase(it);
 			releasePlayingAudio(playing);
 			continue;
+		}
+
+		// Tiberium Project @feature (17.16) a looping sound effect fading out after a stop request (FADE_ON_KILL) loops on
+		// while it fades; one that has played out goes
+		if (playing->m_sound && !ma_sound_is_playing(playing->m_sound) && playing->m_audioEventRTS
+			&& playing->m_audioEventRTS->getAudioEventInfo() && playing->m_audioEventRTS->getAudioEventInfo()->m_soundType == AT_SoundEffect) {
+			Bool more = FALSE;
+			if ((playing->m_audioEventRTS->getAudioEventInfo()->m_control & AC_LOOP) && playing->m_audioEventRTS->hasMoreLoops()) {
+				playing->m_audioEventRTS->generateFilename();
+				playing->m_audioEventRTS->setNextPlayPortion(PP_Sound);
+				more = playFileOn(playing, playing->m_audioEventRTS->getFilename());
+			}
+			if (!more) {
+				it = m_fadingAudio.erase(it);
+				releasePlayingAudio(playing);
+				continue;
+			}
 		}
 
 		playing->m_framesFaded += max((Int)1, (Int)(s_audioUpdateMs + 0.5f));

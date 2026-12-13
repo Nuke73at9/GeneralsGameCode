@@ -82,6 +82,8 @@ struct PlayingAudio
 	// Tiberium Project @bugfix (17.14) a voice whose next loop waits out its delay as a new request: let go at once (a stop
 	// request lets a sound effect's file play out, as Miles has it)
 	Bool m_retire;
+	// Tiberium Project @feature (17.16) a stop request's own handling (SAGE's FADE_ON_KILL and the rest) done
+	Bool m_killHandled;
 
 	PlayingAudio() :
 		m_sound(NULL),
@@ -95,7 +97,8 @@ struct PlayingAudio
 		m_audioEventRTS(NULL),
 		m_requestStop(false),
 		m_framesFaded(0),
-		m_retire(false)
+		m_retire(false),
+		m_killHandled(false)
 	{ }
 };
 

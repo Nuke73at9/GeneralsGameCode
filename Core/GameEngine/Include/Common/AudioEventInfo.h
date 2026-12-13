@@ -80,6 +80,13 @@ enum AudioControl CPP_11(: Int)
 	AC_ALL									= 0x0004,
 	AC_POSTDELAY						= 0x0008,
 	AC_INTERRUPT						= 0x0010,
+	// Tiberium Project @feature (17.16) SAGE's own, for C&C4's and Kane's Wrath's sound events: how a sound effect ends when
+	// asked to stop (else it plays its file out and then its decay, as Zero Hour's do): faded out over the audio settings'
+	// TimeToFadeAudio, or its file cut and its decay at once; and a fade in as it starts
+	AC_FADE_ON_KILL					= 0x0020,
+	AC_FADE_ON_START				= 0x0040,
+	AC_IMMEDIATE_DECAY_ON_KILL		= 0x0080,
+	AC_ALLOW_KILL_MID_FILE			= 0x0100,
 };
 
 class DynamicAudioEventInfo;

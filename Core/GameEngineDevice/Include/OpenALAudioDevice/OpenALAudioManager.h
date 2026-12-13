@@ -171,6 +171,7 @@ protected:
 	void playStream(AudioEventRTS *event, OpenALAudioStream* stream);
 	// Returns the buffer handle representing audio data for attachment to the PlayingAudio structure
 	ALuint playSample(AudioEventRTS *event, PlayingAudio *audio);
+	Bool handleKillRequest(PlayingAudio *playing);	///< Tiberium Project @feature (17.16) SAGE's ends on a stop, and fade in
 	ALuint playSample3D(AudioEventRTS *event, PlayingAudio * audio);
 
 protected:

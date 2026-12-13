@@ -744,6 +744,9 @@ void OpenALAudioManager::playAudioEvent(AudioRequest* req)
 	PlayingAudio* audio = allocatePlayingAudio();
 	// Tiberium Project @bugfix (17.14) a stop asked for while the sound waited to start: it plays once, as Miles has it
 	audio->m_requestStop = req->m_requestStop;
+	// Tiberium Project @feature (17.16) SAGE's FADE_ON_START: in over the audio settings' fade time (MiniAudio the same)
+	if (info->m_soundType == AT_SoundEffect && (info->m_control & AC_FADE_ON_START))
+		audio->m_fadeInFrames = getAudioSettings()->m_fadeAudioFrames;
 	switch (info->m_soundType)
 	{
 	case AT_Music:
@@ -1356,6 +1359,9 @@ void OpenALAudioManager::adjustPlayingVolume(PlayingAudio* audio)
 	if (!audio->m_audioEventRTS)
 		return;
 	Real desiredVolume = audio->m_audioEventRTS->getVolume() * audio->m_audioEventRTS->getVolumeShift();
+	// Tiberium Project @feature (17.16) a sound effect fading in (FADE_ON_START)
+	if (audio->m_fadeInFrames > 0 && audio->m_fadeInDone < audio->m_fadeInFrames)
+		desiredVolume *= (Real)audio->m_fadeInDone / (Real)audio->m_fadeInFrames;
 	if (audio->m_type == PAT_Sample) {
 		alSourcef(audio->m_source, AL_GAIN, m_soundVolume * desiredVolume);
 
@@ -2455,6 +2461,34 @@ void OpenALAudioManager::processRequestList(void)
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.16) SAGE's other ways a sound effect ends when asked to stop (MiniAudio the same): faded out,
+// looping on as it fades (FADE_ON_KILL: moved to the fading list, TRUE), or its file cut and its decay at once
+// (IMMEDIATE_DECAY_ON_KILL, ALLOW_KILL_MID_FILE); else it plays out. And a sound effect's fade in (FADE_ON_START)
+Bool OpenALAudioManager::handleKillRequest(PlayingAudio* playing)
+{
+	const AudioEventInfo* info = playing->m_audioEventRTS ? playing->m_audioEventRTS->getAudioEventInfo() : nullptr;
+	if (info == nullptr)
+		return FALSE;
+	if (playing->m_requestStop && !playing->m_killHandled) {
+		playing->m_killHandled = true;
+		if (info->m_control & AC_FADE_ON_KILL) {
+			playing->m_framesFaded = 0;
+			m_fadingAudio.push_back(playing);
+			return TRUE;
+		}
+		if (info->m_control & (AC_IMMEDIATE_DECAY_ON_KILL | AC_ALLOW_KILL_MID_FILE)) {
+			if (playing->m_audioEventRTS->getNextPlayPortion() == PP_Attack)
+				playing->m_audioEventRTS->setNextPlayPortion(PP_Sound);
+			alSourceStop(playing->m_source);
+		}
+	}
+	if (playing->m_fadeInFrames > 0 && playing->m_fadeInDone < playing->m_fadeInFrames) {
+		++playing->m_fadeInDone;
+		adjustPlayingVolume(playing);
+	}
+	return FALSE;
+}
+
 void OpenALAudioManager::processPlayingList(void)
 {
 	// There are two types of processing we have to do here. 
@@ -2466,6 +2500,11 @@ void OpenALAudioManager::processPlayingList(void)
 	for (it = m_playingSounds.begin(); it != m_playingSounds.end(); /* empty */) {
 		playing = (*it);
 		if (!playing)
+		{
+			it = m_playingSounds.erase(it);
+			continue;
+		}
+		if (handleKillRequest(playing))
 		{
 			it = m_playingSounds.erase(it);
 			continue;
@@ -2506,6 +2545,11 @@ void OpenALAudioManager::processPlayingList(void)
 	{
 		playing = (*it);
 		if (!playing)
+		{
+			it = m_playing3DSounds.erase(it);
+			continue;
+		}
+		if (handleKillRequest(playing))
 		{
 			it = m_playing3DSounds.erase(it);
 			continue;
@@ -2650,6 +2694,26 @@ void OpenALAudioManager::processFadingList(void)
 			continue;
 		}
 
+		// Tiberium Project @feature (17.16) a looping sound effect fading out after a stop request (FADE_ON_KILL) loops on while
+		// it fades; one that has played out goes (MiniAudio the same)
+		if ((playing->m_type == PAT_Sample || playing->m_type == PAT_3DSample) && sourceIsStopped(playing->m_source)) {
+			const AudioEventInfo* info = playing->m_audioEventRTS ? playing->m_audioEventRTS->getAudioEventInfo() : nullptr;
+			ALuint more = 0;
+			if (info && (info->m_control & AC_LOOP) && playing->m_audioEventRTS->hasMoreLoops()) {
+				playing->m_audioEventRTS->generateFilename();
+				playing->m_audioEventRTS->setNextPlayPortion(PP_Sound);
+				closeBuffer(playing->m_bufferHandle);
+				playing->m_bufferHandle = 0;
+				more = playing->m_type == PAT_3DSample ? playSample3D(playing->m_audioEventRTS.Peek(), playing)
+					: playSample(playing->m_audioEventRTS.Peek(), playing);
+				playing->m_bufferHandle = more;
+			}
+			if (!more) {
+				releasePlayingAudio(playing);
+				it = m_fadingAudio.erase(it);
+				continue;
+			}
+		}
 
 		++playing->m_framesFaded;
 		Real volume = getEffectiveVolume(playing->m_audioEventRTS.Peek());

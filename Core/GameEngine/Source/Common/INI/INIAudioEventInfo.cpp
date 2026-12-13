@@ -213,6 +213,10 @@ const char *const theAudioControlNames[] =
 	"ALL",
 	"POSTDELAY",
 	"INTERRUPT",
+	"FADE_ON_KILL",				// Tiberium Project @feature (17.16) SAGE's (AudioEventInfo.h)
+	"FADE_ON_START",
+	"IMMEDIATE_DECAY_ON_KILL",
+	"ALLOW_KILL_MID_FILE",
 	nullptr
 };
 

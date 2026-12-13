@@ -44,6 +44,11 @@ struct PlayingAudio
 	ALuint m_bufferHandle = 0;
 	Bool m_requestStop;
 	Int m_framesFaded;
+	// Tiberium Project @feature (17.16) a stop request's own handling (SAGE's FADE_ON_KILL and the rest) done; SAGE's
+	// FADE_ON_START: the updates its fade in takes, and those gone by
+	Bool m_killHandled = false;
+	Int m_fadeInFrames = 0;
+	Int m_fadeInDone = 0;
 
 	PlayingAudio() :
 		m_type(PAT_INVALID),
