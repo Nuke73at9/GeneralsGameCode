@@ -1873,18 +1873,25 @@ void ActiveBody::xfer( Xfer *xfer )
 		}
 
 		// read all data elements
+		// Tiberium Project @bugfix (15.12) in the order they were written: read onto the front, the list came back reversed,
+		// and a loaded game saved its body's effects the other way round from the game that went on (its saves, its CRC)
 		BodyParticleSystem *newEntry;
+		BodyParticleSystem *lastEntry = nullptr;
 		for( UnsignedShort i = 0; i < particleSystemCount; ++i )
 		{
 
 			// read particle system ID
 			xfer->xferUser( &particleSystemID, sizeof( ParticleSystemID ) );
 
-			// allocate entry and add to list
+			// allocate entry and add to the end of the list
 			newEntry = newInstance(BodyParticleSystem);
 			newEntry->m_particleSystemID = particleSystemID;
-			newEntry->m_next = m_particleSystems;  // the list will be reversed, but we don't care
-			m_particleSystems = newEntry;
+			newEntry->m_next = nullptr;
+			if( lastEntry != nullptr )
+				lastEntry->m_next = newEntry;
+			else
+				m_particleSystems = newEntry;
+			lastEntry = newEntry;
 
 		}
 
