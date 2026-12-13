@@ -451,6 +451,24 @@ void Path::updateLastNode( const Coord3D *pos )
 	}
 }
 
+#if !RETAIL_COMPATIBLE_CRC
+// Tiberium Project @bugfix (03.11) whether a ground node of a path stands beneath the deck of the bridge on the given layer,
+// where the pathfinder leaves the ground walkable (classifyLayerMapCell's clearance: the deck LAYER_Z_CLOSE_ENOUGH_F or more
+// above the ground). That bridge's cells say nothing of the ground there: the optimizers below took them for a segment of
+// a node there more than ALLOWED_STEPS short of the bridge, cut straight up through the deck to the bridge's entry, and the
+// unit, which no bridge takes on from beneath, walked into the cliffs or water under it for good (Golden Oasis' bridge
+// near 2630 1240; Zero Hour's Rangers too)
+static Bool isNodeBeneathBridgeDeck( const PathNode *node, PathfindLayerEnum bridgeLayer )
+{
+	if (node->getLayer() != LAYER_GROUND || bridgeLayer == LAYER_GROUND || bridgeLayer == LAYER_WALL)
+		return false;
+	const Coord3D *pos = node->getPosition();
+	const Real groundHeight = TheTerrainLogic->getLayerHeight( pos->x, pos->y, LAYER_GROUND );
+	const Real deckHeight = TheTerrainLogic->getLayerHeight( pos->x, pos->y, bridgeLayer ); // the ground's off the deck
+	return groundHeight + LAYER_Z_CLOSE_ENOUGH_F <= deckHeight;
+}
+#endif
+
 /**
  * Optimize the path by checking line of sight
  */
@@ -478,13 +496,17 @@ void Path::optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfa
 		PathfindLayerEnum curLayer = anchor->getLayer();
 		Int count = 0;
 		const Int ALLOWED_STEPS = 3; // we can optimize 3 steps to or from a bridge.  Otherwise, we need to insert a point. jba.
+		Bool farFromLayer = false;	// the scan stopped at a layer the anchor is more than ALLOWED_STEPS short of
 		for (node = anchor->getNext(); node->getNext(); node=node->getNext()) {
 			count++;
 			if (curLayer==LAYER_GROUND) {
 				if (node->getLayer() != curLayer) {
 					layer = node->getLayer();
 					curLayer = layer;
-					if (count > ALLOWED_STEPS) break;
+					if (count > ALLOWED_STEPS) {
+						farFromLayer = true;
+						break;
+					}
 				}
 			}	else {
 				if (node->getNext()->getLayer() != curLayer) {
@@ -500,17 +522,26 @@ void Path::optimize( const Object *obj, LocomotorSurfaceTypeMask acceptableSurfa
 			layer = firstLayer;
 			firstNode = false;
 		}
+		Bool testOnLayer = true;
+		if (farFromLayer && layer != anchor->getLayer())
+		{
+#if !RETAIL_COMPATIBLE_CRC
+			// Tiberium Project @bugfix (03.11) a ground anchor beneath the deck of the bridge it is far short of: that bridge's
+			// cells can't make its segment passable (isNodeBeneathBridgeDeck), only the steps along the path below can
+			testOnLayer = !isNodeBeneathBridgeDeck( anchor, layer );
+#endif
+		}
 		//PathfindLayerEnum curLayer = LAYER_GROUND;
 		for( ; node != anchor; node = node->getPrevious() )
 		{
 			Bool isPassable = false;
 			//CRCDEBUG_LOG(("Path::optimize() calling isLinePassable()"));
-			if (TheAI->pathfinder()->isLinePassable( obj, acceptableSurfaces, layer, *anchor->getPosition(),
+			if (testOnLayer && TheAI->pathfinder()->isLinePassable( obj, acceptableSurfaces, layer, *anchor->getPosition(),
 				*node->getPosition(), blocked, false))
 			{
 				isPassable = true;
 			}
-			PathfindCell* cell = TheAI->pathfinder()->getCell( layer, node->getPosition());
+			PathfindCell* cell = testOnLayer ? TheAI->pathfinder()->getCell( layer, node->getPosition()) : nullptr;
 			if (cell && cell->getType()==PathfindCell::CELL_CLIFF && !cell->getPinched()) {
 				isPassable = true;
 			}
@@ -601,13 +632,17 @@ void Path::optimizeGroundPath( Bool crusher, Int pathDiameter )
 		PathfindLayerEnum curLayer = anchor->getLayer();
 		Int count = 0;
 		const Int ALLOWED_STEPS = 3; // we can optimize 3 steps to or from a bridge.  Otherwise, we need to insert a point. jba.
+		Bool farFromLayer = false;	// the scan stopped at a layer the anchor is more than ALLOWED_STEPS short of
 		for (node = anchor->getNext(); node->getNext(); node=node->getNext()) {
 			count++;
 			if (curLayer==LAYER_GROUND) {
 				if (node->getLayer() != curLayer) {
 					layer = node->getLayer();
 					curLayer = layer;
-					if (count > ALLOWED_STEPS) break;
+					if (count > ALLOWED_STEPS) {
+						farFromLayer = true;
+						break;
+					}
 				}
 			}	else {
 				if (node->getNext()->getLayer() != curLayer) {
@@ -617,12 +652,21 @@ void Path::optimizeGroundPath( Bool crusher, Int pathDiameter )
 			curLayer = node->getLayer();
 		}
 
+		Bool testOnLayer = true;
+		if (farFromLayer && layer != anchor->getLayer())
+		{
+#if !RETAIL_COMPATIBLE_CRC
+			// Tiberium Project @bugfix (03.11) as in optimize(): not on the cells of a bridge the anchor stands beneath
+			testOnLayer = !isNodeBeneathBridgeDeck( anchor, layer );
+#endif
+		}
+
 		// find the farthest node in the path that has a clear line-of-sight to this anchor
 		for( ; node != anchor; node = node->getPrevious() )
 		{
 			Bool isPassable = false;
 			//CRCDEBUG_LOG(("Path::optimize() calling isLinePassable()"));
-			if (TheAI->pathfinder()->isGroundPathPassable( crusher, *anchor->getPosition(), layer,
+			if (testOnLayer && TheAI->pathfinder()->isGroundPathPassable( crusher, *anchor->getPosition(), layer,
 				*node->getPosition(), pathDiameter))
 			{
 				isPassable = true;

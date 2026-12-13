@@ -2913,9 +2913,9 @@ void TiberiumTest::update()
 					const Real dx = spot.x - o->getPosition()->x, dy = spot.y - o->getPosition()->y;
 					snprintf( place, sizeof( place ), "; %.1f from its place %.1f %.1f", WWMath::Sqrt( dx * dx + dy * dy ), spot.x, spot.y );
 				}
-				log( "frame %d: cells #%u %s at %.1f %.1f (cell %d %d): holds %d where it stands, %d as its goal; its cell %d %d, goal cell %d %d%s; AI state %d%s%s%s%s",
+				log( "frame %d: cells #%u %s at %.1f %.1f (cell %d %d, layer %d): holds %d where it stands, %d as its goal; its cell %d %d, goal cell %d %d%s; AI state %d%s%s%s%s",
 					(int)s_frame, (unsigned)o->getID(), o->getTemplate()->getName().str(), o->getPosition()->x, o->getPosition()->y,
-					(int)at.x, (int)at.y, (int)pos, (int)goals, (int)cur.x, (int)cur.y, (int)goal.x, (int)goal.y,
+					(int)at.x, (int)at.y, (int)o->getLayer(), (int)pos, (int)goals, (int)cur.x, (int)cur.y, (int)goal.x, (int)goal.y,
 					ai != nullptr && !ai->holdsPathfindCells() ? "; holds none by its module" : "", ai != nullptr ? (int)ai->getAIStateType() : -1,
 					ai != nullptr && ai->isIdle() ? ", idle" : "", ai != nullptr && ai->isMoving() ? ", moving" : "",
 					ai != nullptr && ai->isBlockedAndStuck() ? ", stuck" : "", place );
@@ -2937,6 +2937,20 @@ void TiberiumTest::update()
 						end != nullptr ? end->getPosition()->x : 0.0f, end != nullptr ? end->getPosition()->y : 0.0f, WWMath::Sqrt( dx * dx + dy * dy ),
 						ai->getCurLocomotor() != nullptr ? ai->getCurLocomotor()->getCloseEnoughDist() : 0.0f,
 						ai->isHeadingForPosition() ? "for a position" : "for none", (int)ai->getNumFramesBlocked() );
+					// (03.11) "cells=k,path": its path's first nodes as it follows them, each with its layer
+					if ( step.arg.find( ",path" ) != std::string::npos && mai->getPath() != nullptr )
+					{
+						std::string nodes;
+						Int n = 0;
+						for ( const PathNode *node = mai->getPath()->getFirstNode(); node != nullptr && n < 6; node = node->getNextOptimized(), ++n )
+						{
+							char one[64];
+							snprintf( one, sizeof( one ), " %.1f %.1f (layer %d);", node->getPosition()->x, node->getPosition()->y,
+								(int)node->getLayer() );
+							nodes += one;
+						}
+						log( "frame %d: cells #%u: path%s", (int)s_frame, (unsigned)o->getID(), nodes.c_str() );
+					}
 				}
 			}
 			if ( who.empty() )
@@ -4269,6 +4283,78 @@ void TiberiumTest::update()
 				all += one;
 			}
 			log( "frame %d: ui: where%s", (int)s_frame, all.c_str() );
+		}
+		else if ( step.action == "stranded" && TheGameLogic != nullptr && TheAI != nullptr && TheAI->pathfinder() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 03.11) "stranded": every unit on the ground standing in a cell its locomotors
+			// may not enter (a cliff, water, a structure's cell), with the cell's type, its state and how long it has been
+			// blocked, then how many (a unit held there finds no path out)
+			static const char *const TYPES[] = { "clear", "water", "cliff", "rubble", "obstacle", "bridge impassable", "impassable" };
+			Pathfinder *pf = TheAI->pathfinder();
+			Int count = 0;
+			for ( Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject() )
+			{
+				AIUpdateInterface *ai = o->getAI();
+				// (the flying left out by their status and surfaces, aircraft on their pads by their kind, taxiing on the ground:
+				// asking an object its height sets the caches a save keeps)
+				if ( ai == nullptr || o->isEffectivelyDead() || o->getContainedBy() != nullptr || o->isKindOf( KINDOF_STRUCTURE )
+					|| o->isKindOf( KINDOF_AIRCRAFT ) || o->isAirborneTarget() || ai->getCurLocomotor() == nullptr
+					|| ( ai->getLocomotorSet().getValidSurfaces() & LOCOMOTORSURFACE_AIR ) != 0
+					|| pf->validMovementPosition( FALSE, o->getLayer(), ai->getLocomotorSet(), o->getPosition() ) )
+					continue;
+#if RTS_ZEROHOUR
+				// (a squad's own object takes no cells: its soldiers do)
+				if ( !ai->holdsPathfindCells() )
+					continue;
+				const Bool soldier = SquadUpdate::getSquadOf( o ) != nullptr;
+#else
+				const Bool soldier = FALSE;
+#endif
+				ICoord2D at;
+				pf->worldToCell( o->getPosition(), &at );
+				const PathfindCell *cell = pf->getCell( o->getLayer(), at.x, at.y );
+				const Int type = cell != nullptr ? (Int)cell->getType() : -1;
+				++count;
+				log( "frame %d: stranded #%u %s of player %d at %.1f %.1f (cell %d %d, %s): AI state %d%s, blocked %d frames%s",
+					(int)s_frame, (unsigned)o->getID(), o->getTemplate()->getName().str(),
+					o->getControllingPlayer() != nullptr ? (int)o->getControllingPlayer()->getPlayerIndex() : -1,
+					o->getPosition()->x, o->getPosition()->y, (int)at.x, (int)at.y,
+					type >= 0 && type < (Int)ARRAY_SIZE( TYPES ) ? TYPES[type] : "no cell",
+					(int)ai->getAIStateType(), ai->isMoving() ? ", moving" : ai->isIdle() ? ", idle" : "",
+					(int)ai->getNumFramesBlocked(), soldier ? ", a squad's soldier" : "" );
+			}
+			log( "frame %d: stranded: %d", (int)s_frame, (int)count );
+		}
+		else if ( step.action == "cellmap" && TheAI != nullptr && TheAI->pathfinder() != nullptr )
+		{
+			// Tiberium Project @feature (the test, 03.11) "cellmap=x,y,r": the ground's pathfinder cells round the world spot x,y,
+			// r cells each way, a row a line from the north: . clear, w water, c cliff, r rubble, o a structure's, b a
+			// bridge's impassable part, x impassable; a unit's cell in capitals, U a clear one (C: a unit in a cliff cell)
+			Real x = 0.0f, y = 0.0f;
+			Int r = 10;
+			sscanf( step.arg.c_str(), "%f,%f,%d", &x, &y, &r );
+			r = r < 1 ? 1 : r > 30 ? 30 : r;
+			Pathfinder *pf = TheAI->pathfinder();
+			const Coord3D spot = { x, y, 0.0f };
+			ICoord2D mid;
+			pf->worldToCell( &spot, &mid );
+			static const char KINDS[] = ".wcrobx";
+			log( "frame %d: cellmap round %.0f %.0f (cell %d %d), %d each way, cells %d to %d across", (int)s_frame, x, y,
+				(int)mid.x, (int)mid.y, (int)r, (int)( mid.x - r ), (int)( mid.x + r ) );
+			for ( Int cy = mid.y + r; cy >= mid.y - r; --cy )
+			{
+				std::string row;
+				for ( Int cx = mid.x - r; cx <= mid.x + r; ++cx )
+				{
+					const PathfindCell *cell = pf->getCell( LAYER_GROUND, cx, cy );
+					const Int type = cell != nullptr ? (Int)cell->getType() : -1;
+					char c = type >= 0 && type < (Int)( sizeof( KINDS ) - 1 ) ? KINDS[type] : ' ';
+					if ( cell != nullptr && cell->getPosUnit() != INVALID_ID )
+						c = c == '.' ? 'U' : (char)toupper( (unsigned char)c );
+					row += c;
+				}
+				log( "frame %d: cellmap %4d %s", (int)s_frame, (int)cy, row.c_str() );
+			}
 		}
 		else if ( step.action == "victims" && TheGameLogic != nullptr )
 		{
