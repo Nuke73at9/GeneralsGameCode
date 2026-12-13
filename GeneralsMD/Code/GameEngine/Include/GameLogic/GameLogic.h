@@ -138,8 +138,9 @@ public:
 	/// Tiberium Project @feature (15.12) a save's resume block (CHUNK_TiberiumResume): what a loaded game needs to go on as the
 	/// saved game would have and Zero Hour's save never kept (the logic's random numbers, the next object id, the order the
 	/// objects' updates are due in, the client's random numbers and next drawable id, the partition's own:
-	/// PartitionManager::xferResume, the AI's groups: AI::xferResumeGroups, the pathfinder's: Pathfinder::xferResume). Always written (a game that does not know the block skips it); put
-	/// back only with TiberiumGameData ExactSaves, after every other block is loaded
+	/// PartitionManager::xferResume, the AI's groups: AI::xferResumeGroups, the pathfinder's: Pathfinder::xferResume, the
+	/// damage still to be dealt: WeaponStore::xferResume, the commands waiting in the command list). Always written (a game
+	/// that does not know the block skips it); put back only with TiberiumGameData ExactSaves, after every other block is loaded
 	static Snapshot *getResumeSnapshot();
 	void xferResume( Xfer *xfer );		///< (the resume block's own)
 	void resumePostProcess();					///< (the resume block's own)

@@ -5940,6 +5940,159 @@ namespace
 				return place;
 		return -1;
 	}
+
+	/// a command waiting in the command list as a save's resume block holds it, till resumePostProcess puts it back
+	struct ResumeCommand
+	{
+		Int type;
+		std::string name;		///< (the type's name: a game that numbers the types otherwise leaves the command out)
+		Int playerIndex;
+		std::vector< std::pair< Int, GameMessageArgumentType > > args;
+	};
+	std::vector< ResumeCommand > s_resumeCommands;
+	Bool s_resumeCommandsLoaded = FALSE;
+
+	/// one argument of a waiting command, as its kind keeps it
+	void xferCommandArgument( Xfer *xfer, Int dataType, GameMessageArgumentType &arg )
+	{
+		switch( dataType )
+		{
+			case ARGUMENTDATATYPE_INTEGER:			xfer->xferInt( &arg.integer ); break;
+			case ARGUMENTDATATYPE_REAL:					xfer->xferReal( &arg.real ); break;
+			case ARGUMENTDATATYPE_BOOLEAN:			xfer->xferBool( &arg.boolean ); break;
+			case ARGUMENTDATATYPE_OBJECTID:			xfer->xferObjectID( &arg.objectID ); break;
+			case ARGUMENTDATATYPE_DRAWABLEID:		xfer->xferDrawableID( &arg.drawableID ); break;
+			case ARGUMENTDATATYPE_TEAMID:				xfer->xferUnsignedInt( &arg.teamID ); break;
+			case ARGUMENTDATATYPE_LOCATION:			xfer->xferCoord3D( &arg.location ); break;
+			case ARGUMENTDATATYPE_PIXEL:				xfer->xferICoord2D( &arg.pixel ); break;
+			case ARGUMENTDATATYPE_PIXELREGION:	xfer->xferIRegion2D( &arg.pixelRegion ); break;
+			case ARGUMENTDATATYPE_TIMESTAMP:		xfer->xferUnsignedInt( &arg.timestamp ); break;
+			case ARGUMENTDATATYPE_WIDECHAR:
+			{
+				// (two bytes, whatever a wide character's size where the game was saved)
+				UnsignedShort c = (UnsignedShort)arg.wChar;
+				xfer->xferUnsignedShort( &c );
+				arg.wChar = (WideChar)c;
+				break;
+			}
+			default:
+				break;	// (no value)
+		}
+	}
+
+	/// a command the logic carries out: one a replay keeps (the network's), not the logic's CRC or the replay's camera, which
+	/// only report the client's (the camera, the mouse) to a replay or another player
+	Bool isResumeCommand( GameMessage::Type type )
+	{
+		return type > GameMessage::MSG_BEGIN_NETWORK_MESSAGES && type < GameMessage::MSG_END_NETWORK_MESSAGES
+			&& type != GameMessage::MSG_LOGIC_CRC && type != GameMessage::MSG_SET_REPLAY_CAMERA;
+	}
+
+	/// the commands waiting in the command list: written from it, read for resumePostProcess
+	void xferResumeCommands( Xfer *xfer )
+	{
+		UnsignedInt count = 0;
+		GameMessage *first = TheCommandList != nullptr ? TheCommandList->getFirstMessage() : nullptr;
+		if( xfer->getXferMode() != XFER_LOAD )
+			for( GameMessage *msg = first; msg != nullptr; msg = msg->next() )
+				if( isResumeCommand( msg->getType() ) )
+					++count;
+		xfer->xferUnsignedInt( &count );
+
+		if( xfer->getXferMode() == XFER_LOAD )
+		{
+			s_resumeCommands.clear();
+			for( UnsignedInt i = 0; i < count; ++i )
+			{
+				ResumeCommand command;
+				AsciiString name;
+				UnsignedByte argCount = 0;
+				xfer->xferInt( &command.type );
+				xfer->xferAsciiString( &name );
+				xfer->xferInt( &command.playerIndex );
+				xfer->xferUnsignedByte( &argCount );
+				command.name = name.str();
+				for( UnsignedByte a = 0; a < argCount; ++a )
+				{
+					Int dataType = ARGUMENTDATATYPE_UNKNOWN;
+					GameMessageArgumentType arg;
+					memset( &arg, 0, sizeof( arg ) );
+					xfer->xferInt( &dataType );
+					xferCommandArgument( xfer, dataType, arg );
+					command.args.push_back( std::make_pair( dataType, arg ) );
+				}
+				s_resumeCommands.push_back( command );
+			}
+			s_resumeCommandsLoaded = TRUE;
+			return;
+		}
+
+		for( GameMessage *msg = first; msg != nullptr; msg = msg->next() )
+		{
+			if( !isResumeCommand( msg->getType() ) )
+				continue;
+			Int type = (Int)msg->getType();
+			AsciiString name = GameMessage::getCommandTypeAsString( msg->getType() );
+			Int playerIndex = msg->getPlayerIndex();
+			UnsignedByte argCount = msg->getArgumentCount();
+			xfer->xferInt( &type );
+			xfer->xferAsciiString( &name );
+			xfer->xferInt( &playerIndex );
+			xfer->xferUnsignedByte( &argCount );
+			for( UnsignedByte a = 0; a < argCount; ++a )
+			{
+				Int dataType = (Int)msg->getArgumentDataType( a );
+				GameMessageArgumentType arg = *msg->getArgument( a );
+				xfer->xferInt( &dataType );
+				xferCommandArgument( xfer, dataType, arg );
+			}
+		}
+	}
+
+	/// the commands read, in the command list in place of what it held from before the load (the game left, or the shell's):
+	/// carried out at the loaded game's first logic frame as they were to be at the saved game's next
+	void putBackResumeCommands( const std::vector< ResumeCommand > &commands )
+	{
+		if( TheCommandList == nullptr )
+			return;
+		TheCommandList->reset();
+		for( size_t i = 0; i < commands.size(); ++i )
+		{
+			const ResumeCommand &c = commands[i];
+			Bool known = isResumeCommand( (GameMessage::Type)c.type )
+				&& c.name == GameMessage::getCommandTypeAsString( (GameMessage::Type)c.type );
+			for( size_t a = 0; known && a < c.args.size(); ++a )
+				known = c.args[a].first >= ARGUMENTDATATYPE_INTEGER && c.args[a].first < ARGUMENTDATATYPE_UNKNOWN;
+			if( !known )
+			{
+				DEBUG_LOG(( "GameLogic::resumePostProcess - the saved command %s (%d) is not this game's, left out", c.name.c_str(), c.type ));
+				continue;
+			}
+			GameMessage *msg = newInstance( GameMessage )( (GameMessage::Type)c.type );
+			msg->friend_setPlayerIndex( c.playerIndex );
+			for( size_t a = 0; a < c.args.size(); ++a )
+			{
+				const GameMessageArgumentType &arg = c.args[a].second;
+				switch( c.args[a].first )
+				{
+					case ARGUMENTDATATYPE_INTEGER:			msg->appendIntegerArgument( arg.integer ); break;
+					case ARGUMENTDATATYPE_REAL:					msg->appendRealArgument( arg.real ); break;
+					case ARGUMENTDATATYPE_BOOLEAN:			msg->appendBooleanArgument( arg.boolean ); break;
+					case ARGUMENTDATATYPE_OBJECTID:			msg->appendObjectIDArgument( arg.objectID ); break;
+					case ARGUMENTDATATYPE_DRAWABLEID:		msg->appendDrawableIDArgument( arg.drawableID ); break;
+					case ARGUMENTDATATYPE_TEAMID:				msg->appendTeamIDArgument( arg.teamID ); break;
+					case ARGUMENTDATATYPE_LOCATION:			msg->appendLocationArgument( arg.location ); break;
+					case ARGUMENTDATATYPE_PIXEL:				msg->appendPixelArgument( arg.pixel ); break;
+					case ARGUMENTDATATYPE_PIXELREGION:	msg->appendPixelRegionArgument( arg.pixelRegion ); break;
+					case ARGUMENTDATATYPE_TIMESTAMP:		msg->appendTimestampArgument( arg.timestamp ); break;
+					case ARGUMENTDATATYPE_WIDECHAR:			msg->appendWideCharArgument( arg.wChar ); break;
+					default:
+						break;
+				}
+			}
+			TheCommandList->appendMessage( msg );
+		}
+	}
 }
 
 Snapshot *GameLogic::getResumeSnapshot()
@@ -5952,11 +6105,12 @@ Snapshot *GameLogic::getResumeSnapshot()
 	* Version Info:
 	* 1: Initial version: the logic's random numbers, the next object id, the due updates in the scheduler's order, the client's
 	*    random numbers and next drawable id, the partition's part, the AI's groups, the pathfinder's part
-	* 2: the weapon store's part (the damage still to be dealt) */
+	* 2: the weapon store's part (the damage still to be dealt)
+	* 3: the commands waiting in the command list */
 // ------------------------------------------------------------------------------------------------
 void GameLogic::xferResume( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -6035,6 +6189,16 @@ void GameLogic::xferResume( Xfer *xfer )
 	// 2: the damage still to be dealt
 	if( version >= 2 )
 		TheWeaponStore->xferResume( xfer );
+
+	// 3: the commands waiting in the command list, given since the logic last ran (a save from the menu finds them there: the
+	// logic runs less often than the frames are drawn, and a paused game gathers them), to be carried out next
+	if( xfer->getXferMode() == XFER_LOAD )
+	{
+		s_resumeCommands.clear();
+		s_resumeCommandsLoaded = FALSE;
+	}
+	if( version >= 3 )
+		xferResumeCommands( xfer );
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -6047,6 +6211,10 @@ void GameLogic::resumePostProcess()
 	m_resumeLoaded = FALSE;
 	std::vector< std::pair< ObjectID, Int > > saved;
 	saved.swap( m_resumeSleepy );
+	std::vector< ResumeCommand > commands;
+	commands.swap( s_resumeCommands );
+	const Bool commandsLoaded = s_resumeCommandsLoaded;
+	s_resumeCommandsLoaded = FALSE;
 	const Bool putBack = TheGlobalData != nullptr && TheGlobalData->m_exactSaves;
 	ThePartitionManager->resumePostProcess( putBack );
 	TheAI->resumeGroupsPostProcess( putBack );
@@ -6057,6 +6225,10 @@ void GameLogic::resumePostProcess()
 
 	SetGameLogicRandomState( m_resumeSeeds, m_resumeBaseSeed );
 	SetGameClientRandomState( m_resumeClientSeeds );
+
+	// the commands that were waiting (a save without them leaves the command list as the load found it)
+	if( commandsLoaded )
+		putBackResumeCommands( commands );
 
 	if( (UnsignedInt)m_resumeNextObjID > (UnsignedInt)m_nextObjID )
 		m_nextObjID = m_resumeNextObjID;

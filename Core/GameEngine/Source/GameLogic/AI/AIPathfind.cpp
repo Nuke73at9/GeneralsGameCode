@@ -4270,6 +4270,8 @@ Pathfinder::Pathfinder() :m_map(nullptr)
 	m_resumeQueueTail = 0;
 	m_resumeZoneFrame = 0;
 	m_resumeCellsAllocated = -1;
+	m_resumeLogicalExtent.lo.x = m_resumeLogicalExtent.lo.y = m_resumeLogicalExtent.hi.x = m_resumeLogicalExtent.hi.y = 0;
+	m_resumeHasLogicalExtent = FALSE;
 	debugPath = nullptr;
 	PathfindCellInfo::allocateCellInfos();
 	reset();
@@ -11663,7 +11665,9 @@ void Pathfinder::loadPostProcess()
 	*    cells the searches took in the frame (the logic CRC has it: a loaded game had 0)
 	* 3: the ground cells' obstacles as runs (the object that holds each cell, whether a fence, whether seen through): of objects
 	*    whose footprints overlap, the first to mark a cell holds it, and a load marks them newest first (Golden Oasis: a
-	*    building's cells held by another, a fence's by the next fence), so a cell was cleared or kept as another left */
+	*    building's cells held by another, a fence's by the next fence), so a cell was cleared or kept as another left
+	* 4: the map's playable cells as the searches last took them (each frame's first search takes them anew: a loaded game had
+	*    none till then, so a destination its first commands gave a human player's unit was found nowhere and snapped) */
 //-----------------------------------------------------------------------------
 PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 {
@@ -11678,7 +11682,7 @@ PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 
 void Pathfinder::xferResume( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -11752,6 +11756,12 @@ void Pathfinder::xferResume( Xfer *xfer )
 				xfer->xferObjectID( &m_resumeOwners[r].id );
 				xfer->xferUnsignedByte( &m_resumeOwners[r].bits );
 			}
+		}
+		m_resumeHasLogicalExtent = FALSE;
+		if( version >= 4 )
+		{
+			xfer->xferIRegion2D( &m_resumeLogicalExtent );
+			m_resumeHasLogicalExtent = TRUE;
 		}
 		m_resumeLoaded = TRUE;
 		return;
@@ -11930,6 +11940,10 @@ void Pathfinder::xferResume( Xfer *xfer )
 		xfer->xferObjectID( &owners[r].id );
 		xfer->xferUnsignedByte( &owners[r].bits );
 	}
+
+	// 4: the map's playable cells as the searches last took them
+	IRegion2D logicalExtent = m_logicalExtent;
+	xfer->xferIRegion2D( &logicalExtent );
 }
 
 //-----------------------------------------------------------------------------
@@ -12017,11 +12031,15 @@ void Pathfinder::resumePostProcess( Bool putBack )
 	owners.swap( m_resumeOwners );
 	const Int cellsAllocated = m_resumeCellsAllocated;
 	m_resumeCellsAllocated = -1;
+	const Bool hasLogicalExtent = m_resumeHasLogicalExtent;
+	m_resumeHasLogicalExtent = FALSE;
 	if( !putBack || !loaded )
 		return;
 
 	if( cellsAllocated >= 0 )
 		m_cumulativeCellsAllocated = cellsAllocated;
+	if( hasLogicalExtent )
+		m_logicalExtent = m_resumeLogicalExtent;
 
 	// the ground cells' kinds as saved (2), before the zones that were worked out over them: a cell's pinch, and its type
 	// where neither the saved nor the loaded one is a structure's (those come from the objects themselves, alike in both)

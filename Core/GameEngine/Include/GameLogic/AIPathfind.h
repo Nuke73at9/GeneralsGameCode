@@ -450,6 +450,8 @@ private:
 	};
 	std::vector< ResumeOwner > m_resumeOwners;	///< (3) the ground cells' obstacles by column, as runs
 	Int m_resumeCellsAllocated;			///< the search's count of cells this frame (in the logic CRC)
+	IRegion2D m_resumeLogicalExtent;	///< (4) the map's playable cells as the searches last took them
+	Bool m_resumeHasLogicalExtent;
 	PathfindCell *resumeCell( Int layer, Int x, Int y );	///< a cell of the ground or a layer in use, or null
 	void xferResumeZones( Xfer *xfer, PathfindResumeZones &zones, std::vector< std::pair< UnsignedInt, zoneStorageType > > &groundZones,
 		std::vector< Int > &layerZones );

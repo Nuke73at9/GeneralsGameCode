@@ -928,6 +928,49 @@ static UnsignedInt saveCRCOf( Snapshot *snapshot )
 }
 
 #if RTS_ZEROHOUR
+// Tiberium Project @feature (15.12, the test) the commands waiting in the command list, each with its player and arguments
+static std::string waitingCommands()
+{
+	std::string text;
+	Int n = 0;
+	for ( GameMessage *msg = TheCommandList != nullptr ? TheCommandList->getFirstMessage() : nullptr; msg != nullptr; msg = msg->next() )
+	{
+		char part[96];
+		snprintf( part, sizeof( part ), "%s %s p%d", n++ > 0 ? ";" : "", msg->getCommandAsString(), (int)msg->getPlayerIndex() );
+		text += part;
+		for ( Int a = 0; a < (Int)msg->getArgumentCount(); ++a )
+		{
+			const GameMessageArgumentType *arg = msg->getArgument( a );
+			switch ( msg->getArgumentDataType( a ) )
+			{
+				case ARGUMENTDATATYPE_INTEGER: snprintf( part, sizeof( part ), " %d", (int)arg->integer ); break;
+				case ARGUMENTDATATYPE_REAL: snprintf( part, sizeof( part ), " %.3f", arg->real ); break;
+				case ARGUMENTDATATYPE_BOOLEAN: snprintf( part, sizeof( part ), " %s", arg->boolean ? "yes" : "no" ); break;
+				case ARGUMENTDATATYPE_OBJECTID: snprintf( part, sizeof( part ), " object %d", (int)arg->objectID ); break;
+				case ARGUMENTDATATYPE_DRAWABLEID: snprintf( part, sizeof( part ), " drawable %d", (int)arg->drawableID ); break;
+				case ARGUMENTDATATYPE_TEAMID: snprintf( part, sizeof( part ), " team %u", (unsigned)arg->teamID ); break;
+				case ARGUMENTDATATYPE_LOCATION:
+					snprintf( part, sizeof( part ), " (%.3f %.3f %.3f)", arg->location.x, arg->location.y, arg->location.z );
+					break;
+				case ARGUMENTDATATYPE_PIXEL: snprintf( part, sizeof( part ), " pixel %d,%d", (int)arg->pixel.x, (int)arg->pixel.y ); break;
+				case ARGUMENTDATATYPE_PIXELREGION:
+					snprintf( part, sizeof( part ), " region %d,%d to %d,%d", (int)arg->pixelRegion.lo.x, (int)arg->pixelRegion.lo.y,
+						(int)arg->pixelRegion.hi.x, (int)arg->pixelRegion.hi.y );
+					break;
+				case ARGUMENTDATATYPE_TIMESTAMP: snprintf( part, sizeof( part ), " at %u", (unsigned)arg->timestamp ); break;
+				case ARGUMENTDATATYPE_WIDECHAR: snprintf( part, sizeof( part ), " char %u", (unsigned)arg->wChar ); break;
+				default: snprintf( part, sizeof( part ), " ?" ); break;
+			}
+			text += part;
+		}
+	}
+	char head[32];
+	snprintf( head, sizeof( head ), "%d waiting", (int)n );
+	return std::string( head ) + ( n > 0 ? ":" : "" ) + text;
+}
+#endif
+
+#if RTS_ZEROHOUR
 // the place in the code that called (the binary's own return address: addr2line names its file and line)
 #if defined(__GNUC__)
 #define TIB_DUMP_CALLER() __builtin_return_address( 0 )
@@ -1228,6 +1271,7 @@ static void logStateWhenDue()
 	if ( s_dumpFrame >= 0 && !s_dumpDone && frame >= s_dumpFrame )
 	{
 		s_dumpDone = TRUE;
+		TiberiumTest::log( "logic frame %d: commands %s", frame, waitingCommands().c_str() );
 		FILE *out = fopen( s_dumpFile.c_str(), "w" );
 		if ( out == nullptr )
 		{
@@ -1349,8 +1393,24 @@ void TiberiumTest::afterLogic()
 	}
 }
 
+#if RTS_ZEROHOUR
+// Tiberium Project @feature (the test, 15.12) the save "presave=" asked for, made before the next logic frame
+static std::string s_preSave;
+#endif
+
 void TiberiumTest::beforeLogic()
 {
+#if RTS_ZEROHOUR
+	if ( s_active && !s_preSave.empty() && TheGameState != nullptr && TheGameLogic != nullptr && TheCommandList != nullptr )
+	{
+		// the commands that reached the command list since the last logic frame, still to be carried out
+		const std::string waiting = waitingCommands();
+		const SaveResult r = TheGameState->saveGame( AsciiString( s_preSave.c_str() ), UnicodeString( L"Tiberium test" ), SAVE_FILE_TYPE_NORMAL );
+		log( "frame %d: ui: saved %s at logic frame %u (code %d), commands %s", (int)s_frame, s_preSave.c_str(),
+			(unsigned)TheGameLogic->getFrame(), (int)r.saveCode, waiting.c_str() );
+		s_preSave.clear();
+	}
+#endif
 	if ( s_active )
 	{
 		s_logicStart = std::chrono::steady_clock::now();
@@ -2595,6 +2655,14 @@ void TiberiumTest::update()
 			const std::string file = step.arg.empty() ? std::string( "tibtest.sav" ) : step.arg + ".sav";
 			const SaveResult r = TheGameState->saveGame( AsciiString( file.c_str() ), UnicodeString( L"Tiberium test" ), SAVE_FILE_TYPE_NORMAL );
 			log( "frame %d: ui: saved %s at logic frame %u (code %d)", (int)s_frame, file.c_str(), (unsigned)TheGameLogic->getFrame(), (int)r.saveCode );
+		}
+		else if ( step.action == "presave" )
+		{
+			// Tiberium Project @feature (the test, 15.12) "presave=<name>": saved as save= does, but before the next logic frame,
+			// once the commands the steps gave have reached the command list (a save from the menu while orders wait: the logic
+			// runs less often than the frames are drawn, and a paused game gathers them)
+			s_preSave = step.arg.empty() ? std::string( "tibtest.sav" ) : step.arg + ".sav";
+			log( "frame %d: ui: save %s before the next logic frame", (int)s_frame, s_preSave.c_str() );
 		}
 		else if ( step.action == "squad" && TheGameLogic != nullptr )
 		{
@@ -4380,6 +4448,19 @@ void TiberiumTest::update()
 			}
 		}
 #endif
+		else if ( step.action == "attackorder" && TheGameLogic != nullptr && TheMessageStream != nullptr )
+		{
+			// Tiberium Project @feature (the test, 15.12) "attackorder=k": the selection sent to attack the k-th spawned object,
+			// by the command a click on it sends (a click picks by what is drawn, which a run without drawing does not have)
+			const Int index = atoi( step.arg.c_str() );
+			Object *obj = index >= 0 && index < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[ index ] ) : nullptr;
+			if ( obj != nullptr )
+			{
+				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_DO_ATTACK_OBJECT );
+				msg->appendObjectIDArgument( obj->getID() );
+			}
+			log( "frame %d: ui: attack order on object %d%s", (int)s_frame, (int)index, obj == nullptr ? ": no such object" : "" );
+		}
 		else if ( step.action == "follow" && TheGameLogic != nullptr && TheTacticalView != nullptr )
 		{
 			// "follow=k": the camera follows the k-th spawned object (as a script's follow does); "follow=-1" lets go
