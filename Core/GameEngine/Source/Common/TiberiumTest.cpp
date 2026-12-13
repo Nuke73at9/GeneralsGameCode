@@ -2273,10 +2273,16 @@ void TiberiumTest::update()
 					++picked;
 				}
 			}
+			// Tiberium Project @feature (the test, 15.12) "select=k,j,...": those spawned objects together
+			std::vector<Int> some;
+			if ( step.arg.find( ',' ) != std::string::npos )
+				for ( const std::string &one : split( step.arg.c_str(), ',' ) )
+					some.push_back( atoi( one.c_str() ) );
 			for ( size_t k = 0; k < s_spawned.size() && step.arg.compare( 0, 5, "name:" ) != 0; ++k )
 			{
 				Object *obj = TheGameLogic->findObjectByID( s_spawned[k] );
-				if ( obj == nullptr || obj->getDrawable() == nullptr || ( only >= 0 && (Int)k != only ) )
+				if ( obj == nullptr || obj->getDrawable() == nullptr || ( some.empty() && only >= 0 && (Int)k != only )
+					|| ( !some.empty() && std::find( some.begin(), some.end(), (Int)k ) == some.end() ) )
 					continue;
 				TheInGameUI->selectDrawable( obj->getDrawable() );
 				msg->appendObjectIDArgument( obj->getID() );
@@ -4510,6 +4516,50 @@ void TiberiumTest::update()
 			}
 			log( "frame %d: ui: queue order %s%s%s", (int)s_frame, step.arg.c_str(), producer != nullptr ? " at " : ": no producer can make it now",
 				producer != nullptr ? producer->getTemplate()->getName().str() : "" );
+		}
+		else if ( step.action == "buildorder" && TheMessageStream != nullptr && TheThingFactory != nullptr && TheTacticalView != nullptr
+			&& TheBuildAssistant != nullptr && ThePlayerList != nullptr )
+		{
+			// Tiberium Project @feature (the test, 15.12) "buildorder=Template,dx,dy[,angle]": the selection told to build that kind
+			// at the view's centre offset by dx,dy (the nearest place it may stand, rings out to 800 units), by the command a
+			// placement's click sends (it waits in the command list till the logic's next frame, as a click's does)
+			std::vector<std::string> f = split( step.arg.c_str(), ',' );
+			const ThingTemplate *tmpl = f.empty() ? nullptr : TheThingFactory->findTemplate( f[0].c_str() );
+			const Real angle = f.size() > 3 ? (Real)atof( f[3].c_str() ) : 0.0f;
+			Player *player = ThePlayerList->getLocalPlayer();
+			Coord3D at = TheTacticalView->getPosition();
+			at.x += f.size() > 1 ? (Real)atof( f[1].c_str() ) : 0.0f;
+			at.y += f.size() > 2 ? (Real)atof( f[2].c_str() ) : 0.0f;
+			at.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight( at.x, at.y ) : 0.0f;
+			Object *picker = !s_spawned.empty() ? TheGameLogic->findObjectByID( s_spawned[0] ) : nullptr;
+			const UnsignedInt opts = BuildAssistant::TERRAIN_RESTRICTIONS | BuildAssistant::NO_OBJECT_OVERLAP;
+			Bool found = tmpl != nullptr && TheBuildAssistant->isLocationLegalToBuild( &at, tmpl, angle, opts, picker, player ) == LBC_OK;
+			const Coord3D wanted = at;
+			for ( Int ring = 1; ring <= 16 && !found && tmpl != nullptr; ++ring )
+			{
+				for ( Int k = 0; k < 8 * ring && !found; ++k )
+				{
+					const Real a = 2.0f * PI * k / ( 8 * ring );
+					Coord3D p = wanted;
+					p.x += ring * 50.0f * Cos( a );
+					p.y += ring * 50.0f * Sin( a );
+					p.z = TheTerrainLogic != nullptr ? TheTerrainLogic->getGroundHeight( p.x, p.y ) : 0.0f;
+					if ( TheBuildAssistant->isLocationLegalToBuild( &p, tmpl, angle, opts, picker, player ) == LBC_OK )
+					{
+						at = p;
+						found = TRUE;
+					}
+				}
+			}
+			if ( found )
+			{
+				GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_DOZER_CONSTRUCT );
+				msg->appendIntegerArgument( tmpl->getTemplateID() );
+				msg->appendLocationArgument( at );
+				msg->appendRealArgument( angle );
+			}
+			log( "frame %d: ui: build order %s at %.0f %.0f: %s", (int)s_frame, step.arg.c_str(), at.x, at.y,
+				tmpl == nullptr ? "no such kind" : ( found ? "sent" : "no place it may stand" ) );
 		}
 		else if ( step.action == "powerready" && TheGameLogic != nullptr )
 		{

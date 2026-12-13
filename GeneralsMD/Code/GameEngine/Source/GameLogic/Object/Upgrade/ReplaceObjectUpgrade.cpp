@@ -92,6 +92,11 @@ void ReplaceObjectUpgrade::upgradeImplementation()
 
 		Drawable* selectedDrawable = TheInGameUI->getFirstSelectedDrawable();
 		oldObjectSelected = selectedDrawable && selectedDrawable->getID() == me->getDrawable()->getID();
+		// Tiberium Project @bugfix (15.12) with full saves (TiberiumGameData ExactSaves), selected as the logic has it (the
+		// player's selection, which a save keeps): a loaded game's interface has nothing selected, so a fake structure upgraded
+		// across a save handed its selection on in the game that went on and not in the loaded one (ReplaceSelfUpdate the same)
+		if (TheGlobalData->m_exactSaves && me->getControllingPlayer() != nullptr)
+			oldObjectSelected = me->getControllingPlayer()->isInCurrentSelection(me);
 		oldObjectSquadNumber = me->getControllingPlayer()->getSquadNumberForObject(me);
 
 		// Remove us first since occupation of cells is apparently not a refcount, but a flag.  If I don't remove, then the new

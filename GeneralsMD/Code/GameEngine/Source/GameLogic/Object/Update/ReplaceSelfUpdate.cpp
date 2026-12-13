@@ -104,8 +104,15 @@ void ReplaceSelfUpdate::replace()
 	const Real healthShare = ( body != nullptr && body->getMaxHealth() > 0.0f ) ? body->getHealth() / body->getMaxHealth() : 1.0f;
 	const ExperienceTracker *experience = me->getExperienceTracker();
 	const Int experiencePoints = experience != nullptr ? experience->getCurrentExperience() : 0;
-	const Drawable *selected = TheInGameUI->getFirstSelectedDrawable();
-	const Bool wasSelected = selected != nullptr && me->getDrawable() != nullptr && selected->getID() == me->getDrawable()->getID();
+	// Tiberium Project @bugfix (15.12) selected as the logic has it (the player's selection, which a save keeps), not as the
+	// interface shows it: a loaded game's interface has nothing selected, so a Crawler driven to unpack across a save handed its
+	// selection on in the game that went on and not in the loaded one (the player's selection and the next AI group parted).
+	// With others selected beside it, it hands its place on only to what may join them (a structure is selected alone)
+	const Bool wasSelected = owner != nullptr && owner->isInCurrentSelection( me );
+	Bool selectedAlone = wasSelected;
+	for( Object *other = TheGameLogic->getFirstObject(); other != nullptr && selectedAlone; other = other->getNextObject() )
+		if( other != me && !other->isEffectivelyDead() && owner->isInCurrentSelection( other ) )
+			selectedAlone = FALSE;
 	const Int squad = owner != nullptr ? owner->getSquadNumberForObject( me ) : NO_HOTKEY_SQUAD;
 	const Bool local = me->isLocallyControlled();
 
@@ -161,10 +168,10 @@ void ReplaceSelfUpdate::replace()
 	// the player's view of it: still selected, still in its hotkey group (as ReplaceObjectUpgrade)
 	if( local && made->getDrawable() != nullptr )
 	{
-		if( wasSelected )
+		if( selectedAlone || ( wasSelected && made->isMassSelectable() ) )
 		{
 			GameMessage *msg = TheMessageStream->appendMessage( GameMessage::MSG_CREATE_SELECTED_GROUP_NO_SOUND );
-			msg->appendBooleanArgument( TRUE );
+			msg->appendBooleanArgument( selectedAlone );
 			msg->appendObjectIDArgument( made->getID() );
 			TheInGameUI->selectDrawable( made->getDrawable() );
 		}
