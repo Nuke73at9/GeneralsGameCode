@@ -335,13 +335,18 @@ void FiringTracker::crc( Xfer *xfer )
 // ------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version */
+	* 1: Initial version
+	* 2: Tiberium Project @bugfix (15.12) the frames to force a reload and to stop the fire sound's loop, a full save
+	*    only (Xfer::versionFor): a loaded game had never reloaded an idle weapon (AutoReloadWhenIdle) and woke the
+	*    tracker at other frames. As TheSuperHackers' fix by bobtista, PR #3492
+	*    (https://github.com/TheSuperHackers/GeneralsGameCode/pull/3492), whose version 2 it matches
+	*/
 // ------------------------------------------------------------------------------------------------
 void FiringTracker::xfer( Xfer *xfer )
 {
 
 	// version
-	XferVersion currentVersion = 1;
+	XferVersion currentVersion = xfer->versionFor( 1, 2 );
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -356,6 +361,15 @@ void FiringTracker::xfer( Xfer *xfer )
 
 	// frame to start cooldown
 	xfer->xferUnsignedInt( &m_frameToStartCooldown );
+
+	if( version >= 2 )
+	{
+		// frame to force reload
+		xfer->xferUnsignedInt( &m_frameToForceReload );
+
+		// frame to stop looping sound
+		xfer->xferUnsignedInt( &m_frameToStopLoopingSound );
+	}
 
 }
 
