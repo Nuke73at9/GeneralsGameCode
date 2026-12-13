@@ -452,6 +452,9 @@ private:
 	Int m_resumeCellsAllocated;			///< the search's count of cells this frame (in the logic CRC)
 	IRegion2D m_resumeLogicalExtent;	///< (4) the map's playable cells as the searches last took them
 	Bool m_resumeHasLogicalExtent;
+	ObjectID m_resumeIgnoreObstacleID;	///< (5) the obstacle the last search left ignored (in the logic CRC)
+	Bool m_resumeTunneling;				///< (5) whether the last search left the pathfinder tunneling (in the logic CRC)
+	Bool m_resumeHasSearchState;
 	PathfindCell *resumeCell( Int layer, Int x, Int y );	///< a cell of the ground or a layer in use, or null
 	void xferResumeZones( Xfer *xfer, PathfindResumeZones &zones, std::vector< std::pair< UnsignedInt, zoneStorageType > > &groundZones,
 		std::vector< Int > &layerZones );

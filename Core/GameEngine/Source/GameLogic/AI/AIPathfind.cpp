@@ -4272,6 +4272,9 @@ Pathfinder::Pathfinder() :m_map(nullptr)
 	m_resumeCellsAllocated = -1;
 	m_resumeLogicalExtent.lo.x = m_resumeLogicalExtent.lo.y = m_resumeLogicalExtent.hi.x = m_resumeLogicalExtent.hi.y = 0;
 	m_resumeHasLogicalExtent = FALSE;
+	m_resumeIgnoreObstacleID = INVALID_ID;
+	m_resumeTunneling = FALSE;
+	m_resumeHasSearchState = FALSE;
 	debugPath = nullptr;
 	PathfindCellInfo::allocateCellInfos();
 	reset();
@@ -11667,7 +11670,11 @@ void Pathfinder::loadPostProcess()
 	*    whose footprints overlap, the first to mark a cell holds it, and a load marks them newest first (Golden Oasis: a
 	*    building's cells held by another, a fence's by the next fence), so a cell was cleared or kept as another left
 	* 4: the map's playable cells as the searches last took them (each frame's first search takes them anew: a loaded game had
-	*    none till then, so a destination its first commands gave a human player's unit was found nowhere and snapped) */
+	*    none till then, so a destination its first commands gave a human player's unit was found nowhere and snapped)
+	* 5: what the last search left set, both in the logic CRC: the obstacle it was told to ignore (a unit's path to a goal in
+	*    plain sight returns before it clears it, AIUpdateInterface::computePath) and whether it was tunneling. A loaded game had
+	*    neither until the next search: Golden Oasis saved at 3000 with a factory's dozer under way, the logic CRC differed for
+	*    seven frames */
 //-----------------------------------------------------------------------------
 PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 {
@@ -11682,7 +11689,7 @@ PathfindCell *Pathfinder::resumeCell( Int layer, Int x, Int y )
 
 void Pathfinder::xferResume( Xfer *xfer )
 {
-	XferVersion currentVersion = 4;
+	XferVersion currentVersion = 5;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -11762,6 +11769,13 @@ void Pathfinder::xferResume( Xfer *xfer )
 		{
 			xfer->xferIRegion2D( &m_resumeLogicalExtent );
 			m_resumeHasLogicalExtent = TRUE;
+		}
+		m_resumeHasSearchState = FALSE;
+		if( version >= 5 )
+		{
+			xfer->xferObjectID( &m_resumeIgnoreObstacleID );
+			xfer->xferBool( &m_resumeTunneling );
+			m_resumeHasSearchState = TRUE;
 		}
 		m_resumeLoaded = TRUE;
 		return;
@@ -11944,6 +11958,12 @@ void Pathfinder::xferResume( Xfer *xfer )
 	// 4: the map's playable cells as the searches last took them
 	IRegion2D logicalExtent = m_logicalExtent;
 	xfer->xferIRegion2D( &logicalExtent );
+
+	// 5: what the last search left set
+	ObjectID ignore = m_ignoreObstacleID;
+	xfer->xferObjectID( &ignore );
+	Bool tunneling = m_isTunneling;
+	xfer->xferBool( &tunneling );
 }
 
 //-----------------------------------------------------------------------------
@@ -12033,6 +12053,8 @@ void Pathfinder::resumePostProcess( Bool putBack )
 	m_resumeCellsAllocated = -1;
 	const Bool hasLogicalExtent = m_resumeHasLogicalExtent;
 	m_resumeHasLogicalExtent = FALSE;
+	const Bool hasSearchState = m_resumeHasSearchState;
+	m_resumeHasSearchState = FALSE;
 	if( !putBack || !loaded )
 		return;
 
@@ -12040,6 +12062,11 @@ void Pathfinder::resumePostProcess( Bool putBack )
 		m_cumulativeCellsAllocated = cellsAllocated;
 	if( hasLogicalExtent )
 		m_logicalExtent = m_resumeLogicalExtent;
+	if( hasSearchState )
+	{
+		m_ignoreObstacleID = m_resumeIgnoreObstacleID;
+		m_isTunneling = m_resumeTunneling;
+	}
 
 	// the ground cells' kinds as saved (2), before the zones that were worked out over them: a cell's pinch, and its type
 	// where neither the saved nor the loaded one is a structure's (those come from the objects themselves, alike in both)
