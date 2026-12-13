@@ -33,6 +33,8 @@
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
 #include "Common/TiberiumTest.h"
+#include "Common/AudioEventInfo.h"	// Tiberium Project (17.20) a line's DONT_PLAY_IF_ON_SCREEN
+#include "Common/GameAudio.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -343,6 +345,8 @@ void Eva::reset()
 	for (Int i = 0; i < EVA_COUNT; ++i) {
 		m_shouldPlay[i] = FALSE;
 		m_linesFor[i].clear();	// Tiberium Project (17.13)
+		m_placesFor[i].clear();	// Tiberium Project (17.20)
+		m_anywhere[i] = FALSE;
 	}
 
 	// If we were previously disabled, re-enable ourselves.
@@ -378,6 +382,19 @@ void Eva::update()
 			}
 			continue;
 		}
+		// Tiberium Project @feature (17.20) asked for again while it waits unsaid: the waiting one stands for this one too, its
+		// places with this one's (or anywhere)
+		if (m_shouldPlay[mesg]) {
+			for (EvaCheckVecIt wait = m_checks.begin(); wait != m_checks.end(); ++wait) {
+				if (wait->m_evaInfo->m_message == (EvaMessage)mesg && !wait->m_alreadyPlayed && wait->m_line.isEmpty()) {
+					if (m_anywhere[mesg])
+						wait->m_places.clear();
+					else if (!wait->m_places.empty())
+						wait->m_places.insert(wait->m_places.end(), m_placesFor[mesg].begin(), m_placesFor[mesg].end());
+					break;
+				}
+			}
+		}
 		if (isTimeForCheck((EvaMessage)mesg, frame)) {
 			if (messageShouldPlay((EvaMessage)mesg, frame)) {
 				playMessage((EvaMessage)mesg, frame);
@@ -393,6 +410,8 @@ void Eva::update()
 	for (Int i = EVA_FIRST; i < EVA_COUNT; ++i) {
 		m_shouldPlay[i] = FALSE;
 		m_linesFor[i].clear();	// Tiberium Project (17.13)
+		m_placesFor[i].clear();	// Tiberium Project (17.20)
+		m_anywhere[i] = FALSE;
 	}
 }
 
@@ -483,11 +502,26 @@ Bool Eva::setShouldPlayLine(EvaMessage messageToPlay, const AsciiString &line)
 void Eva::setShouldPlay(EvaMessage messageToPlay)
 {
 	m_shouldPlay[messageToPlay] = TRUE;
+	m_anywhere[messageToPlay] = TRUE;	// Tiberium Project (17.20)
 	// Tiberium Project @feature (the test) which announcements the game asks for
 	if( TiberiumTest::isActive() && messageToPlay >= EVA_FIRST && messageToPlay < EVA_COUNT )
 		TiberiumTest::log( "frame %u: eva %s", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u, TheEvaMessageNames[messageToPlay] );
 
   // DEBUG_LOG( ( "Eva message %s play requested", messageToName( messageToPlay).str() ) );
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.20)
+//-------------------------------------------------------------------------------------------------
+void Eva::setShouldPlayAt(EvaMessage messageToPlay, const Coord3D &where)
+{
+	if (messageToPlay < EVA_FIRST || messageToPlay >= EVA_COUNT)
+		return;
+	m_placesFor[messageToPlay].push_back(where);
+	m_shouldPlay[messageToPlay] = TRUE;
+	if( TiberiumTest::isActive() )
+		TiberiumTest::log( "frame %u: eva %s at %.0f %.0f", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u,
+			TheEvaMessageNames[messageToPlay], where.x, where.y );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -520,6 +554,8 @@ void Eva::setEvaEnabled(Bool enabled)
 	for (Int i = EVA_FIRST; i < EVA_COUNT; ++i) {
 		m_shouldPlay[i] = FALSE;
 		m_linesFor[i].clear();	// Tiberium Project (17.13)
+		m_placesFor[i].clear();	// Tiberium Project (17.20)
+		m_anywhere[i] = FALSE;
 	}
 	m_enabled = enabled;
 }
@@ -606,6 +642,8 @@ void Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame, const 
 	check.m_triggeredOnFrame = currentFrame;
 	check.m_alreadyPlayed = FALSE;
 	check.m_line = line;	// Tiberium Project (17.13) a line of its own, if asked with one
+	if (!m_anywhere[messageToTest])	// Tiberium Project (17.20) where it was asked for, if only at places
+		check.m_places = m_placesFor[messageToTest];
 
 	m_checks.push_back(check);
 }
@@ -678,6 +716,23 @@ void Eva::processPlayingMessages(UnsignedInt currentFrame)
 				m_evaSpeech.setEventName(storedIt->m_evaInfo->m_evaSideSounds[i].m_soundNames[soundToPlay]);
 			}
       break;
+		}
+	}
+
+	// Tiberium Project @feature (17.20) SAGE's DONT_PLAY_IF_ON_SCREEN on the line chosen: left unsaid where every place it was asked
+	// for is in the player's view (C&C4's unit lost and under attack), its repeat not started, so another can be said
+	if (!storedIt->m_places.empty() && m_evaSpeech.getEventName().isNotEmpty() && TheAudio != nullptr) {
+		const AudioEventInfo *line = TheAudio->findAudioEventInfo(m_evaSpeech.getEventName());
+		if (line != nullptr && BitIsSet(line->m_control, AC_DONT_PLAY_IF_ON_SCREEN)) {
+			Bool seen = TRUE;
+			for (size_t i = 0; i < storedIt->m_places.size() && seen; ++i)
+				seen = TheAudio->isOnScreen(storedIt->m_places[i]);
+			if (seen) {
+				if (TiberiumTest::isActive())
+					TiberiumTest::log("frame %u: eva %s left unsaid (on screen)", currentFrame, messageToName(storedIt->m_evaInfo->m_message).str());
+				m_checks.erase(storedIt);
+				return;
+			}
 		}
 	}
 

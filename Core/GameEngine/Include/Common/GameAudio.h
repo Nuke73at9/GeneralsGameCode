@@ -252,6 +252,8 @@ class AudioManager : public SubsystemInterface
 		// or 2D), and the switch that turns it on or off
 		Real getSoundEffectSliderVolume( const AudioEventInfo *info, Bool positional ) const;
 		AudioAffect getSoundEffectAffect( const AudioEventInfo *info ) const;
+		// Tiberium Project @feature (17.20) whether a place is in the player's view (SAGE's DONT_PLAY_IF_ON_SCREEN)
+		Bool isOnScreen( const Coord3D &where ) const;
 		virtual void setOn( Bool turnOn, AudioAffect whichToAffect );
 
 		// Set and get the device Volume

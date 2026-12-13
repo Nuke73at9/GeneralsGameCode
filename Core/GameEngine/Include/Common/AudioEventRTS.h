@@ -98,6 +98,8 @@ public:
 
 	void decreaseLoopCount();
 	Bool hasMoreLoops() const;
+	// Tiberium Project @feature (17.20) SAGE's LoopTime: ms of its playing pass; TRUE once its time is up (never without one)
+	Bool passLoopTime( Real ms );
 
 	void setAudioEventInfo( const AudioEventInfo *eventInfo ) const; // is mutable
 	const AudioEventInfo *getAudioEventInfo() const;
@@ -193,6 +195,9 @@ protected:
 	// Tiberium Project @feature (17.20) SAGE's PerFileVolumeShift and PerFilePitchShift, drawn again for each file it plays
 	Real m_fileVolumeShift;
 	Real m_filePitchShift;
+	// Tiberium Project @feature (17.20) SAGE's LoopTime: what is left of it, ms, while it plays (m_loopTimed: it has one)
+	Real m_loopTimeLeft;
+	Bool m_loopTimed;
 	Int m_loopCount;								///< The current loop count value. Only valid if this is a looping type event or the override has been set.
 	mutable Int m_playingAudioIndex;	///< The sound index we are currently playing. In the case of non-random, we increment this to move to the next sound
 	Int m_allCount;									///< If this sound is an ALL type, then this is how many sounds we have played so far.

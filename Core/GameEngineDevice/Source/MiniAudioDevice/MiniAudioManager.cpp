@@ -1388,6 +1388,15 @@ void MiniAudioManager::processPlayingList(void)
 			continue;
 		}
 
+		// Tiberium Project @feature (17.20) SAGE's LoopTime: a loop asked to stop once it has played that long, as its owner would
+		// (C&C4's fireball flame, played by an FX list, had none: it looped on for good); OpenAL the same
+		if (playsOut && !playing->m_requestStop && playing->m_audioEventRTS && playing->m_audioEventRTS->passLoopTime(s_audioUpdateMs)) {
+			playing->m_requestStop = true;
+			if (TiberiumTest::logsSounds())
+				TiberiumTest::log("frame %u: audio: %s has looped its time", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+					playing->m_audioEventRTS->getEventName().str());
+		}
+
 		// Tiberium Project @feature (17.16) SAGE's other ways a sound effect ends when asked to stop: faded out, looping on as it
 		// fades (FADE_ON_KILL), or its file cut and its decay at once (IMMEDIATE_DECAY_ON_KILL, ALLOW_KILL_MID_FILE)
 		if (playing->m_requestStop && !playing->m_killHandled && playing->m_audioEventRTS && playing->m_audioEventRTS->getAudioEventInfo()) {

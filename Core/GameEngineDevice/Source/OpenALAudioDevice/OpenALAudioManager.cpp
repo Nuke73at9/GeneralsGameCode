@@ -2497,6 +2497,9 @@ Bool OpenALAudioManager::handleKillRequest(PlayingAudio* playing)
 	const AudioEventInfo* info = playing->m_audioEventRTS ? playing->m_audioEventRTS->getAudioEventInfo() : nullptr;
 	if (info == nullptr)
 		return FALSE;
+	// Tiberium Project @feature (17.20) SAGE's LoopTime (MiniAudio the same): a loop asked to stop once it has played that long
+	if (!playing->m_requestStop && info->m_soundType == AT_SoundEffect && playing->m_audioEventRTS->passLoopTime(MSEC_PER_LOGICFRAME_REAL))
+		playing->m_requestStop = true;
 	if (playing->m_requestStop && !playing->m_killHandled) {
 		playing->m_killHandled = true;
 		if (info->m_control & AC_FADE_ON_KILL) {

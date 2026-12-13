@@ -96,6 +96,9 @@ enum AudioControl CPP_11(: Int)
 	AC_FADE_ON_START				= 0x0040,
 	AC_IMMEDIATE_DECAY_ON_KILL		= 0x0080,
 	AC_ALLOW_KILL_MID_FILE			= 0x0100,
+	// Tiberium Project @feature (17.20) SAGE's: a sound about an object or a place in the player's view goes unplayed (C&C4's
+	// announcer's unit lost and unit under attack, its Crawlers' deploy voice when they deploy at once)
+	AC_DONT_PLAY_IF_ON_SCREEN		= 0x0200,
 };
 
 // Tiberium Project @feature (17.18) SAGE's SubmixSlider: which of the options' volume sliders a sound effect follows. DEFAULT
@@ -169,6 +172,10 @@ public:
 	Real m_perFilePitchShiftMax;
 	Int m_initialDelayMin;
 	Int m_initialDelayMax;
+	// Tiberium Project @feature (17.20) SAGE's file weights, each of m_sounds's chance in turn (empty: all alike, as Zero Hour's),
+	// and its LoopTime, ms: a loop asked to stop that long after it starts playing, as its owner would (0: none)
+	std::vector<Int> m_soundWeights;
+	Int m_loopTimeMs;
 
 
   // DynamicAudioEventInfo interfacing functions
@@ -178,7 +185,8 @@ public:
 
   /// Is this a permanent sound? That is, if I start this sound up, will it ever end
   /// "on its own" or only if I explicitly kill it?
-  Bool isPermanentSound() const { return BitIsSet( m_control, AC_LOOP ) && (m_loopCount == 0 );  }
+  // Tiberium Project @feature (17.20) a loop with a LoopTime ends on its own
+  Bool isPermanentSound() const { return BitIsSet( m_control, AC_LOOP ) && (m_loopCount == 0 ) && m_loopTimeMs <= 0;  }
 
 	static const FieldParse m_audioEventInfo[];		///< the parse table for INI definition
 	const FieldParse *getFieldParse() const { return m_audioEventInfo; }

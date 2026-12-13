@@ -434,6 +434,21 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 		return AHSV_NoSound;
 	}
 
+	// Tiberium Project @feature (17.20) SAGE's DONT_PLAY_IF_ON_SCREEN: a sound about an object or a place the player sees goes
+	// unplayed (C&C4's Crawlers' voice as they deploy at once; the announcer's lines check their own places, Eva.cpp)
+	if (BitIsSet(eventToAdd->getAudioEventInfo()->m_control, AC_DONT_PLAY_IF_ON_SCREEN) && eventToAdd->getOwnerType() != OT_INVALID)
+	{
+		AudioEventRTS where(*eventToAdd);
+		const Coord3D *pos = where.getCurrentPosition();
+		if (pos != nullptr && where.getOwnerType() != OT_Dead && isOnScreen(*pos))
+		{
+			if (TiberiumTest::logsSounds())
+				TiberiumTest::log("frame %u: audio: %s left unplayed (on screen)", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u,
+					eventToAdd->getEventName().str());
+			return AHSV_NoSound;
+		}
+	}
+
 	const AudioType soundType = eventToAdd->getAudioEventInfo()->m_soundType;
 
 	// Check if audio type is on
@@ -757,6 +772,16 @@ AudioAffect AudioManager::getSoundEffectAffect( const AudioEventInfo *info ) con
 		default:
 			return AudioAffect_Sound;
 	}
+}
+
+//-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.20) the tactical view's camera sees the place (inside its frustum; the panels over it not counted)
+Bool AudioManager::isOnScreen( const Coord3D &where ) const
+{
+	if (TheTacticalView == nullptr)
+		return FALSE;
+	ICoord2D screen;
+	return TheTacticalView->worldToScreen( &where, &screen );
 }
 
 //-------------------------------------------------------------------------------------------------

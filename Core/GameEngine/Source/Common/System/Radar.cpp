@@ -1070,7 +1070,7 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 		const Bool ownSaid = ownAttack != EVA_Invalid && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer()
 			&& TheEva->hasSideSound( ownAttack );
 		if( ownSaid )
-			TheEva->setShouldPlay( ownAttack );
+			TheEva->setShouldPlayAt( ownAttack, *obj->getPosition() );	// Tiberium Project (17.20) where it is attacked
 #else
 		const Bool ownSaid = FALSE;
 #endif
@@ -1087,7 +1087,8 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 				// Tiberium Project @feature (14.03) the announcer's "harvester under attack" (C&C4's HarvesterUnderAttack, Kane's
 				// Wrath's HarvUndAttack), a unit under attack where the player's side has no such line
 				if( !ownSaid && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
-					TheEva->setShouldPlay( TheEva->hasSideSound( EVA_HarvesterUnderAttack ) ? EVA_HarvesterUnderAttack : EVA_UnitUnderAttack );
+					TheEva->setShouldPlayAt( TheEva->hasSideSound( EVA_HarvesterUnderAttack ) ? EVA_HarvesterUnderAttack : EVA_UnitUnderAttack,
+						*obj->getPosition() );	// Tiberium Project (17.20) where it is attacked
 #endif
 
 				// play special audio event
@@ -1101,7 +1102,7 @@ void Radar::tryUnderAttackEvent( const Object *obj )
 				// Tiberium Project @feature (14.03) the announcer's "unit under attack" (C&C4's UnitUnderAttack, Kane's Wrath's
 				// UnitUndAttack)
 				if( !ownSaid && obj->getControllingPlayer() != nullptr && obj->getControllingPlayer()->isLocalPlayer() )
-					TheEva->setShouldPlay( EVA_UnitUnderAttack );
+					TheEva->setShouldPlayAt( EVA_UnitUnderAttack, *obj->getPosition() );	// Tiberium Project (17.20) where it is attacked
 #endif
 
 				// play audio event

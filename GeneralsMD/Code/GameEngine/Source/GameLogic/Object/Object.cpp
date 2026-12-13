@@ -5450,21 +5450,23 @@ void Object::onDie( DamageInfo *damageInfo )
 	if (isLocallyViewed() && !selfInflicted) // wasLocallyViewed? :-)
 	{
 		// Tiberium Project @feature (14.03) its own announcement (C&C4's dieOwner) where the player's side has the line
+		// Tiberium Project @feature (17.20) each asked for where it was lost (a line C&C4 keeps from a loss in the player's view)
 		const EvaMessage ownLoss = (EvaMessage)getTemplate()->getEvaEvent( ThingTemplate::OBJECT_EVA_DIE_OWNER );
 		const Bool ownSaid = ownLoss != EVA_Invalid && TheEva->hasSideSound( ownLoss );
 		if (ownSaid)
-			TheEva->setShouldPlay(ownLoss);
+			TheEva->setShouldPlayAt(ownLoss, *getPosition());
 		if (isKindOf(KINDOF_STRUCTURE) && isKindOf(KINDOF_MP_COUNT_FOR_VICTORY))
 		{
 			if (!ownSaid)
-				TheEva->setShouldPlay(EVA_BuldingLost);
+				TheEva->setShouldPlayAt(EVA_BuldingLost, *getPosition());
 		}
 		else if (isKindOf(KINDOF_INFANTRY) || isKindOf(KINDOF_VEHICLE))
 		{
 			// Tiberium Project @feature (14.03) a harvester lost said as one (C&C4's and Kane's Wrath's HarvesterLost) where the
 			// player's side has the line, a unit lost otherwise
 			if (!ownSaid)
-				TheEva->setShouldPlay(isKindOf(KINDOF_HARVESTER) && TheEva->hasSideSound(EVA_HarvesterLost) ? EVA_HarvesterLost : EVA_UnitLost);
+				TheEva->setShouldPlayAt(isKindOf(KINDOF_HARVESTER) && TheEva->hasSideSound(EVA_HarvesterLost) ? EVA_HarvesterLost : EVA_UnitLost,
+					*getPosition());
 			//Create a fake radar event so the user can use the spacebar to quickly jump to this!
 			TheRadar->tryEvent( RADAR_EVENT_FAKE, getPosition() );
 		}

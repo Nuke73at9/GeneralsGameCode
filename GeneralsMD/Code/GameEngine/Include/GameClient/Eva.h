@@ -179,6 +179,7 @@ struct EvaCheck
 	UnsignedInt m_timeForNextCheck;
 	Bool m_alreadyPlayed;
 	AsciiString m_line;	///< Tiberium Project @feature (17.13) a line of its own to say in place of the side's (setShouldPlayLine)
+	std::vector<Coord3D> m_places;	///< Tiberium Project @feature (17.20) where it was asked for (setShouldPlayAt; none: anywhere)
 
 		EvaCheck();
 };
@@ -214,6 +215,10 @@ class Eva : public SubsystemInterface
 		mutable EvaMessage m_messageBeingTested;	// Used by the generic hooks so they can figure out which flag to test.
 		Bool m_shouldPlay[EVA_COUNT];	// These aren't all used, but some of them are.
 		std::vector<AsciiString> m_linesFor[EVA_COUNT];	// Tiberium Project @feature (17.13) the lines asked for with a message, each its own
+		// Tiberium Project @feature (17.20) the places a message was asked for at this frame (setShouldPlayAt), and whether it was
+		// asked for anywhere too (setShouldPlay)
+		std::vector<Coord3D> m_placesFor[EVA_COUNT];
+		Bool m_anywhere[EVA_COUNT];
 
 		Bool m_enabled;
 
@@ -236,6 +241,10 @@ class Eva : public SubsystemInterface
 		void addSideSounds(AsciiString name, const std::vector<EvaSideSounds> &sounds);
 
 		void setShouldPlay(EvaMessage messageToPlay);
+		// Tiberium Project @feature (17.20) a message about an object at a place (a unit lost, one under attack): a side's line that SAGE
+		// marks DONT_PLAY_IF_ON_SCREEN (C&C4's) goes unsaid where every place it was asked for is in the player's view as it
+		// comes to be said
+		void setShouldPlayAt(EvaMessage messageToPlay, const Coord3D &where);
 		// Tiberium Project @feature (17.13) a message said with a line of its own (an upgrade's engineer naming it, C&C4's
 		// SideResearchSound), queued and timed as the message: never over another announcement
 		// FALSE where no Eva event gives the message (the caller plays the line itself)

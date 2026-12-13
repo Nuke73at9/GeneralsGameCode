@@ -128,6 +128,7 @@ static void parseNonInterruptibleTime( INI* ini, void *instance, void *store, co
 static void parsePlayPercent( INI* ini, void *instance, void *store, const void* /*userData*/ );
 static void parsePerFilePitchShift( INI* ini, void *instance, void *store, const void* /*userData*/ );
 static void parseInitialDelay( INI* ini, void *instance, void *store, const void* /*userData*/ );
+static void parseSoundWeights( INI* ini, void *instance, void *store, const void* /*userData*/ );
 static void parsePitchShift( INI* ini, void *instance, void *store, const void* /*userData*/ );
 
 //-------------------------------------------------------------------------------------------------
@@ -155,6 +156,8 @@ const FieldParse AudioEventInfo::m_audioEventInfo[] =
 	{ "PerFileVolumeShift",		INI::parsePercentToReal,	nullptr,								offsetof( AudioEventInfo, m_perFileVolumeShift ) },
 	{ "PerFilePitchShift",		parsePerFilePitchShift,		nullptr,								0 },
 	{ "InitialDelay",					parseInitialDelay,				nullptr,								0 },
+	{ "SoundWeights",					parseSoundWeights,				nullptr,								0 },	// Tiberium Project @feature (17.20)
+	{ "LoopTime",							INI::parseInt,						nullptr,								offsetof( AudioEventInfo, m_loopTimeMs ) },	// Tiberium Project @feature (17.20) ms
 	{ "SubmixSlider",					INI::parseIndexList,			theAudioSubmixSliderNames,	offsetof( AudioEventInfo, m_submixSlider ) },	// Tiberium Project @feature (17.18)
 	{ "AlsoPlay",							INI::parseAsciiStringVector,	nullptr,							offsetof( AudioEventInfo, m_alsoPlay ) },	// Tiberium Project @feature
 	{ "MinRange",							INI::parseReal,						nullptr,								offsetof( AudioEventInfo, m_minDistance) },
@@ -224,6 +227,20 @@ static void parseInitialDelay( INI* ini, void *instance, void *store, const void
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.20) "SoundWeights = w1 w2 ...": each of the Sounds' weight in turn (SAGE's, its default 1000 for
+// any past the list), the chance of its file being the one played
+static void parseSoundWeights( INI* ini, void *instance, void *store, const void* /*userData*/ )
+{
+	AudioEventInfo *attribs = (AudioEventInfo*) store;
+	attribs->m_soundWeights.clear();
+	for (const char *token = ini->getNextTokenOrNull(); token != nullptr; token = ini->getNextTokenOrNull())
+	{
+		const Int weight = ini->scanInt(token);
+		attribs->m_soundWeights.push_back(weight > 0 ? weight : 0);
+	}
+}
+
+//-------------------------------------------------------------------------------------------------
 static void parsePitchShift( INI* ini, void *instance, void *store, const void* /*userData*/ )
 {
 	AudioEventInfo *attribs = (AudioEventInfo*) store;
@@ -288,6 +305,7 @@ const char *const theAudioControlNames[] =
 	"FADE_ON_START",
 	"IMMEDIATE_DECAY_ON_KILL",
 	"ALLOW_KILL_MID_FILE",
+	"DONT_PLAY_IF_ON_SCREEN",	// Tiberium Project @feature (17.20) SAGE's (AudioEventInfo.h)
 	nullptr
 };
 

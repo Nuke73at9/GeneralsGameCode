@@ -80,6 +80,8 @@ AudioEventRTS::AudioEventRTS()
 										m_delay(0.0f),
 										m_fileVolumeShift(1.0f),
 										m_filePitchShift(1.0f),
+										m_loopTimeLeft(0.0f),
+										m_loopTimed(FALSE),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -109,6 +111,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName )
 										m_delay(0.0f),
 										m_fileVolumeShift(1.0f),
 										m_filePitchShift(1.0f),
+										m_loopTimeLeft(0.0f),
+										m_loopTimed(FALSE),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -139,6 +143,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName, ObjectID ownerID )
 										m_delay(0.0f),
 										m_fileVolumeShift(1.0f),
 										m_filePitchShift(1.0f),
+										m_loopTimeLeft(0.0f),
+										m_loopTimed(FALSE),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -177,6 +183,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName, DrawableID drawableI
 										m_delay(0.0f),
 										m_fileVolumeShift(1.0f),
 										m_filePitchShift(1.0f),
+										m_loopTimeLeft(0.0f),
+										m_loopTimed(FALSE),
 										m_uninterruptible(FALSE)
 {
 	m_attackName.clear();
@@ -214,6 +222,8 @@ AudioEventRTS::AudioEventRTS( const AsciiString& eventName, const Coord3D *posit
 										m_delay(0.0f),
 										m_fileVolumeShift(1.0f),
 										m_filePitchShift(1.0f),
+										m_loopTimeLeft(0.0f),
+										m_loopTimed(FALSE),
 										m_uninterruptible(FALSE)
 {
 	m_positionOfAudio.set( *positionOfAudio );
@@ -244,6 +254,8 @@ AudioEventRTS::AudioEventRTS( const AudioEventRTS& right )
 	m_delay								= right.m_delay;
 	m_fileVolumeShift			= right.m_fileVolumeShift;
 	m_filePitchShift			= right.m_filePitchShift;
+	m_loopTimeLeft				= right.m_loopTimeLeft;
+	m_loopTimed					= right.m_loopTimed;
 	m_attackName					= right.m_attackName;
 	m_decayName						= right.m_decayName;
 	m_portionToPlayNext		= right.m_portionToPlayNext;
@@ -287,6 +299,8 @@ AudioEventRTS& AudioEventRTS::operator=( const AudioEventRTS& right )
 	m_delay								= right.m_delay;
 	m_fileVolumeShift			= right.m_fileVolumeShift;
 	m_filePitchShift			= right.m_filePitchShift;
+	m_loopTimeLeft				= right.m_loopTimeLeft;
+	m_loopTimed					= right.m_loopTimed;
 	m_attackName					= right.m_attackName;
 	m_decayName						= right.m_decayName;
 	m_portionToPlayNext		= right.m_portionToPlayNext;
@@ -350,7 +364,37 @@ void AudioEventRTS::generateFilename()
 
 
 
-		if (BitIsSet(m_eventInfo->m_control, AC_RANDOM))
+		if (BitIsSet(m_eventInfo->m_control, AC_RANDOM) && !m_eventInfo->m_soundWeights.empty())
+		{
+			// Tiberium Project @feature (17.20) SAGE's file weights: each file's chance by its weight (1000, SAGE's default, past
+			// the list), the last one played left out where there are more than two, as Zero Hour's pick does
+			const Int count = (Int)m_eventInfo->m_sounds.size();
+			const Int skip = count > 2 ? m_playingAudioIndex : -1;
+			Int total = 0;
+			for (Int i = 0; i < count; ++i)
+			{
+				if (i != skip)
+					total += i < (Int)m_eventInfo->m_soundWeights.size() ? m_eventInfo->m_soundWeights[i] : 1000;
+			}
+			Int draw = 0;
+			if (total > 0)
+				draw = m_isLogicalAudio ? GameLogicRandomValueUnchanged(0, total - 1) : GameAudioRandomValue(0, total - 1);
+			which = skip == 0 && count > 1 ? 1 : 0;
+			for (Int i = 0; i < count; ++i)
+			{
+				if (i == skip)
+					continue;
+				const Int weight = i < (Int)m_eventInfo->m_soundWeights.size() ? m_eventInfo->m_soundWeights[i] : 1000;
+				if (draw < weight)
+				{
+					which = i;
+					break;
+				}
+				draw -= weight;
+			}
+			m_playingAudioIndex = which;
+		}
+		else if (BitIsSet(m_eventInfo->m_control, AC_RANDOM))
 		{
 			if (m_isLogicalAudio)
 			{
@@ -389,6 +433,16 @@ void AudioEventRTS::generateFilename()
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.20) SAGE's LoopTime (AudioEventInfo.h)
+Bool AudioEventRTS::passLoopTime( Real ms )
+{
+	if (!m_loopTimed)
+		return FALSE;
+	m_loopTimeLeft -= ms;
+	return m_loopTimeLeft <= 0.0f;
+}
+
+//-------------------------------------------------------------------------------------------------
 AsciiString AudioEventRTS::getFilename()
 {
 	return m_filenameToLoad;
@@ -400,6 +454,10 @@ void AudioEventRTS::generatePlayInfo()
 	m_pitchShift = GameAudioRandomValueReal(m_eventInfo->m_pitchShiftMin, m_eventInfo->m_pitchShiftMax);
 	m_volumeShift = GameAudioRandomValueReal(1.0f + m_eventInfo->m_volumeShift, 1.0f);	// volume shifts are between 0 and 1
 	m_loopCount = m_eventInfo->m_loopCount;
+
+	// Tiberium Project @feature (17.20) SAGE's LoopTime, counted while it plays
+	m_loopTimed = BitIsSet(m_eventInfo->m_control, AC_LOOP) && m_eventInfo->m_loopTimeMs > 0;
+	m_loopTimeLeft = m_loopTimed ? (Real)m_eventInfo->m_loopTimeMs : 0.0f;
 
 	// Tiberium Project @feature (17.20) SAGE's InitialDelay, ms: before its first file only, on top of its Delay
 	if (m_eventInfo->m_initialDelayMax > 0)
