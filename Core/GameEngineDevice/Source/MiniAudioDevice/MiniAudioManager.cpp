@@ -381,6 +381,7 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 		audio->m_nonInterruptibleSec = GameAudioRandomValueReal((Real)info->m_nonInterruptibleMin, (Real)info->m_nonInterruptibleMax) / 1000.0f;
 
 	// Kill existing sound if handleToKill is set
+	Bool foundSoundToReplace = FALSE;
 	if (handleToKill) {
 		for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
 			PlayingAudio *playing = (*it);
@@ -394,8 +395,30 @@ void MiniAudioManager::playAudioEvent(AudioRequest *req)
 						event->getEventName().str(), playing->m_audioEventRTS->getEventName().str());
 				releasePlayingAudio(playing);
 				m_playingSounds.erase(it);
+				foundSoundToReplace = TRUE;
 				break;
 			}
+		}
+	}
+
+	// Tiberium Project @bugfix (17.22) a sound effect's voice found as Miles finds it (MilesAudioManager::playAudioEvent): the
+	// sound it was to replace gone already, it goes unplayed, so that its limit holds; none free of its kind (the audio
+	// settings' SampleCount3D or SampleCount2D), the one of lowest priority below its own gives way, and with none it goes
+	// unplayed. MiniAudio has no voices of its own to run out of, so a sound that interrupts (let through before any voice
+	// is counted) and each of several asked for in one frame played past the count: 137 3D sounds at once of 25 in a big
+	// Kane's Wrath battle, while sounds that do not interrupt went unplayed for want of a voice
+	if (info->m_soundType == AT_SoundEffect) {
+		const Bool positional = event->isPositionalAudio();
+		Bool voice = !handleToKill || foundSoundToReplace;
+		if (voice && (positional ? getNumAvailable3DSamples() : getNumAvailable2DSamples()) == 0)
+			voice = killLowestPrioritySoundImmediately(event) && (positional ? getNumAvailable3DSamples() : getNumAvailable2DSamples()) > 0;
+		if (!voice) {
+			if (TiberiumTest::logsSounds())
+				TiberiumTest::log("frame %u: audio: %s culled (%s)", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+					event->getEventName().str(), !handleToKill || foundSoundToReplace ? (positional ? "no 3D voice to take" : "no 2D voice to take")
+					: "the sound it was to replace has gone");
+			releasePlayingAudio(audio);
+			return;
 		}
 	}
 
@@ -1273,10 +1296,10 @@ Bool MiniAudioManager::isPlayingLowerPriority(AudioEventRTS *event) const
 		if ((*it)->m_type != kind) continue;
 		if (!(*it)->m_audioEventRTS) continue;
 		const AudioEventInfo *info = (*it)->m_audioEventRTS->getAudioEventInfo();
-		if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
-			event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+		// Tiberium Project @bugfix (17.22) only asks, as Miles does: the sound of lowest priority gives way as the new one
+		// starts (playAudioEvent), not the first lower one found here, which may have ended by then
+		if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority))	// (17.17 by rank)
 			return true;
-		}
 	}
 	return false;
 }
@@ -1293,6 +1316,10 @@ Bool MiniAudioManager::killLowestPrioritySoundImmediately(AudioEventRTS *event)
 		PlayingAudio *playing = (*it);
 		if (!playing) continue;
 		if (playing->m_audioEventRTS && playing->m_audioEventRTS.Peek() == lowestPriorityEvent) {
+			// Tiberium Project @feature (the test, 17.22) the voice taken, logged as at a limit (playAudioEvent)
+			if (TiberiumTest::logsSounds())
+				TiberiumTest::log("frame %u: audio: %s takes the voice of %s", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+					event->getEventName().str(), lowestPriorityEvent->getEventName().str());
 			releasePlayingAudio(playing);
 			m_playingSounds.erase(it);
 			return TRUE;
@@ -1464,6 +1491,36 @@ void MiniAudioManager::processPlayingList(void)
 		}
 
 		++it;
+	}
+
+	// Tiberium Project @feature (17.22, the test) the voices in use, the most in each second of the game, with the sound log on
+	if (TiberiumTest::logsSounds() && TheGameLogic != NULL) {
+		static UnsignedInt s_second = 0, s_most3D = 0, s_most2D = 0, s_mostStreams = 0, s_mostFading = 0;
+		UnsignedInt n3D = 0, n2D = 0, nStreams = 0;
+		for (auto c = m_playingSounds.begin(); c != m_playingSounds.end(); ++c) {
+			if (*c == NULL)
+				continue;
+			if ((*c)->m_type == PAT_3DSample)
+				++n3D;
+			else if ((*c)->m_type == PAT_Sample)
+				++n2D;
+			else if ((*c)->m_type == PAT_Stream)
+				++nStreams;
+		}
+		s_most3D = max(s_most3D, n3D);
+		s_most2D = max(s_most2D, n2D);
+		s_mostStreams = max(s_mostStreams, nStreams);
+		s_mostFading = max(s_mostFading, (UnsignedInt)m_fadingAudio.size());
+		const UnsignedInt second = TheGameLogic->getFrame() / LOGICFRAMES_PER_SECOND;
+		if (second != s_second) {
+			TiberiumTest::log("audio: second %u: most voices in use 3D %u of %d, 2D %u of %d, streams %u, fading %u", s_second, s_most3D,
+				getAudioSettings()->m_sampleCount3D, s_most2D, getAudioSettings()->m_sampleCount2D, s_mostStreams, s_mostFading);
+			s_second = second;
+			s_most3D = n3D;
+			s_most2D = n2D;
+			s_mostStreams = nStreams;
+			s_mostFading = (UnsignedInt)m_fadingAudio.size();
+		}
 	}
 
 	if (m_volumeHasChanged) {

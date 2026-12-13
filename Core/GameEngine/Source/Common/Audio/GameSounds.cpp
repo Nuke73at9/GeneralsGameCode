@@ -54,6 +54,8 @@
 #include "Common/PlayerList.h"
 
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/GameLogic.h"
+#include "Common/TiberiumTest.h"	// Tiberium Project (17.22, the test: why a sound went unplayed)
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -154,6 +156,16 @@ AsciiString SoundManager::getFilenameForPlayFromAudioEvent( const AudioEventRTS 
 }
 
 //-------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (17.22, the test) a sound left unplayed and why, with the test's sound log on
+static Bool culled( const AudioEventRTS *event, const char *why )
+{
+	if (TiberiumTest::logsSounds())
+		TiberiumTest::log("frame %u: audio: %s culled (%s)", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u,
+			event->getEventName().str(), why);
+	return false;
+}
+
+//-------------------------------------------------------------------------------------------------
 Bool SoundManager::canPlayNow( AudioEventRTS *event )
 {
 	Bool retVal = false;
@@ -180,7 +192,7 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 #ifdef INTENSIVE_AUDIO_DEBUG
 				DEBUG_LOG(("- culled due to distance (%.2f).", distance.length()));
 #endif
-				return false;
+				return culled(event, "out of range");
 			}
 
 			const Int localPlayerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();
@@ -191,7 +203,7 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 #ifdef INTENSIVE_AUDIO_DEBUG
 				DEBUG_LOG(("- culled due to shroud."));
 #endif
-				return false;
+				return culled(event, "shrouded");
 			}
 		}
 	}
@@ -208,7 +220,7 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 #ifdef INTENSIVE_AUDIO_DEBUG
 		DEBUG_LOG(("- culled due to voice."));
 #endif
-			return false;
+			return culled(event, "its unit speaks");
 		}
 	}
 
@@ -217,7 +229,7 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 #ifdef INTENSIVE_AUDIO_DEBUG
 		DEBUG_LOG(("- culled due to limit." ));
 #endif
-		return false;
+		return culled(event, "limit");
 	}
 	else if( isInterrupting( event ) )
 	{
@@ -261,13 +273,13 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 #ifdef INTENSIVE_AUDIO_DEBUG
 			DEBUG_LOG(("- culled due to no channels available and non-interrupting." ));
 #endif
-			return false;
+			return culled(event, "no voice, none of its own to cut");
 		}
 	}
 #ifdef INTENSIVE_AUDIO_DEBUG
 	DEBUG_LOG(("culled due to unavailable channels"));
 #endif
-	return false;
+	return culled(event, event->isPositionalAudio() ? "no 3D voice" : "no 2D voice");
 }
 
 //-------------------------------------------------------------------------------------------------

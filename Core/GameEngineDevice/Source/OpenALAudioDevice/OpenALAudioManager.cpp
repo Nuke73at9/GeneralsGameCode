@@ -47,6 +47,7 @@
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/AudioRequest.h"
 #include "Common/AudioRandomValue.h"	// Tiberium Project (17.19) a voice's time not to be cut
+#include "Common/TiberiumTest.h"	// Tiberium Project (17.22, the test: the voices in use)
 #include "Common/AudioSettings.h"
 #include "Common/AsciiString.h"
 #include "Common/AudioEventInfo.h"
@@ -897,6 +898,10 @@ void OpenALAudioManager::playAudioEvent(AudioRequest* req)
 
 					if (playing->m_audioEventRTS && playing->m_audioEventRTS->getPlayingHandle() == handleToKill)
 					{
+						// Tiberium Project @feature (the test, 17.22) the voice taken, logged (MiniAudio the same)
+						if (TiberiumTest::logsSounds())
+							TiberiumTest::log("frame %u: audio: %s takes the voice of %s", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+								event->getEventName().str(), playing->m_audioEventRTS->getEventName().str());
 						//Release this 3D sound channel immediately because we are going to play another sound in it's place.
 						releasePlayingAudio(playing);
 						m_playing3DSounds.erase(it);
@@ -906,15 +911,20 @@ void OpenALAudioManager::playAudioEvent(AudioRequest* req)
 				}
 			}
 
-			ALuint source;
-			if (!handleToKill || foundSoundToReplace)
+			// Tiberium Project @bugfix (17.22) a voice found as Miles finds it: none free (the audio settings' SampleCount3D),
+			// the sound of lowest priority below this one's gives way, and with none it goes unplayed. A source of its own for
+			// each sound let a sound that interrupts, and each of several asked for in one frame, play past the count (MiniAudio
+			// the same)
+			ALuint source = 0;
+			if ((!handleToKill || foundSoundToReplace)
+				&& (getNumAvailable3DSamples() > 0 || (killLowestPrioritySoundImmediately(event) && getNumAvailable3DSamples() > 0)))
 			{
 				alGenSources(1, &source);
-
 			}
-			else
+			else if (TiberiumTest::logsSounds())
 			{
-				source = 0;
+				TiberiumTest::log("frame %u: audio: %s culled (%s)", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+					event->getEventName().str(), !handleToKill || foundSoundToReplace ? "no 3D voice to take" : "the sound it was to replace has gone");
 			}
 			// Push it onto the list of playing things
 			audio->m_audioEventRTS = req->m_pendingEvent;
@@ -957,6 +967,10 @@ void OpenALAudioManager::playAudioEvent(AudioRequest* req)
 
 					if (playing->m_audioEventRTS && playing->m_audioEventRTS->getPlayingHandle() == handleToKill)
 					{
+						// Tiberium Project @feature (the test, 17.22) the voice taken, logged (MiniAudio the same)
+						if (TiberiumTest::logsSounds())
+							TiberiumTest::log("frame %u: audio: %s takes the voice of %s", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+								event->getEventName().str(), playing->m_audioEventRTS->getEventName().str());
 						//Release this 2D sound channel immediately because we are going to play another sound in it's place.
 						releasePlayingAudio(playing);
 						m_playingSounds.erase(it);
@@ -966,14 +980,17 @@ void OpenALAudioManager::playAudioEvent(AudioRequest* req)
 				}
 			}
 
-			ALuint source;
-			if (!handleToKill || foundSoundToReplace)
+			// Tiberium Project @bugfix (17.22) a voice found as Miles finds it, as for a 3D sound (SampleCount2D)
+			ALuint source = 0;
+			if ((!handleToKill || foundSoundToReplace)
+				&& (getNumAvailable2DSamples() > 0 || (killLowestPrioritySoundImmediately(event) && getNumAvailable2DSamples() > 0)))
 			{
 				alGenSources(1, &source);
 			}
-			else
+			else if (TiberiumTest::logsSounds())
 			{
-				source = 0;
+				TiberiumTest::log("frame %u: audio: %s culled (%s)", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+					event->getEventName().str(), !handleToKill || foundSoundToReplace ? "no 2D voice to take" : "the sound it was to replace has gone");
 			}
 
 			// Push it onto the list of playing things
@@ -2247,10 +2264,10 @@ Bool OpenALAudioManager::isPlayingLowerPriority(AudioEventRTS* event) const
 		for (it = m_playingSounds.begin(); it != m_playingSounds.end(); ++it) {
 			if (!(*it)->m_audioEventRTS) continue; // GeneralsX @bugfix BenderAI 11/03/2026
 			const AudioEventInfo* info = (*it)->m_audioEventRTS->getAudioEventInfo();
-			if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
-				event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+			// Tiberium Project @bugfix (17.22) only asks, as Miles does: the sound of lowest priority gives way as the new one
+			// starts (playAudioEvent), not the first lower one found here, which may have ended by then (MiniAudio the same)
+			if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority))	// (17.17 by rank)
 				return true;
-			}
 		}
 	}
 	else {
@@ -2258,10 +2275,8 @@ Bool OpenALAudioManager::isPlayingLowerPriority(AudioEventRTS* event) const
 		for (it = m_playing3DSounds.begin(); it != m_playing3DSounds.end(); ++it) {
 			if (!(*it)->m_audioEventRTS) continue; // GeneralsX @bugfix BenderAI 11/03/2026
 			const AudioEventInfo* info = (*it)->m_audioEventRTS->getAudioEventInfo();
-			if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority)) {	// (17.17 by rank)
-				event->setHandleToKill((*it)->m_audioEventRTS->getPlayingHandle());
+			if (info && audioPriorityRank(info->m_priority) < audioPriorityRank(priority))	// (17.17 by rank, 17.22 only asks)
 				return true;
-			}
 		}
 	}
 
@@ -2291,6 +2306,10 @@ Bool OpenALAudioManager::killLowestPrioritySoundImmediately(AudioEventRTS* event
 
 				if (playing->m_audioEventRTS && playing->m_audioEventRTS.Peek() == lowestPriorityEvent)
 				{
+					// Tiberium Project @feature (the test, 17.22) the voice taken, logged (MiniAudio the same)
+					if (TiberiumTest::logsSounds())
+						TiberiumTest::log("frame %u: audio: %s takes the voice of %s", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+							event->getEventName().str(), lowestPriorityEvent->getEventName().str());
 					//Release this 3D sound channel immediately because we are going to play another sound in it's place.
 					releasePlayingAudio(playing);
 					m_playing3DSounds.erase(it);
@@ -2310,9 +2329,13 @@ Bool OpenALAudioManager::killLowestPrioritySoundImmediately(AudioEventRTS* event
 
 				if (playing->m_audioEventRTS && playing->m_audioEventRTS.Peek() == lowestPriorityEvent)
 				{
-					//Release this 3D sound channel immediately because we are going to play another sound in it's place.
+					if (TiberiumTest::logsSounds())
+						TiberiumTest::log("frame %u: audio: %s takes the voice of %s", TheGameLogic != NULL ? TheGameLogic->getFrame() : 0u,
+							event->getEventName().str(), lowestPriorityEvent->getEventName().str());
+					// Tiberium Project @bugfix (17.22) taken from the 2D list it was found in (it was erased from the 3D one, unused
+					// until a sound took the voice of one of lower priority as it started)
 					releasePlayingAudio(playing);
-					m_playing3DSounds.erase(it);
+					m_playingSounds.erase(it);
 					return TRUE;
 				}
 			}
@@ -2690,6 +2713,28 @@ void OpenALAudioManager::processPlayingList(void)
 		else
 		{
 			++it;
+		}
+	}
+
+	// Tiberium Project @feature (17.22, the test; MiniAudio the same) the voices in use, the most in each second of the game, with
+	// the sound log on
+	if (TiberiumTest::logsSounds() && TheGameLogic != nullptr) {
+		static UnsignedInt s_second = 0, s_most3D = 0, s_most2D = 0, s_mostStreams = 0, s_mostFading = 0;
+		const UnsignedInt n3D = (UnsignedInt)m_playing3DSounds.size(), n2D = (UnsignedInt)m_playingSounds.size();
+		const UnsignedInt nStreams = (UnsignedInt)m_playingStreams.size(), nFading = (UnsignedInt)m_fadingAudio.size();
+		s_most3D = max(s_most3D, n3D);
+		s_most2D = max(s_most2D, n2D);
+		s_mostStreams = max(s_mostStreams, nStreams);
+		s_mostFading = max(s_mostFading, nFading);
+		const UnsignedInt second = TheGameLogic->getFrame() / LOGICFRAMES_PER_SECOND;
+		if (second != s_second) {
+			TiberiumTest::log("audio: second %u: most voices in use 3D %u of %d, 2D %u of %d, streams %u, fading %u", s_second, s_most3D,
+				getAudioSettings()->m_sampleCount3D, s_most2D, getAudioSettings()->m_sampleCount2D, s_mostStreams, s_mostFading);
+			s_second = second;
+			s_most3D = n3D;
+			s_most2D = n2D;
+			s_mostStreams = nStreams;
+			s_mostFading = nFading;
 		}
 	}
 
