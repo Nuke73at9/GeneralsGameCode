@@ -4477,6 +4477,26 @@ void TiberiumTest::update()
 			log( "frame %d: ui: queue order %s%s%s", (int)s_frame, step.arg.c_str(), producer != nullptr ? " at " : ": no producer can make it now",
 				producer != nullptr ? producer->getTemplate()->getName().str() : "" );
 		}
+		else if ( step.action == "powerready" && TheGameLogic != nullptr )
+		{
+			// Tiberium Project @feature (the test, 07.37) "powerready=k": the k-th spawned object's powers, each with the frame it
+			// is ready at (when a power's recharge began: at its order, or as its ability started)
+			const Int index = atoi( step.arg.c_str() );
+			Object *obj = index >= 0 && index < (Int)s_spawned.size() ? TheGameLogic->findObjectByID( s_spawned[ index ] ) : nullptr;
+			std::string text;
+			for ( BehaviorModule **m = obj != nullptr ? obj->getBehaviorModules() : nullptr; m != nullptr && *m != nullptr; ++m )
+			{
+				SpecialPowerModuleInterface *sp = ( *m )->getSpecialPower();
+				if ( sp == nullptr || sp->getSpecialPowerTemplate() == nullptr )
+					continue;
+				char part[160];
+				snprintf( part, sizeof( part ), " %s ready at %u%s;", sp->getSpecialPowerTemplate()->getName().str(),
+					(unsigned)sp->getReadyFrame(), sp->isReady() ? " (ready)" : "" );
+				text += part;
+			}
+			log( "frame %d: ui: powers of object %d (logic frame %u):%s", (int)s_frame, (int)index, (unsigned)TheGameLogic->getFrame(),
+				obj == nullptr ? " no such object" : text.c_str() );
+		}
 		else if ( step.action == "attackorder" && TheGameLogic != nullptr && TheMessageStream != nullptr )
 		{
 			// Tiberium Project @feature (the test, 15.12) "attackorder=k": the selection sent to attack the k-th spawned object,

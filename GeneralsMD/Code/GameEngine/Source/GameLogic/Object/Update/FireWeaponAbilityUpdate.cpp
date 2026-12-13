@@ -200,6 +200,7 @@ FireWeaponAbilityUpdate::FireWeaponAbilityUpdate( Thing *thing, const ModuleData
 	m_leapLook = 0;
 	m_leapNoAttack = FALSE;
 	m_resumeVictimID = INVALID_ID;	// Tiberium Project
+	m_triggerPending = FALSE;		// Tiberium Project (07.37)
 	// (Tiberium Project: with ApproachVictimKindOf it looks now and then whether the unit's attack wants it)
 	setWakeFrame( getObject(), getFireWeaponAbilityUpdateModuleData()->m_approachKindOf.any() ? UPDATE_SLEEP( APPROACH_LOOK_FRAMES ) : UPDATE_SLEEP_FOREVER );
 }
@@ -256,6 +257,10 @@ Bool FireWeaponAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPower
 	m_moveIssued = FALSE;
 	m_leapSegments = 0;
 	m_leapSegment = 0;
+	// Tiberium Project @feature (07.37) a power marked to start with its ability (UpdateModuleStartsAttack) recharges from the
+	// ability's start, as SAGE's do: ready while the unit goes to its target, and nothing spent by a use given up on the way
+	SpecialPowerModuleInterface *power = me->getSpecialPowerModule( data->m_specialPowerTemplate );
+	m_triggerPending = power != nullptr && power->updateModuleStartsAttack();
 	// Tiberium Project @feature a beam holds the unit to it from the order on (no other target of its own while it
 	// goes, unpacks and fires)
 	if( !data->m_beamWeaponName.isEmpty() )
@@ -301,6 +306,16 @@ void FireWeaponAbilityUpdate::enterStage( Stage stage )
 	m_stageStartFrame = TheGameLogic->getFrame();
 	me->clearModelConditionFlags( MAKE_MODELCONDITION_MASK2( MODELCONDITION_UNPACKING, MODELCONDITION_PACKING ) );
 	AIUpdateInterface *ai = me->getAI();
+	// Tiberium Project @feature (07.37) the ability begins (past its approach, an aircraft's take-off and its unpacking, where
+	// Zero Hour's SpecialAbilityUpdate starts its power as its preparation does): its power's recharge starts here where the
+	// power waits for it
+	if( m_triggerPending && stage != STAGE_IDLE && stage != STAGE_APPROACH && stage != STAGE_TAKEOFF && stage != STAGE_UNPACK )
+	{
+		m_triggerPending = FALSE;
+		SpecialPowerModuleInterface *power = me->getSpecialPowerModule( data->m_specialPowerTemplate );
+		if( power != nullptr )
+			power->markSpecialPowerTriggered( m_hasTarget ? &m_targetPos : nullptr );
+	}
 	switch( stage )
 	{
 		case STAGE_UNPACK:
@@ -473,6 +488,7 @@ void FireWeaponAbilityUpdate::finish()
 	// Tiberium Project @feature ApproachVictimKindOf: done (down from its leap, or its shots fired), the attack its approach
 	// took over goes on while its target stands; not when it was stopped short, nor died
 	const Bool done = m_stage == STAGE_FIRE || m_stage == STAGE_PACK;
+	m_triggerPending = FALSE;	// Tiberium Project (07.37) given up before it began: its power stays ready
 	m_stage = STAGE_IDLE;
 	m_targetID = INVALID_ID;
 	if( m_resumeVictimID != INVALID_ID )
@@ -1135,10 +1151,11 @@ void FireWeaponAbilityUpdate::crc( Xfer *xfer )
 // 1: Initial version
 // 2: Tiberium Project: the leap
 // 3: Tiberium Project: the attack an approach took over (ApproachVictimKindOf)
+// 4: Tiberium Project (07.37): its power's recharge still to start as the ability begins
 //-------------------------------------------------------------------------------------------------
 void FireWeaponAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 3;
+	XferVersion currentVersion = 4;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -1164,6 +1181,8 @@ void FireWeaponAbilityUpdate::xfer( Xfer *xfer )
 	}
 	if( version >= 3 )
 		xfer->xferObjectID( &m_resumeVictimID );
+	if( version >= 4 )
+		xfer->xferBool( &m_triggerPending );
 }
 
 //-------------------------------------------------------------------------------------------------

@@ -52,6 +52,7 @@ void ModifierAbilityUpdateModuleData::parseUpgradeNames( INI *ini, void * /*inst
 ModifierAbilityUpdate::ModifierAbilityUpdate( Thing *thing, const ModuleData* moduleData ) : SpecialPowerUpdateModule( thing, moduleData )
 {
 	m_approaching = FALSE;
+	m_triggerPending = FALSE;	// Tiberium Project (07.37)
 	m_hasTarget = FALSE;
 	m_targetID = INVALID_ID;
 	m_targetPos.zero();
@@ -93,6 +94,11 @@ Bool ModifierAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTe
 	else
 		m_targetPos = *me->getPosition();
 
+	// Tiberium Project @feature (07.37) a power marked to start with its ability (UpdateModuleStartsAttack) recharges from where
+	// the unit uses it, as SAGE's do: ready while it goes there, and nothing spent by a use given up on the way
+	SpecialPowerModuleInterface *power = me->getSpecialPowerModule( data->m_specialPowerTemplate );
+	m_triggerPending = power != nullptr && power->updateModuleStartsAttack();
+
 	// out of reach: it goes within StartAbilityRange first (update)
 	AIUpdateInterface *ai = me->getAI();
 	if( m_hasTarget && data->m_startAbilityRange > 0.0f && ai != nullptr )
@@ -107,6 +113,7 @@ Bool ModifierAbilityUpdate::initiateIntentToDoSpecialPower( const SpecialPowerTe
 			return TRUE;
 		}
 	}
+	startPower();
 	// Tiberium Project @feature Delay: it acts a while after (Kane's Wrath's unpacking)
 	if( data->m_delayFrames > 0 )
 	{
@@ -207,6 +214,21 @@ Bool ModifierAbilityUpdate::targetSpot( Coord3D *spot ) const
 
 //-------------------------------------------------------------------------------------------------
 /** its modifier on, and the purges, on what it reaches */
+//-------------------------------------------------------------------------------------------------
+//-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (07.37) where its power waits for it (UpdateModuleStartsAttack): its recharge starts as the
+	* unit uses it */
+//-------------------------------------------------------------------------------------------------
+void ModifierAbilityUpdate::startPower()
+{
+	if( !m_triggerPending )
+		return;
+	m_triggerPending = FALSE;
+	SpecialPowerModuleInterface *power = getObject()->getSpecialPowerModule( getModifierAbilityUpdateModuleData()->m_specialPowerTemplate );
+	if( power != nullptr )
+		power->markSpecialPowerTriggered( m_hasTarget ? &m_targetPos : nullptr );
+}
+
 //-------------------------------------------------------------------------------------------------
 void ModifierAbilityUpdate::act()
 {
@@ -348,6 +370,7 @@ UpdateSleepTime ModifierAbilityUpdate::update()
 	if( ai == nullptr || me->isEffectivelyDead() || ai->getLastCommandSource() != CMD_FROM_AI || !targetSpot( &spot ) )
 	{
 		m_approaching = FALSE;
+		m_triggerPending = FALSE;	// Tiberium Project (07.37) given up on the way: its power stays ready
 		return nextWake();
 	}
 	const Coord3D *pos = me->getPosition();
@@ -355,6 +378,14 @@ UpdateSleepTime ModifierAbilityUpdate::update()
 	if( dx * dx + dy * dy <= sqr( data->m_startAbilityRange ) )
 	{
 		ai->aiIdle( CMD_FROM_AI );
+		startPower();
+		// Tiberium Project @bugfix a Delay holds the use there too, as where it is ordered within reach (it acted at once)
+		if( data->m_delayFrames > 0 )
+		{
+			m_approaching = FALSE;
+			m_actFrame = now + data->m_delayFrames;
+			return nextWake();
+		}
 		act();
 		return nextWake();
 	}
@@ -366,6 +397,7 @@ UpdateSleepTime ModifierAbilityUpdate::update()
 		else
 		{
 			m_approaching = FALSE;
+			m_triggerPending = FALSE;	// Tiberium Project (07.37)
 			return nextWake();
 		}
 	}
@@ -383,10 +415,11 @@ void ModifierAbilityUpdate::crc( Xfer *xfer )
 // Version Info:
 // 1: Initial version
 // 2: Tiberium Project: a delayed use, the shroud it has lifted
+// 3: Tiberium Project (07.37): its power's recharge still to start as it gets there
 //-------------------------------------------------------------------------------------------------
 void ModifierAbilityUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;
+	XferVersion currentVersion = 3;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 
@@ -409,6 +442,8 @@ void ModifierAbilityUpdate::xfer( Xfer *xfer )
 		for( UnsignedShort i = 0; i < count; ++i )
 			xfer->xferCoord3D( &m_reveals[i] );
 	}
+	if( version >= 3 )
+		xfer->xferBool( &m_triggerPending );
 }
 
 //-------------------------------------------------------------------------------------------------

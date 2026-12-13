@@ -347,5 +347,6 @@ private:
 	Int m_leapLook;
 	Bool m_leapNoAttack;	///< it set NO_ATTACK for the flight (so clears it on landing)
 	ObjectID m_resumeVictimID;	///< Tiberium Project: what the unit attacked when the approach took it (its attack goes on after)
+	Bool m_triggerPending;		///< Tiberium Project (07.37): the power's recharge to start as the ability begins (UpdateModuleStartsAttack)
 
 };

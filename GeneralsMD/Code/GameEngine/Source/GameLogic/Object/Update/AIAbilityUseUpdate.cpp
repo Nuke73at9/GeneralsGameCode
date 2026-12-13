@@ -41,6 +41,7 @@
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/DozerAIUpdate.h"
 #include "GameLogic/Module/FireWeaponAbilityUpdate.h"
+#include "GameLogic/Module/ModifierAbilityUpdate.h"	// Tiberium Project (07.37)
 #include "GameLogic/Module/RadarHackSpecialPower.h"
 #include "GameLogic/Module/ReloadAmmoSpecialPower.h"
 #include "GameLogic/Module/SpecialPowerModule.h"
@@ -870,6 +871,19 @@ AIAbilityUseUpdate::~AIAbilityUseUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
+/** Tiberium Project @feature (07.37) whether the unit's ability for the power is under way (on its way to its target, or
+	* using it): the two abilities that start their power themselves where it waits for them */
+//-------------------------------------------------------------------------------------------------
+static Bool abilityUnderWay( Object *me, const SpecialPowerTemplate *power )
+{
+	const FireWeaponAbilityUpdate *fire = FireWeaponAbilityUpdate::findFor( me, power );
+	if( fire != nullptr && fire->isActive() )
+		return TRUE;
+	const ModifierAbilityUpdate *modifier = ModifierAbilityUpdate::findFor( me, power );
+	return modifier != nullptr && modifier->isActive();
+}
+
+//-------------------------------------------------------------------------------------------------
 UpdateSleepTime AIAbilityUseUpdate::update()
 {
 	const AIAbilityUseUpdateModuleData *data = getAIAbilityUseUpdateModuleData();
@@ -1003,6 +1017,10 @@ UpdateSleepTime AIAbilityUseUpdate::update()
 			}
 		}
 		if( module == nullptr || !module->isReady() )
+			continue;
+		// Tiberium Project @feature (07.37) a power that waits for its ability to start it (UpdateModuleStartsAttack) stays ready
+		// while the unit goes to its target: not ordered again while the unit's ability for it is under way
+		if( module->updateModuleStartsAttack() && abilityUnderWay( me, power.power ) )
 			continue;
 		// Tiberium Project @feature not before its charge is at MinCharge percent (SAGE's UseWhenChargeIsAtLeast)
 		if( power.minCharge > 0 )

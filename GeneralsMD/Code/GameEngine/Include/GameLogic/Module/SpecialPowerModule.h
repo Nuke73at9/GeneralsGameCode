@@ -74,6 +74,9 @@ public:
 
 	// Tiberium Project @feature its recharge under way ends (C&C4's Voice of Kane)
 	virtual void refreshRecharge() { }
+	// Tiberium Project @feature (07.37) its recharge starts as its update module starts the ability, not at the order
+	// (UpdateModuleStartsAttack): a module that goes to its target first triggers it there (markSpecialPowerTriggered)
+	virtual Bool updateModuleStartsAttack() const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------
@@ -113,6 +116,7 @@ public:
 	virtual SpecialPowerModuleInterface* getSpecialPower() override { return this; }
 
 	virtual Bool isModuleForPower( const SpecialPowerTemplate *specialPowerTemplate ) const override;	///< is this module for the specified special power
+	virtual Bool updateModuleStartsAttack() const override { return getSpecialPowerModuleData()->m_updateModuleStartsAttack; }	///< Tiberium Project (07.37)
 	virtual Bool isReady() const override; 						///< is this special power available now
 //  This is the althernate way to one-at-a-time BlackLotus' specials; we'll keep it commented her until Dustin decides, or until 12/10/02
 //	Bool isBusy() const { return FALSE; }

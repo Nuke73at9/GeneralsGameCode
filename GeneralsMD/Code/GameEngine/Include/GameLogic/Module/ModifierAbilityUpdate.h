@@ -208,12 +208,14 @@ public:
 private:
 
 	void act();
+	void startPower();	///< Tiberium Project (07.37) its power's recharge started, where it waits for the ability
 	Bool targetSpot( Coord3D *spot ) const;	///< where it acts; FALSE when its target is gone
 	Bool reaches( const Object *other ) const;	///< Tiberium Project: an object it takes in (Affects, SamePlayerOnly, KindOf)
 	void lowerReveals();	///< Tiberium Project: the shroud it lifted falls again
 	UpdateSleepTime nextWake() const;
 
 	Bool m_approaching;			///< on its way to within StartAbilityRange of its target
+	Bool m_triggerPending;		///< Tiberium Project (07.37): the power's recharge to start as it gets there (UpdateModuleStartsAttack)
 	Bool m_hasTarget;				///< an object or a spot was given (not itself)
 	ObjectID m_targetID;		///< the object given
 	Coord3D m_targetPos;		///< the spot given
