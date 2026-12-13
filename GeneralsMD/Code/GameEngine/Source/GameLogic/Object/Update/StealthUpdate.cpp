@@ -143,7 +143,13 @@ StealthUpdate::StealthUpdate( Thing *thing, const ModuleData* moduleData ) : Upd
 
 	m_detectionExpiresFrame = 0;
 	m_pulsePhaseRate		= 0.2f;
-	m_pulsePhase				= GameClientRandomValueReal(0, PI);
+	// Tiberium Project @tweak (15.12) with full saves (TiberiumGameData ExactSaves) the pulse starts at a phase from the
+	// object's id, not from the client's random numbers: the phase is saved with the object, and a loaded game's client
+	// draws its numbers otherwise (its animations start again), so its new stealth units saved other phases
+	if( TheGlobalData != nullptr && TheGlobalData->m_exactSaves )
+		m_pulsePhase = (Real)( ( (UnsignedInt)getObject()->getID() * 2654435761u ) >> 22 ) * ( PI / 1024.0f );
+	else
+		m_pulsePhase = GameClientRandomValueReal(0, PI);
 
 	m_disguiseAsPlayerIndex			= -1;
 	m_disguiseAsTemplate			  = nullptr;

@@ -1309,6 +1309,7 @@ void TeamPrototype::xfer( Xfer *xfer )
 		//
 
 		// read each block
+		std::vector< Team * > loaded;	// Tiberium Project @bugfix (15.12)
 		for( UnsignedShort i = 0; i < teamInstanceCount; ++i )
 		{
 
@@ -1335,7 +1336,19 @@ void TeamPrototype::xfer( Xfer *xfer )
 
 			// xfer team data
 			xfer->xferSnapshot( teamInstance );
+			loaded.push_back( teamInstance );
 
+		}
+
+		// Tiberium Project @bugfix (15.12) the teams in their saved order: a team the load makes is put first, so two or more
+		// it made came in the other order (the game has its newest first), and what goes through them in order (finding a
+		// prototype's team, its scripts) went otherwise in a loaded game
+		for( size_t i = loaded.size(); i-- > 0; )
+		{
+			if( loaded[i]->getPrototype() != this || !isInList_TeamInstanceList( loaded[i] ) )
+				continue;
+			removeFrom_TeamInstanceList( loaded[i] );
+			prependTo_TeamInstanceList( loaded[i] );
 		}
 
 	}
