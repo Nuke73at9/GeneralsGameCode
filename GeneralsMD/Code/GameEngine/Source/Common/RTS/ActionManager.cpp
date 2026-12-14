@@ -49,6 +49,7 @@
 
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
+#include "GameLogic/Module/AssembleStructureTrackerUpdate.h"	// Tiberium Project (07.42)
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/CollideModule.h"
@@ -474,6 +475,10 @@ Bool ActionManager::canResumeConstructionOf( const Object *obj,
 
 	// if the objectBeingConstructed is not actually under construction we can't resume that!
 	if( !objectBeingConstructed->getStatusBits().test( OBJECT_STATUS_UNDER_CONSTRUCTION ) )
+		return FALSE;
+
+	// Tiberium Project @feature (07.42) nor one that assembles itself (AssembleStructureTrackerUpdate, C&C4's outposts)
+	if( AssembleStructureTrackerUpdate::findAssembling( objectBeingConstructed ) != nullptr )
 		return FALSE;
 
 	// dead things can do nothing

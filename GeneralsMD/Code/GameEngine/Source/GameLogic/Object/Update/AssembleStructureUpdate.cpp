@@ -23,6 +23,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "GameLogic/Module/AssembleStructureUpdate.h"
+#include "GameLogic/Module/AssembleStructureTrackerUpdate.h"	// Tiberium Project (07.42)
 
 #include "Common/BuildAssistant.h"
 #include "Common/Money.h"
@@ -127,6 +128,14 @@ void AssembleStructureUpdate::place()
 	TheAI->pathfinder()->addObjectToPathfindMap( obj );
 	player->onStructureCreated( me, obj );
 	obj->setConstructionPercent( 0.0f );
+	// Tiberium Project @feature (07.42) a structure that assembles itself (AssembleStructureTrackerUpdate, C&C4's
+	// outposts: their builder's NewObjectAssemblyTime 0 s) is placed and left to it; the builder is free at once
+	if( AssembleStructureTrackerUpdate::findAssembling( obj ) != nullptr )
+	{
+		if( me->getAI() != nullptr )
+			me->getAI()->aiIdle( CMD_FROM_AI );
+		return;
+	}
 	BodyModuleInterface *body = obj->getBodyModule();
 	if( body != nullptr )
 		body->internalChangeHealth( -body->getHealth() + 1.0f );
@@ -207,15 +216,27 @@ UpdateSleepTime AssembleStructureUpdate::update()
 		return UPDATE_SLEEP_NONE;
 
 	// done (as a dozer's building is)
+	completeStructure( me, obj );
+	stop();
+	return UPDATE_SLEEP_FOREVER;
+}
+
+//-------------------------------------------------------------------------------------------------
+/** the structure whole, as a dozer's building is when it is done (its builder, if any, as the one who built it);
+	* (Tiberium Project, 07.42: also a structure that assembles itself, AssembleStructureTrackerUpdate) */
+//-------------------------------------------------------------------------------------------------
+void AssembleStructureUpdate::completeStructure( Object *builder, Object *obj )
+{
 	obj->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_UNDER_CONSTRUCTION ) );
 	obj->clearModelConditionFlags( MAKE_MODELCONDITION_MASK3( MODELCONDITION_AWAITING_CONSTRUCTION, MODELCONDITION_PARTIALLY_CONSTRUCTED, MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED ) );
 	obj->setConstructionPercent( CONSTRUCTION_COMPLETE );
+	BodyModuleInterface *body = obj->getBodyModule();
 	if( body != nullptr )
 		body->evaluateVisualCondition();
 	Player *player = obj->getControllingPlayer();
 	if( player != nullptr )
 	{
-		player->onStructureConstructionComplete( me, obj, FALSE );
+		player->onStructureConstructionComplete( builder, obj, FALSE );
 		// Tiberium Project @feature (14.03) the announcer's "construction complete" (C&C4's BuildingConstructionComplete)
 		if( obj->isLocallyViewed() )
 			TheEva->setShouldPlay( EVA_BuildingConstructionComplete );
@@ -228,8 +249,6 @@ UpdateSleepTime AssembleStructureUpdate::update()
 	}
 	obj->handlePartitionCellMaintenance();
 	obj->updateUpgradeModules();
-	stop();
-	return UPDATE_SLEEP_FOREVER;
 }
 
 //-------------------------------------------------------------------------------------------------

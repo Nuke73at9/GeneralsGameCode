@@ -22,6 +22,8 @@
 // the spot, pays the structure's cost, and builds it over its build time as a dozer would (the
 // structure rising, its health with it), standing by it; another order calls the building off (the
 // structure stays as far as it got, for a dozer to finish).
+// (Tiberium Project, 07.42: a structure that assembles itself, AssembleStructureTrackerUpdate, is placed and
+// left to it, the unit free at once: C&C4's NewObjectAssemblyTime 0 s.)
 //
 //   Behavior = SpecialAbility ModuleTag_OutpostPower
 //     SpecialPowerTemplate = C4SP_SpecialPower_GDIBuildStructureA
@@ -98,6 +100,9 @@ public:
 	virtual Bool isPowerCurrentlyInUse( const CommandButton *command = nullptr ) const override { return m_stage != STAGE_NONE; }
 
 	virtual UpdateSleepTime update() override;
+
+	/// Tiberium Project (07.42) the structure whole, as a dozer's building is when done (builder: who built it, if any)
+	static void completeStructure( Object *builder, Object *obj );
 
 private:
 

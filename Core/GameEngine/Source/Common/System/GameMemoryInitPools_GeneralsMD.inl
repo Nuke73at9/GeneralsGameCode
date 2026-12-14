@@ -214,6 +214,7 @@ static PoolSizeRec PoolSizes[] =
 	{ "SquadMemberUpdate", 1024, 256 },
 	{ "OrderAbilityUpdate", 128, 32 },
 	{ "AssembleStructureUpdate", 128, 32 },
+	{ "AssembleStructureTrackerUpdate", 64, 32 },	// Tiberium Project (07.42)
 	{ "AIAbilityUseUpdate", 512, 128 },
 	{ "ReloadAmmoSpecialPower", 256, 64 },
 	{ "BattlePlanUpdate", 32, 32 },

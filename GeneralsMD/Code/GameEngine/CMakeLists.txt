@@ -428,6 +428,7 @@ set(GAMEENGINE_SRC
     Include/GameLogic/Module/SquadMemberUpdate.h
     Include/GameLogic/Module/StrafeAreaUpdate.h
     Include/GameLogic/Module/OrderAbilityUpdate.h
+    Include/GameLogic/Module/AssembleStructureTrackerUpdate.h
     Include/GameLogic/Module/AssembleStructureUpdate.h
     Include/GameClient/Module/ConditionSoundClientUpdate.h
     Include/GameClient/Module/LargeGroupAudioClientUpdate.h
@@ -1144,6 +1145,7 @@ set(GAMEENGINE_SRC
     Source/GameLogic/Object/Update/SquadMemberUpdate.cpp
     Source/GameLogic/Object/Update/StrafeAreaUpdate.cpp
     Source/GameLogic/Object/Update/OrderAbilityUpdate.cpp
+    Source/GameLogic/Object/Update/AssembleStructureTrackerUpdate.cpp
     Source/GameLogic/Object/Update/AssembleStructureUpdate.cpp
     Source/GameClient/Drawable/Update/ConditionSoundClientUpdate.cpp
     Source/GameClient/Drawable/Update/LargeGroupAudioClientUpdate.cpp

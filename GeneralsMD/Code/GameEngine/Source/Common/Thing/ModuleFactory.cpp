@@ -172,6 +172,7 @@
 #include "GameLogic/Module/SquadMemberUpdate.h"	// Tiberium Project
 #include "GameLogic/Module/OrderAbilityUpdate.h"	// Tiberium Project
 #include "GameLogic/Module/AssembleStructureUpdate.h"	// Tiberium Project
+#include "GameLogic/Module/AssembleStructureTrackerUpdate.h"	// Tiberium Project (07.42)
 #include "GameLogic/Module/AIAbilityUseUpdate.h"	// Tiberium Project
 #include "GameLogic/Module/FireWeaponAbilityUpdate.h"
 #include "GameLogic/Module/ToggleAbilityUpdate.h"
@@ -477,6 +478,7 @@ void ModuleFactory::init()
 	addModule( SquadMemberUpdate );	// Tiberium Project
 	addModule( OrderAbilityUpdate );	// Tiberium Project
 	addModule( AssembleStructureUpdate );	// Tiberium Project
+	addModule( AssembleStructureTrackerUpdate );	// Tiberium Project (07.42)
 	addModule( AIAbilityUseUpdate );	// Tiberium Project
 	addModule( FireWeaponAbilityUpdate );
 	addModule( ToggleAbilityUpdate );
