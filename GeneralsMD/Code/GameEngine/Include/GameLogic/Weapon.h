@@ -578,6 +578,7 @@ public:
 	WeaponReloadType getReloadType() const { return m_reloadType; }
 	WeaponPrefireType getPrefireType() const { return m_prefireType; }
 	WeaponReAcquireDetailType getReAcquireDetailType() const { return m_reAcquireDetailType; }	///< Tiberium Project (07.39)
+	Bool getFinishAttackOnceStarted() const { return m_finishAttackOnceStarted; }	///< Tiberium Project (07.40)
 	Bool getAutoReloadsClip() const { return m_reloadType == AUTO_RELOAD; }
 	Int getClipSize() const { return m_clipSize; }
 	Int getContinuousFireOneShotsNeeded() const { return m_continuousFireOneShotsNeeded; }
@@ -797,6 +798,7 @@ private:
 	WeaponReloadType m_reloadType;					///< does the weapon auto-reload a clip when empty?
 	WeaponPrefireType m_prefireType;				///< The way this weapon handles its prefire delay
 	WeaponReAcquireDetailType m_reAcquireDetailType;	///< Tiberium Project (07.39) when it picks a new point on its target
+	Bool m_finishAttackOnceStarted;					///< Tiberium Project (07.40) an attack begun goes on to its shot though its victim dies (SAGE's)
 	UnsignedInt m_historicBonusTime;				///< if 'count' instances of this weapon do damage within 'time' and 'radius' from each other, fire the historic bonus weapon
 	Real m_historicBonusRadius;							///< see above
 	Int m_historicBonusCount;								///< see above

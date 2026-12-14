@@ -85,7 +85,9 @@ TurretStateMachine::TurretStateMachine( TurretAI* tai, Object *obj, AsciiString 
 {
 	static const StateConditionInfo fireConditions[] =
 	{
-		StateConditionInfo(outOfWeaponRangeObject, TURRETAI_AIM, nullptr),
+		// Tiberium Project @feature (07.40) not while the fire state finishes the attack its weapon began on a victim
+		// dead or gone (FinishAttackOnceStarted), as the attack's own fire state
+		StateConditionInfo(fireOutOfWeaponRangeObject, TURRETAI_AIM, nullptr),
 		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
 	};
 
@@ -703,6 +705,13 @@ Bool TurretAI::isTryingToAimAtTarget(const Object* victim) const
 	Object* obj;
 	Coord3D pos;
 	return (sid == TURRETAI_AIM && friend_getTurretTarget(obj, pos) == TARGET_OBJECT && obj == victim);
+}
+
+//----------------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (07.40) the turret is in its fire state
+Bool TurretAI::isFiringNow() const
+{
+	return m_turretStateMachine->getCurrentStateID() == TURRETAI_FIRE;
 }
 
 //----------------------------------------------------------------------------------------------------------

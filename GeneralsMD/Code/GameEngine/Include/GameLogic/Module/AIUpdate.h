@@ -488,6 +488,7 @@ public:
 	void recenterTurret(WhichTurretType tur);
 	Bool isTurretEnabled( WhichTurretType tur ) const;
 	Bool isTurretInNaturalPosition(WhichTurretType tur) const;
+	Bool isTurretFiring( WhichTurretType tur ) const;	///< Tiberium Project (07.40) the turret is in its fire state
 
 	// "Planning Mode" -----------------------------------------------------------------------------------
 	Bool queueWaypoint( const Coord3D *pos );				///< add waypoint to end of move list. return true if success, false if queue was full and those the waypoint not added

@@ -313,6 +313,9 @@ public:
 	*/
 	Bool isTryingToAimAtTarget(const Object* victim) const;
 
+	/// Tiberium Project @feature (07.40) the turret is in its fire state (aiming its weapon's last moment or firing)
+	Bool isFiringNow() const;
+
 	UpdateSleepTime updateTurretAI();			///< implement this module's behavior
 
 	virtual void notifyFired() override;

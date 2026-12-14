@@ -744,6 +744,13 @@ Bool AIUpdateInterface::isTurretEnabled( WhichTurretType tur ) const
 }
 
 //=============================================================================
+// Tiberium Project @feature (07.40) the turret is in its fire state
+Bool AIUpdateInterface::isTurretFiring( WhichTurretType tur ) const
+{
+	return tur >= 0 && tur < MAX_TURRETS && m_turretAI[ tur ] != nullptr && m_turretAI[ tur ]->isFiringNow();
+}
+
+//=============================================================================
 Bool AIUpdateInterface::isTurretInNaturalPosition(WhichTurretType tur) const
 {
 	if (m_turretAI[tur])

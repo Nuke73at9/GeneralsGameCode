@@ -111,6 +111,9 @@ enum AIStateType CPP_11(: Int)
 extern Bool outOfWeaponRangeObject( State *thisState, void* userData );
 extern Bool outOfWeaponRangePosition( State *thisState, void* userData );
 extern Bool wantToSquishTarget( State *thisState, void* userData );
+// Tiberium Project @feature (07.40) a fire state's: outOfWeaponRangeObject, but not while the state finishes the attack
+// its weapon began (FinishAttackOnceStarted) on a victim dead or gone; the attack's fire state and a turret's
+extern Bool fireOutOfWeaponRangeObject( State *thisState, void* userData );
 
 //-----------------------------------------------------------------------------------------------------------
 /**
@@ -958,20 +961,26 @@ public:
 	virtual const NotifyWeaponFiredInterface* getWeaponFiredInterface() const override { return m_att; }	///< Tiberium Project
 	AIAttackFireWeaponState( StateMachine *machine, NotifyWeaponFiredInterface* att ) :
 		State( machine, "AIAttackFireWeaponState" ),
-		m_att(att)
+		m_att(att),
+		m_victimPosValid(FALSE)	// Tiberium Project (07.40)
 	{
+		m_victimPos.zero();
 	}
 	virtual Bool isAttack() const override { return TRUE; }
 	virtual StateReturnType update() override;
 	virtual void onExit( StateExitType status ) override;
 	virtual StateReturnType onEnter() override;
 protected:
-	// snapshot interface STUBBED.
+	// snapshot interface (Tiberium Project, 07.40: the victim's last place, a full save's; Zero Hour's had nothing)
 	virtual void crc( Xfer *xfer ) override {};
-	virtual void xfer( Xfer *xfer ) override {XferVersion cv = 1;	XferVersion v = cv; xfer->xferVersion( &v, cv );}
+	virtual void xfer( Xfer *xfer ) override;
 	virtual void loadPostProcess() override {};
 private:
 	NotifyWeaponFiredInterface *const m_att;		// this is NOT owned by us and should not be freed
+	// Tiberium Project @feature (07.40) where the victim last was, for an attack its weapon finishes once begun
+	// (FinishAttackOnceStarted) after the victim is gone
+	Coord3D m_victimPos;
+	Bool m_victimPosValid;
 };
 EMPTY_DTOR(AIAttackFireWeaponState)
 
@@ -1015,6 +1024,7 @@ protected:
 private:
 
 	Bool chooseWeapon();
+	Bool finishesAttackBegun( Bool *byTurret );	///< Tiberium Project (07.40) its fire state, or its turret's, goes on to the shot its weapon began (FinishAttackOnceStarted)
 
 	AttackStateMachine*							m_attackMachine;						///< state sub-machine for attack behavior
 	AttackExitConditionsInterface*	m_attackParameters;					///< these are not owned by this, and will not be deleted on destruction

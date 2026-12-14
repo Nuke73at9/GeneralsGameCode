@@ -71,6 +71,10 @@
 
 
 static Bool cannotPossiblyAttackObject( State *thisState, void* userData );
+// Tiberium Project @feature (07.40) the fire state's own conditions: none leaves it while it finishes the attack its
+// weapon began on a victim dead or gone (FinishAttackOnceStarted); fireOutOfWeaponRangeObject in AIStateMachine.h
+static Bool fireWantToSquishTarget( State *thisState, void* userData );
+static Bool fireCannotPossiblyAttackObject( State *thisState, void* userData );
 
 //----------------------------------------------------------------------------------------------------------
 AICommandParms::AICommandParms(AICommandType cmd, CommandSourceType cmdSource) :
@@ -285,6 +289,24 @@ AttackStateMachine::AttackStateMachine( Object *obj, AIAttackState* att, AsciiSt
 
 	const StateConditionInfo* objectConditions = forceAttacking ? objectConditionsForced : objectConditionsNormal;
 
+	// Tiberium Project @feature (07.40) the fire state's: the same, but none leaves it while it finishes the attack its
+	// weapon began (FinishAttackOnceStarted) on a victim dead or gone
+	static const StateConditionInfo fireObjectConditionsNormal[] =
+	{
+		StateConditionInfo(fireOutOfWeaponRangeObject, AttackStateMachine::CHASE_TARGET, nullptr),
+		StateConditionInfo(fireWantToSquishTarget, AttackStateMachine::CHASE_TARGET, nullptr),
+		StateConditionInfo(fireCannotPossiblyAttackObject, EXIT_MACHINE_WITH_FAILURE, (void*)ATTACK_CONTINUED_TARGET),
+		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
+	};
+	static const StateConditionInfo fireObjectConditionsForced[] =
+	{
+		StateConditionInfo(fireOutOfWeaponRangeObject, AttackStateMachine::CHASE_TARGET, nullptr),
+		StateConditionInfo(fireCannotPossiblyAttackObject, EXIT_MACHINE_WITH_FAILURE, (void*)ATTACK_CONTINUED_TARGET_FORCED),
+		StateConditionInfo(fireWantToSquishTarget, AttackStateMachine::CHASE_TARGET, nullptr),
+		StateConditionInfo(nullptr, INVALID_STATE_ID, nullptr)
+	};
+	const StateConditionInfo* fireObjectConditions = forceAttacking ? fireObjectConditionsForced : fireObjectConditionsNormal;
+
 	static const StateConditionInfo positionConditions[] =
 	{
 		StateConditionInfo(outOfWeaponRangePosition, AttackStateMachine::CHASE_TARGET, nullptr),
@@ -322,7 +344,7 @@ AttackStateMachine::AttackStateMachine( Object *obj, AIAttackState* att, AsciiSt
 								newInstance(AIAttackFireWeaponState)( this, att ),
 								AttackStateMachine::AIM_AT_TARGET,
 								AttackStateMachine::AIM_AT_TARGET,
-								attackingObject ? objectConditions : positionConditions );
+								attackingObject ? fireObjectConditions : positionConditions );	// (Tiberium Project, 07.40: its own)
 
 
 	if (obj->isKindOf(KINDOF_IMMOBILE) == FALSE)
@@ -1302,6 +1324,35 @@ static Bool cannotPossiblyAttackObject( State *thisState, void* userData )
 	}
 
 	return FALSE;
+}
+
+//----------------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (07.40) the fire state finishes the attack its weapon began on a victim dead or gone: the
+// weapon (an independent turret's own) has FinishAttackOnceStarted (SAGE's: Kane's Wrath's and C&C4's fire states go on)
+static Bool fireFinishingBegunAttack( State *thisState )
+{
+	const Object *victim = thisState->getMachineGoalObject();
+	if( victim != nullptr && !victim->isEffectivelyDead() )
+		return FALSE;
+	Object *obj = thisState->getMachineOwner();
+	ScopedIndependentTurretWeapon independent( obj, thisState->getWeaponFiredInterface() );
+	const Weapon *weapon = obj->getCurrentWeapon();
+	return weapon != nullptr && weapon->getTemplate()->getFinishAttackOnceStarted();
+}
+
+Bool fireOutOfWeaponRangeObject( State *thisState, void* userData )
+{
+	return !fireFinishingBegunAttack( thisState ) && outOfWeaponRangeObject( thisState, userData );
+}
+
+static Bool fireWantToSquishTarget( State *thisState, void* userData )
+{
+	return !fireFinishingBegunAttack( thisState ) && wantToSquishTarget( thisState, userData );
+}
+
+static Bool fireCannotPossiblyAttackObject( State *thisState, void* userData )
+{
+	return !fireFinishingBegunAttack( thisState ) && cannotPossiblyAttackObject( thisState, userData );
 }
 
 
@@ -5309,9 +5360,42 @@ StateReturnType AIAttackFireWeaponState::onEnter()
 		}
 	}
 
+	// Tiberium Project (07.40) the victim's place from now on, for an attack finished after it is gone
+	m_victimPosValid = FALSE;
+	if( victim != nullptr && m_att->isAttackingObject() )
+	{
+		m_victimPos = *victim->getPosition();
+		m_victimPosValid = TRUE;
+	}
+
 	obj->setStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_IS_FIRING_WEAPON ) );
 	obj->preFireCurrentWeapon( getMachineGoalObject() );
 	return STATE_CONTINUE;
+}
+
+//----------------------------------------------------------------------------------------------------------
+/** Xfer method
+	* Version Info:
+	* 1: Initial version (nothing)
+	* 2: Tiberium Project @feature (07.40) the victim's last place, a full save only (Xfer::versionFor)
+	*/
+//----------------------------------------------------------------------------------------------------------
+void AIAttackFireWeaponState::xfer( Xfer *xfer )
+{
+	const XferVersion currentVersion = xfer->versionFor( 1, 2 );
+	XferVersion version = currentVersion;
+	xfer->xferVersion( &version, currentVersion );
+
+	if( version >= 2 )
+	{
+		xfer->xferCoord3D( &m_victimPos );
+		xfer->xferBool( &m_victimPosValid );
+	}
+	else if( xfer->getXferMode() == XFER_LOAD )
+	{
+		m_victimPos.zero();
+		m_victimPosValid = FALSE;
+	}
 }
 
 //----------------------------------------------------------------------------------------------------------
@@ -5327,14 +5411,24 @@ StateReturnType AIAttackFireWeaponState::update()
 	ScopedIndependentTurretWeapon independent( obj, m_att );	// Tiberium Project
 	Object* victim = getMachineGoalObject();
 
+	WeaponSlotType wslot;
+	Weapon* weapon = obj->getCurrentWeapon(&wslot);
 	if (m_att->isAttackingObject())
 	{
 		// if our target is dead, go ahead and stop.
+		// Tiberium Project @feature (07.40) unless the weapon finishes an attack once begun (SAGE's FinishAttackOnceStarted,
+		// read in Kane's Wrath's and C&C4's fire states): the shot goes on at the dying victim, or where it last was
 		if (!victim || victim->isEffectivelyDead())
-			return STATE_FAILURE;
+		{
+			if (weapon == nullptr || !weapon->getTemplate()->getFinishAttackOnceStarted() || (victim == nullptr && !m_victimPosValid))
+				return STATE_FAILURE;
+		}
+		if (victim != nullptr)
+		{
+			m_victimPos = *victim->getPosition();
+			m_victimPosValid = TRUE;
+		}
 	}
-	WeaponSlotType wslot;
-	Weapon* weapon = obj->getCurrentWeapon(&wslot);
 	if (!weapon)
 	{
 		return STATE_FAILURE;
@@ -5372,7 +5466,11 @@ StateReturnType AIAttackFireWeaponState::update()
     // that lookl like the //LINKED TURRETS// block, below
 
 
-		obj->fireCurrentWeapon(victim);
+		// (Tiberium Project, 07.40: a victim gone, at the place it last was, the attack being one its weapon finishes)
+		if( victim != nullptr )
+			obj->fireCurrentWeapon(victim);
+		else
+			obj->fireCurrentWeapon(&m_victimPos);
 
 		//Kris: October 21, 2003 - Patch 1.01
 		//Fixes cases where some units couldn't transfer their attack to a different object. One example was Colonel Burton attacking
@@ -5734,6 +5832,31 @@ StateReturnType AIAttackState::onEnter()
 }
 
 //----------------------------------------------------------------------------------------------------------
+// Tiberium Project @feature (07.40) the weapon this attack fires (an independent turret's own) finishes an attack once
+// begun (FinishAttackOnceStarted) and is firing: the attack machine in its fire state, or (byTurret) the turret that
+// holds the weapon in its own
+Bool AIAttackState::finishesAttackBegun( Bool *byTurret )
+{
+	Object* source = getMachineOwner();
+	ScopedIndependentTurretWeapon independent( source, this );
+	const Weapon* weapon = source->getCurrentWeapon();
+	if( weapon == nullptr || !weapon->getTemplate()->getFinishAttackOnceStarted() )
+		return FALSE;
+	if( m_attackMachine != nullptr && m_attackMachine->getCurrentStateID() == AttackStateMachine::FIRE_WEAPON )
+	{
+		*byTurret = FALSE;
+		return TRUE;
+	}
+	const AIUpdateInterface *ai = source->getAI();
+	if( ai != nullptr && ai->isTurretFiring( ai->getWhichTurretForCurWeapon() ) )
+	{
+		*byTurret = TRUE;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+//----------------------------------------------------------------------------------------------------------
 /**
  * Execute one frame of "attack enemy" behavior.
  */
@@ -5762,6 +5885,19 @@ StateReturnType AIAttackState::update()
 
 		if (victim == nullptr || victim->isEffectivelyDead())
 		{
+			// Tiberium Project @feature (07.40) an attack its weapon finishes once begun goes on in its fire state to the
+			// shot (SAGE's FinishAttackOnceStarted; Kane's Wrath's attack state runs its sub-machine on, its fire state
+			// deciding); then the victim's death ends the attack as before
+			Bool byTurret = FALSE;
+			if( finishesAttackBegun( &byTurret ) )
+			{
+				// the turret firing the weapon goes on by itself; the attack's own fire state is run on
+				if( byTurret )
+					return STATE_CONTINUE;
+				const StateReturnType ret = CONVERT_SLEEP_TO_CONTINUE(m_attackMachine->updateStateMachine());
+				if( ret == STATE_CONTINUE )
+					return STATE_CONTINUE;
+			}
 			source->getAI()->notifyVictimIsDead();
 			return STATE_SUCCESS;	// my, that was easy
 		}

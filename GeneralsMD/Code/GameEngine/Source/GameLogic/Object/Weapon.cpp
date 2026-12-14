@@ -347,6 +347,7 @@ const FieldParse WeaponTemplate::TheWeaponTemplateFieldParseTable[] =
 	{ "SageAimFrames",						WeaponTemplate::parseSageFrames,			nullptr,							offsetof(WeaponTemplate, m_sageAim) },	// Tiberium Project (04.19)
 	{ "PreAttackType",						INI::parseIndexList,										TheWeaponPrefireNames, offsetof(WeaponTemplate, m_prefireType) },
 	{ "ReAcquireDetailType",			INI::parseIndexList,										TheWeaponReAcquireDetailNames, offsetof(WeaponTemplate, m_reAcquireDetailType) },	// Tiberium Project (07.39)
+	{ "FinishAttackOnceStarted",	INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_finishAttackOnceStarted) },	// Tiberium Project (07.40)
 	{ "ContinueAttackRange",			INI::parseReal,													nullptr,							offsetof(WeaponTemplate, m_continueAttackRange) },
 	{ "SuspendFXDelay",						INI::parseDurationUnsignedInt,					nullptr,							offsetof(WeaponTemplate, m_suspendFXDelay) },
 	{ "MissileCallsOnDie",			INI::parseBool,													nullptr,							offsetof(WeaponTemplate, m_dieOnDetonate) },
@@ -451,6 +452,7 @@ WeaponTemplate::WeaponTemplate() : m_nextTemplate(nullptr)
 	m_reloadType										= AUTO_RELOAD;
 	m_prefireType										= PREFIRE_PER_SHOT;
 	m_reAcquireDetailType						= REACQUIRE_DETAIL_NONE;	// Tiberium Project (07.39): Zero Hour's, the target itself
+	m_finishAttackOnceStarted				= FALSE;	// Tiberium Project (07.40): Zero Hour's, an attack stops as its victim dies
 	m_clipSize											= 0;
 	m_continuousFireOneShotsNeeded	= INT_MAX;
 	m_continuousFireTwoShotsNeeded	= INT_MAX;
