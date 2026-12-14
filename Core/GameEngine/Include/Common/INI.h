@@ -57,7 +57,10 @@ enum INILoadType CPP_11(: Int)
 //-------------------------------------------------------------------------------------------------
 enum
 {
-	INI_MAX_CHARS_PER_LINE = 1028,			///< max characters per line entry in any ini file
+	// Tiberium Project @bugfix SAGE's sound events list up to 413 files (Kane's Wrath's and Tiberium Wars' Impact_Bullet),
+	// 8.6 KB on one line once converted: a line was cut at 1028 characters and its rest read as further lines, fields no
+	// reader knows, so the files past the cut were lost. No line of either game's own data reaches 1028 characters.
+	INI_MAX_CHARS_PER_LINE = 16384,			///< max characters per line entry in any ini file
 };
 
 //-------------------------------------------------------------------------------------------------

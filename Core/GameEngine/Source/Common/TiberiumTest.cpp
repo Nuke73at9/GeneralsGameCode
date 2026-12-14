@@ -1508,6 +1508,10 @@ void TiberiumTest::update()
 		log( "test run: id %s, INI unknown fields %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getUnknownFieldCount() );
 		for ( Int i = 0; i < INIDiagnostics::getUnknownFieldCount() && i < 500; ++i )
 			log( "INI unknown field: %s", INIDiagnostics::getUnknownField( i ) );
+		// Tiberium Project @bugfix (06.20) the lines too long, cut
+		log( "test run: id %s, INI lines too long %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getLongLineCount() );
+		for ( Int i = 0; i < INIDiagnostics::getLongLineCount() && i < 500; ++i )
+			log( "INI line too long: %s", INIDiagnostics::getLongLine( i ) );
 	}
 
 	const Bool inGame = TheGameLogic != nullptr && TheGameLogic->isInGame();

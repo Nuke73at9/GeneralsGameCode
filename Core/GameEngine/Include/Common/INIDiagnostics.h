@@ -62,6 +62,12 @@ namespace INIDiagnostics
 	Int getUnknownFieldCount();
 	const char *getUnknownField( Int n );
 
+	/// a line longer than INI_MAX_CHARS_PER_LINE: cut there, its rest read as further lines (a release build said
+	/// nothing); each "<place>: over N characters"
+	void noteLongLine( const AsciiString &filename, Int line );
+	Int getLongLineCount();
+	const char *getLongLine( Int n );
+
 	/// the INI files read with a file of the same path elsewhere (a mod's archive over the game's), each
 	/// "'file': read from A, over B"
 	Int getOverrideCount();

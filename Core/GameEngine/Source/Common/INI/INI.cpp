@@ -448,6 +448,7 @@ namespace
 	std::vector<INIMissing> s_iniMissing;	///< names a field took that no definition had when it was read
 	std::string s_iniCurrentBlock;			///< the last named block met, "Kind 'Name'"
 	std::vector<std::string> s_iniUnknownFields;	///< fields no reader knew, each "'Field' in Kind 'Name' at <place>"
+	std::vector<std::string> s_iniLongLines;		///< lines cut at INI_MAX_CHARS_PER_LINE, each "<place>: over N characters"
 	Bool s_iniMissingSettled = TRUE;
 	std::vector<std::string> iniSourcesOf( const AsciiString &filename );
 
@@ -699,6 +700,29 @@ const char *INIDiagnostics::getUnknownField( Int n )
 	return n >= 0 && n < (Int)s_iniUnknownFields.size() ? s_iniUnknownFields[n].c_str() : "";
 }
 
+void INIDiagnostics::noteLongLine( const AsciiString &filename, Int line )
+{
+	INIBlockPlace where;
+	where.file = iniPlaceFile( filename );
+	where.line = line;
+	char over[64];
+	snprintf( over, ARRAY_SIZE( over ), ": over %d characters", (int)INI_MAX_CHARS_PER_LINE );
+	const std::string text = iniPlaceText( where ) + over;
+	s_iniLongLines.push_back( text );
+	fprintf( stderr, "[INI] a line too long, cut and its rest read as further lines: %s\n", text.c_str() );
+	fflush( stderr );
+}
+
+Int INIDiagnostics::getLongLineCount()
+{
+	return (Int)s_iniLongLines.size();
+}
+
+const char *INIDiagnostics::getLongLine( Int n )
+{
+	return n >= 0 && n < (Int)s_iniLongLines.size() ? s_iniLongLines[n].c_str() : "";
+}
+
 Int INIDiagnostics::getMissingCount()
 {
 	iniSettleMissing();
@@ -908,6 +932,8 @@ void INI::readLine()
 		if ( p == m_buffer+INI_MAX_CHARS_PER_LINE )
 		{
 			DEBUG_CRASH( ("Buffer too small (%d) and was truncated, increase INI_MAX_CHARS_PER_LINE", INI_MAX_CHARS_PER_LINE) );
+			// Tiberium Project @bugfix (06.20) the cut noted in release builds too, where it passed unseen
+			INIDiagnostics::noteLongLine( getFilename(), (Int)getLineNum() );
 		}
 	}
 
