@@ -62,11 +62,19 @@ namespace INIDiagnostics
 	Int getUnknownFieldCount();
 	const char *getUnknownField( Int n );
 
-	/// a line longer than INI_MAX_CHARS_PER_LINE: cut there, its rest read as further lines (a release build said
-	/// nothing); each "<place>: over N characters"
-	void noteLongLine( const AsciiString &filename, Int line );
+	/// a line longer than INI_MAX_CHARS_PER_LINE (cut: its rest dropped, a release build said nothing) or longer than
+	/// three quarters of it (not cut: noted before data reaches the limit); each "<place>: N characters, ...: 'entry'
+	/// in Kind 'Name'"
+	void noteLongLine( const AsciiString &filename, Int line, Int length, const char *entry, Bool cut );
 	Int getLongLineCount();
 	const char *getLongLine( Int n );
+	Int getNearLimitLineCount();
+	const char *getNearLimitLine( Int n );
+
+	/// "'file' line N (archive)": where a line of an INI file is, for an error's message
+	AsciiString placeText( const AsciiString &filename, Int line );
+	/// the block being read, "Kind 'Name'" (or "Kind"), for an error's message
+	const char *currentBlock();
 
 	/// the INI files read with a file of the same path elsewhere (a mod's archive over the game's), each
 	/// "'file': read from A, over B"

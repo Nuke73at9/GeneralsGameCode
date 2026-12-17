@@ -1512,6 +1512,9 @@ void TiberiumTest::update()
 		log( "test run: id %s, INI lines too long %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getLongLineCount() );
 		for ( Int i = 0; i < INIDiagnostics::getLongLineCount() && i < 500; ++i )
 			log( "INI line too long: %s", INIDiagnostics::getLongLine( i ) );
+		log( "test run: id %s, INI lines near the limit %d", s_runId.empty() ? "-" : s_runId.c_str(), (int)INIDiagnostics::getNearLimitLineCount() );
+		for ( Int i = 0; i < INIDiagnostics::getNearLimitLineCount() && i < 500; ++i )
+			log( "INI line near the limit: %s", INIDiagnostics::getNearLimitLine( i ) );
 	}
 
 	const Bool inGame = TheGameLogic != nullptr && TheGameLogic->isInGame();

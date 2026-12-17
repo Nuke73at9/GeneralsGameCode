@@ -448,7 +448,8 @@ namespace
 	std::vector<INIMissing> s_iniMissing;	///< names a field took that no definition had when it was read
 	std::string s_iniCurrentBlock;			///< the last named block met, "Kind 'Name'"
 	std::vector<std::string> s_iniUnknownFields;	///< fields no reader knew, each "'Field' in Kind 'Name' at <place>"
-	std::vector<std::string> s_iniLongLines;		///< lines cut at INI_MAX_CHARS_PER_LINE, each "<place>: over N characters"
+	std::vector<std::string> s_iniLongLines;		///< lines cut at INI_MAX_CHARS_PER_LINE (their rest dropped)
+	std::vector<std::string> s_iniNearLines;		///< lines over three quarters of it, not cut
 	Bool s_iniMissingSettled = TRUE;
 	std::vector<std::string> iniSourcesOf( const AsciiString &filename );
 
@@ -700,17 +701,44 @@ const char *INIDiagnostics::getUnknownField( Int n )
 	return n >= 0 && n < (Int)s_iniUnknownFields.size() ? s_iniUnknownFields[n].c_str() : "";
 }
 
-void INIDiagnostics::noteLongLine( const AsciiString &filename, Int line )
+void INIDiagnostics::noteLongLine( const AsciiString &filename, Int line, Int length, const char *entry, Bool cut )
 {
 	INIBlockPlace where;
 	where.file = iniPlaceFile( filename );
 	where.line = line;
-	char over[64];
-	snprintf( over, ARRAY_SIZE( over ), ": over %d characters", (int)INI_MAX_CHARS_PER_LINE );
-	const std::string text = iniPlaceText( where ) + over;
-	s_iniLongLines.push_back( text );
-	fprintf( stderr, "[INI] a line too long, cut and its rest read as further lines: %s\n", text.c_str() );
-	fflush( stderr );
+	char size[96];
+	snprintf( size, ARRAY_SIZE( size ), ": %d characters, %s %d: '", (int)length, cut ? "over" : "of", (int)INI_MAX_CHARS_PER_LINE );
+	const std::string text = iniPlaceText( where ) + size + ( entry != nullptr ? entry : "" ) + "' in "
+		+ ( s_iniCurrentBlock.empty() ? std::string( "no block" ) : s_iniCurrentBlock ) + ( cut ? ", its rest dropped" : "" );
+	( cut ? s_iniLongLines : s_iniNearLines ).push_back( text );
+	if ( cut )
+	{
+		fprintf( stderr, "[INI] a line too long, cut and its rest dropped: %s\n", text.c_str() );
+		fflush( stderr );
+	}
+}
+
+const char *INIDiagnostics::currentBlock()
+{
+	return s_iniCurrentBlock.empty() ? "no block" : s_iniCurrentBlock.c_str();
+}
+
+Int INIDiagnostics::getNearLimitLineCount()
+{
+	return (Int)s_iniNearLines.size();
+}
+
+const char *INIDiagnostics::getNearLimitLine( Int n )
+{
+	return n >= 0 && n < (Int)s_iniNearLines.size() ? s_iniNearLines[n].c_str() : "";
+}
+
+AsciiString INIDiagnostics::placeText( const AsciiString &filename, Int line )
+{
+	INIBlockPlace where;
+	where.file = iniPlaceFile( filename );
+	where.line = line;
+	return AsciiString( iniPlaceText( where ).c_str() );
 }
 
 Int INIDiagnostics::getLongLineCount()
@@ -747,6 +775,22 @@ Int INIDiagnostics::getOverrideCount()
 const char *INIDiagnostics::getOverride( Int n )
 {
 	return n >= 0 && n < (Int)s_iniOverrides.size() ? s_iniOverrides[n].c_str() : "";
+}
+
+namespace
+{
+	/// Tiberium Project @feature (06.20) a line's first word: the field or block it gives, for a note on the line
+	AsciiString firstWordOf( const char *line )
+	{
+		while ( *line == ' ' )
+			++line;
+		const char *end = line;
+		while ( *end != '\0' && *end != ' ' && *end != '=' )
+			++end;
+		AsciiString word;
+		word.set( line, (int)( end - line ) );
+		return word;
+	}
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -803,6 +847,7 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 					static_assert(ARRAY_SIZE(m_curBlockStart) >= ARRAY_SIZE(m_buffer), "Incorrect array size");
 					strcpy(m_curBlockStart, m_buffer);
 					#endif
+					const Int blockLine = (Int)getLineNum();
 					try {
 						(*parse)( this );
 
@@ -811,9 +856,11 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 						throw;
 					} catch (...) {
 						DEBUG_CRASH(("Error parsing block '%s' in INI file '%s'", token, m_filename.str()) );
+						// Tiberium Project @bugfix (06.20) the block's place with its archive and line, and the line the reader
+						// had reached: "Error parsing INI file" with the file alone named neither (12/13, the PC)
 						char buff[1024];
-						snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file '%s' (Line: '%s')\n",
-							m_filename.str(), currentLine.str());
+						snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file %s: the block '%s' (read to line %d)\n",
+							INIDiagnostics::placeText( m_filename, blockLine ).str(), currentLine.str(), (int)getLineNum());
 
 						throw INIException(buff);
 					}
@@ -825,7 +872,11 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 				{
 					DEBUG_CRASH( ("[LINE: %d - FILE: '%s'] Unknown block '%s'",
 														 getLineNum(), getFilename().str(), token ) );
-					throw INI_UNKNOWN_TOKEN;
+					// Tiberium Project @bugfix (06.20) named with its place, not a bare error code
+					char buff[1024];
+					snprintf(buff, ARRAY_SIZE(buff), "Unknown block '%s' in INI file %s\n", token,
+						INIDiagnostics::placeText( m_filename, (Int)getLineNum() ).str());
+					throw INIException(buff);
 				}
 
 			}
@@ -853,7 +904,8 @@ UnsignedInt INI::load( AsciiString filename, INILoadType loadType, Xfer *pXfer )
 		// take, a missing End) reached the start-up's catch-all as "Uncaught Exception during initialization", which named
 		// nothing (a mod's archive stopped the game that way, 4/12). The error goes on as an INIException with the place.
 		char buff[1024];
-		snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file '%s' (line %d: '%s')\n", filename.str(), (int)getLineNum(), m_buffer);
+		snprintf(buff, ARRAY_SIZE(buff), "Error parsing INI file %s: '%s'\n",
+			INIDiagnostics::placeText( filename, (Int)getLineNum() ).str(), m_buffer);
 		unPrepFile();
 		throw INIException(buff);
 	}
@@ -931,9 +983,30 @@ void INI::readLine()
 		// check for at the max
 		if ( p == m_buffer+INI_MAX_CHARS_PER_LINE )
 		{
-			DEBUG_CRASH( ("Buffer too small (%d) and was truncated, increase INI_MAX_CHARS_PER_LINE", INI_MAX_CHARS_PER_LINE) );
-			// Tiberium Project @bugfix (06.20) the cut noted in release builds too, where it passed unseen
-			INIDiagnostics::noteLongLine( getFilename(), (Int)getLineNum() );
+			// Tiberium Project @bugfix (06.20) a line of the limit's length exactly fits: its newline or the file's end
+			// comes next. A longer one is cut and the rest of it dropped: read as further lines, the rest was taken for
+			// fields or blocks (a rest beginning "End" closed its block early, and everything after it was misread).
+			// The cut is noted in release builds too, where it passed unseen.
+			if ( m_readBufferNext == m_readBufferUsed || m_readBuffer[m_readBufferNext] == '\n' )
+			{
+				if ( m_readBufferNext < m_readBufferUsed )
+					++m_readBufferNext;
+				INIDiagnostics::noteLongLine( getFilename(), (Int)getLineNum(), INI_MAX_CHARS_PER_LINE, firstWordOf( m_buffer ).str(), FALSE );
+			}
+			else
+			{
+				DEBUG_CRASH( ("Buffer too small (%d) and was truncated, increase INI_MAX_CHARS_PER_LINE", INI_MAX_CHARS_PER_LINE) );
+				const char *next = m_readBuffer + m_readBufferNext;
+				const char *end = (const char *)memchr( next, '\n', m_readBufferUsed - m_readBufferNext );
+				const unsigned rest = end != nullptr ? (unsigned)( end - next ) : m_readBufferUsed - m_readBufferNext;
+				m_readBufferNext += end != nullptr ? rest + 1 : rest;
+				INIDiagnostics::noteLongLine( getFilename(), (Int)getLineNum(), INI_MAX_CHARS_PER_LINE + (Int)rest, firstWordOf( m_buffer ).str(), TRUE );
+			}
+		}
+		// Tiberium Project @feature (06.20) a line over three quarters of the limit noted, before data reaches it
+		else if ( p - m_buffer > INI_MAX_CHARS_PER_LINE / 4 * 3 )
+		{
+			INIDiagnostics::noteLongLine( getFilename(), (Int)getLineNum(), (Int)( p - m_buffer ), firstWordOf( m_buffer ).str(), FALSE );
 		}
 	}
 
@@ -2003,9 +2076,11 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 																 INI::getLineNum(), INI::getFilename().str(), field, m_curBlockStart) );
 
 
+							// Tiberium Project @bugfix (06.20) its place with the archive, and its block
 							char buff[1024];
-							snprintf(buff, ARRAY_SIZE(buff), "[LINE: %d - FILE: '%s'] Error reading field '%s'\n",
-								INI::getLineNum(), INI::getFilename().str(), field);
+							snprintf(buff, ARRAY_SIZE(buff), "Error reading field '%s' at %s, in %s\n", field,
+								INIDiagnostics::placeText( INI::getFilename(), (Int)INI::getLineNum() ).str(),
+								INIDiagnostics::currentBlock());
 							throw INIException(buff);
 						}
 
@@ -2035,7 +2110,11 @@ void INI::initFromINIMulti( void *what, const MultiIniFieldParse& parseTableList
 			done = TRUE;
 			DEBUG_CRASH( ("Error parsing block '%s', in INI file '%s'.  Missing '%s' token",
 												 m_curBlockStart, getFilename().str(), getEndToken()) );
-			throw INI_MISSING_END_TOKEN;
+			// Tiberium Project @bugfix (06.20) named, with its place, not a bare error code
+			char buff[1024];
+			snprintf(buff, ARRAY_SIZE(buff), "%s has no '%s' before the end of INI file %s\n", INIDiagnostics::currentBlock(),
+				getEndToken(), INIDiagnostics::placeText( getFilename(), (Int)getLineNum() ).str());
+			throw INIException(buff);
 
 		}
 

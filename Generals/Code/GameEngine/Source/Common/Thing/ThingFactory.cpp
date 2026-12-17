@@ -31,6 +31,8 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
 #include "Common/ThingFactory.h"
+#include "Common/INIException.h"
+#include "Common/INIDiagnostics.h"	// Tiberium Project (06.20)
 #include "Common/ThingTemplate.h"
 #include "Common/FileSystem.h"
 #include "Common/GameAudio.h"
@@ -420,7 +422,12 @@ AsciiString TheThingTemplateBeingParsedName;
 		else
 		{
 			DEBUG_CRASH(("ObjectReskin must come after the original Object (%s, %s).",reskinFrom.str(),name.str()));
-			throw INI_INVALID_DATA;
+			// Tiberium Project @bugfix (06.20) named, with its place: a bare error code reached the player as "Error
+			// parsing INI file" and the block's first line alone (12/13, the PC)
+			char buff[1024];
+			snprintf( buff, ARRAY_SIZE( buff ), "ObjectReskin '%s' at %s: its Object '%s' is not defined before it\n", name.str(),
+				INIDiagnostics::placeText( ini->getFilename(), (Int)ini->getLineNum() ).str(), reskinFrom.str() );
+			throw INIException( buff );
 		}
 	}
 	else
